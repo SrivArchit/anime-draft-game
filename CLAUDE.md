@@ -41,6 +41,13 @@ Run `npm test` and `npm run typecheck` before saying something is finished.
 - The client has no game rules. It draws `room_state` and sends requests.
 - Attributes, weights and lobby options live only in `server/src/config/game.ts`.
 
+## UI design
+
+`DESIGN.md` is the locked visual design. `docs/design.md` is the game rules.
+
+- All UI work follows `DESIGN.md`, even if a design skill suggests something else.
+- Use Hallmark only for audits.
+
 ## Rules that must never break
 
 - **Ratings and weights never leave the server.** Build every payload by copying named fields, then check it with a strict Zod schema. Never send a database document, and never log ratings.
