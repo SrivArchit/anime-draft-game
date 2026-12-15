@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { SetupError } from '../config/env.ts';
+import { nameAndCode } from '../errorText.ts';
 
 export async function connectDatabase(uri: string): Promise<void> {
   try {
@@ -7,7 +8,7 @@ export async function connectDatabase(uri: string): Promise<void> {
   } catch (error) {
     throw new SetupError(
       [
-        `Could not connect to MongoDB: ${error instanceof Error ? error.message : error}`,
+        `Could not connect to MongoDB: ${error instanceof Error ? nameAndCode(error) : 'unknown error'}`,
         'The usual causes are:',
         '  - Atlas is blocking your network. Add your current IP address under Network Access.',
         '  - The username or password in MONGODB_URI is wrong.',

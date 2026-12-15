@@ -2,7 +2,7 @@
 
 A real-time multiplayer game where 2 to 4 players draft single attributes from random anime characters.
 
-**Status:** Phase 3, project setup. The apps, database and image host are connected. There are no game rules yet.
+**Status:** the server plays whole matches (Phase 4). The pages come next (Phase 5), so there is nothing to play in the browser yet.
 
 ## Set up
 
@@ -52,11 +52,11 @@ Columns: `Id`, `Anime Name`, `Name`, `Strength`, `Speed`, `Durability`, `Abiliti
 | `server/src/config/` | Settings, and the one list of attributes and weights |
 | `server/src/persistence/` | MongoDB connection, character model and loading |
 | `server/src/http/` | `/api/health` and `/api/config` |
+| `server/src/domain/` | Game rules |
+| `server/src/rooms/` | Live matches and their timers |
 | `server/src/sockets/` | Socket.IO setup |
 | `server/scripts/` | Character import |
 | `client/src/` | The React page |
-
-`server/src/domain/` (game rules) and `server/src/rooms/` (live matches) arrive in Phase 4.
 
 ## Keep private
 

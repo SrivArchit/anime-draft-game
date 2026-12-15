@@ -1,6 +1,7 @@
 import { healthSchema, publicConfigSchema, type Health, type PublicConfig } from '@anime-draft/shared';
 import express, { type ErrorRequestHandler } from 'express';
 import { attributes, lobbyOptions } from '../config/game.ts';
+import { errorText } from '../errorText.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
 
 type AppOptions = {
@@ -37,7 +38,7 @@ export function createApp({ catalogue, isDatabaseConnected }: AppOptions) {
   });
 
   const handleError: ErrorRequestHandler = (error, _request, response, _next) => {
-    console.error(error);
+    console.error(errorText(error));
     response.status(500).json({ error: { code: 'SERVER_ERROR', message: 'Something went wrong on the server.' } });
   };
   app.use(handleError);

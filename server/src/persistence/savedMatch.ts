@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { lobbyOptions, timing } from '../config/game.ts';
 import { findPlayer, hasFullProfile, type DraftCharacter, type Match } from '../domain/match.ts';
 import type { Room } from '../rooms/room.ts';
+import { nameAndCode } from '../errorText.ts';
 import type { CharacterCatalogue } from './characterCatalogue.ts';
 
 const keepForMs = 30 * 24 * 60 * 60_000;
@@ -104,12 +105,11 @@ export class SavedMatchError extends Error {
   }
 }
 
-/** For the log. MongoDB's own messages can contain the whole match, so this uses only the name and the code. */
+/** For the log, when a match can't be saved or loaded. The message could contain the match, so it is left out. */
 export function describeError(error: unknown): string {
   if (error instanceof SavedMatchError) return error.message;
   if (!(error instanceof Error)) return 'Something that is not an Error was thrown.';
-  const { code } = error as { code?: unknown };
-  return typeof code === 'number' ? `${error.name} (code ${code})` : error.name;
+  return nameAndCode(error);
 }
 
 /** MongoDB deletes the match at this time. */

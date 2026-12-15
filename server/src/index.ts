@@ -1,14 +1,21 @@
 import { readMongoUri, readPort, readTrustedProxies, SetupError } from './config/env.ts';
 import { assertValidAttributes, attributes } from './config/game.ts';
+import { errorText } from './errorText.ts';
 import { loadCatalogue } from './persistence/characterCatalogue.ts';
 import { connectDatabase, disconnectDatabase, isDatabaseConnected } from './persistence/database.ts';
 import { createGameIndexes, createMongoMatchStore } from './persistence/matchStore.ts';
 import { startServer, type Database } from './startServer.ts';
 
+// Without this, Node stops the server in the same way but prints the whole error.
+process.on('uncaughtException', (error) => {
+  console.error(errorText(error));
+  process.exit(1);
+});
+
 try {
   await start();
 } catch (error) {
-  console.error(error instanceof SetupError ? `\n${error.message}\n` : error);
+  console.error(error instanceof SetupError ? `\n${error.message}\n` : errorText(error));
   process.exit(1);
 }
 

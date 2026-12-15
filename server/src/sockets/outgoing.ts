@@ -2,6 +2,7 @@
 
 import type { ErrorCode } from '@anime-draft/shared';
 import type { z } from 'zod';
+import { errorText } from '../errorText.ts';
 
 /**
  * Builds a message and checks it with its strict schema. Returns null if it must
@@ -32,7 +33,7 @@ function findPaths(error: z.ZodError): string[] {
 }
 
 export function logError(action: string, error: unknown): void {
-  console.error(`${action} failed.`, error instanceof Error ? error.stack : 'Something that is not an Error was thrown.');
+  console.error(`${action} failed.`, errorText(error));
 }
 
 /** For the limits on new rooms and joining, where a moment is not enough. */

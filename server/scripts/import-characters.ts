@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { readCloudinaryUrl, readMongoUri, SetupError } from '../src/config/env.ts';
 import { minCategorySize } from '../src/config/game.ts';
+import { errorText } from '../src/errorText.ts';
 import { CharacterModel } from '../src/persistence/characterModel.ts';
 import { connectDatabase, disconnectDatabase } from '../src/persistence/database.ts';
 import { readCharacterSheet, type SheetCharacter } from './characterSheet.ts';
@@ -18,7 +19,7 @@ import { saveCharacters } from './saveCharacters.ts';
 try {
   process.exitCode = await run();
 } catch (error) {
-  console.error(error instanceof SetupError ? `\n${error.message}\n` : error);
+  console.error(error instanceof SetupError ? `\n${error.message}\n` : errorText(error));
   process.exitCode = 1;
 } finally {
   await disconnectDatabase();
