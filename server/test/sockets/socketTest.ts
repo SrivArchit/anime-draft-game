@@ -72,8 +72,8 @@ export type Client = {
 
 type ClientRecord = { client: Client; rawPackets: string[] };
 
-async function openClient(url: string, rawPackets: string[]): Promise<Client> {
-  const socket = connectClient(url, { forceNew: true, reconnection: false, autoConnect: false });
+async function openClient(url: string, rawPackets: string[], auth: object): Promise<Client> {
+  const socket = connectClient(url, { forceNew: true, reconnection: false, autoConnect: false, auth });
   const messages: Message[] = [];
 
   socket.connect();
@@ -133,7 +133,8 @@ export type World = {
   repeatRandomNumbers: () => void;
   /** Makes the next random number fail, to stand in for a bug anywhere in the rules. */
   breakNextRandomNumber: () => void;
-  connect: () => Promise<Client>;
+  /** Opens a connection. A browser that saved a session sends it here. */
+  connect: (savedSession?: object) => Promise<Client>;
   /** What the server logged as an error. A test that expects errors must empty this list. */
   errors: string[];
 };
@@ -165,9 +166,9 @@ export function socketTest(name: string, run: (world: World) => Promise<void>, {
     const url = `http://localhost:${(httpServer.address() as AddressInfo).port}`;
 
     const records: ClientRecord[] = [];
-    const connect = async () => {
+    const connect = async (savedSession: object = {}) => {
       const rawPackets: string[] = [];
-      const client = await openClient(url, rawPackets);
+      const client = await openClient(url, rawPackets, savedSession);
       records.push({ client, rawPackets });
       return client;
     };

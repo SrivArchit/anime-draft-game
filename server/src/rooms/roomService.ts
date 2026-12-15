@@ -12,14 +12,15 @@ import {
   type RoomNotice,
   type SelectAttribute,
   type Session,
+  type SessionEnded,
   type UpdateLobbySettings,
 } from '@anime-draft/shared';
 import { lobbyDefaults, lobbyOptions, roomTimes, timing, type Attribute } from '../config/game.ts';
-import { disconnectPlayer, expireGrace, leaveMatch } from '../domain/connection.ts';
+import { disconnectPlayer, expireGrace, leaveMatch, reconnectPlayer } from '../domain/connection.ts';
 import { findPlayer, type ActionResult, type Match, type RandomInt, type RuleErrorCode } from '../domain/match.ts';
 import { completeTurn, startMatch } from '../domain/turns.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
-import { hashToken, makePlayerId, makeRoomCode, makeToken } from './identity.ts';
+import { hashToken, makePlayerId, makeRoomCode, makeToken, tokenMatches } from './identity.ts';
 import type { Room, RoomPlayer } from './room.ts';
 
 /** How the service tells the outside world what happened. It knows nothing about sockets. */
@@ -49,6 +50,8 @@ export type Member = { roomCode: string; playerId: string };
 type Failure = { ok: false; code: ErrorCode };
 export type EnterResult = { ok: true; session: Session; room: Room } | Failure;
 export type RoomResult = { ok: true } | Failure;
+/** A player who can't come back gets session_ended with the reason. */
+export type ReconnectResult = { ok: true; room: Room } | { ok: false; reason: SessionEnded['reason'] };
 
 export type RoomService = ReturnType<typeof createRoomService>;
 
@@ -207,6 +210,32 @@ export function createRoomService(options: RoomServiceOptions) {
     // A player with a full profile goes offline without a countdown.
     const isWaitedFor = !match || findPlayer(match, playerId).connection === 'reconnecting';
     if (isWaitedFor) events.notice(room, { type: 'player_reconnecting', playerId });
+  }
+
+  /** Lets a player back into their seat. Only the token proves who they are. */
+  function reconnect({ roomCode, playerId, token }: Session): ReconnectResult {
+    const room = rooms.get(roomCode);
+    if (!room) return { ok: false, reason: 'ROOM_CLOSED' };
+
+    // An unknown player and a wrong token get the same answer.
+    const player = room.players.find((candidate) => candidate.playerId === playerId);
+    if (!player || !tokenMatches(token, player.tokenHash)) return { ok: false, reason: 'INVALID_SESSION' };
+
+    const { match } = room;
+    if (match) {
+      const result = changeMatch(room, 'A reconnect', () => reconnectPlayer(match, playerId, now()));
+      if (!result) return { ok: false, reason: 'ROOM_CLOSED' };
+      if (!result.ok) return { ok: false, reason: 'FORFEITED' };
+      if (!result.changed) return { ok: true, room };
+    } else {
+      // A second tab, or a refresh that arrived before the old connection closed.
+      if (player.graceEndsAt === null) return { ok: true, room };
+      player.graceEndsAt = null;
+    }
+
+    announceChange(room);
+    events.notice(room, { type: 'player_reconnected', playerId });
+    return { ok: true, room };
   }
 
   // --- Timers -----------------------------------------------------------------
@@ -384,6 +413,7 @@ export function createRoomService(options: RoomServiceOptions) {
     selectAttribute,
     leaveRoom,
     dropPlayer,
+    reconnect,
     closeExpiredRooms,
     stop,
     findRoom: (roomCode: string): Room | undefined => rooms.get(roomCode),

@@ -1,48 +1,8 @@
-import type { RoomState, Session } from '@anime-draft/shared';
 import assert from 'node:assert/strict';
 import { roomTimes, timing } from '../../src/config/game.ts';
 import { buildRoomState } from '../../src/rooms/publicView.ts';
-import { attributes, catalogue, socketTest, type Client, type Reply, type World } from './socketTest.ts';
-
-// --- Helpers ------------------------------------------------------------------
-
-const done = { ok: true, data: {} };
-const codeOf = (reply: Reply) => reply.error?.code;
-
-type Player = { client: Client; session: Session; state: RoomState };
-
-async function enter(client: Client, event: string, payload: object): Promise<Player> {
-  const reply = await client.ask(event, payload);
-  const { session, state } = reply.data ?? {};
-  assert.ok(session && state, `expected to get into the room, but got ${codeOf(reply)}`);
-  return { client, session, state };
-}
-
-async function makeRoom({ connect }: World, hostName: string, ...guestNames: string[]) {
-  const host = await enter(await connect(), 'create_room', { username: hostName });
-  const { roomCode } = host.session;
-  const guests: Player[] = [];
-  for (const username of guestNames) {
-    guests.push(await enter(await connect(), 'join_room', { roomCode, username }));
-  }
-  return { host, guests, roomCode, players: [host, ...guests] };
-}
-
-function firstOf<T>(items: T[]): T {
-  const [item] = items;
-  assert.ok(item !== undefined);
-  return item;
-}
-
-function lastState({ client }: Player): RoomState {
-  const state = client.states().at(-1);
-  assert.ok(state, 'expected a room_state');
-  return state;
-}
-
-/** For looking only at the messages that arrive after a certain moment. */
-const countMessages = (client: Client) => client.messages.length;
-const since = (client: Client, start: number) => client.messages.slice(start);
+import { codeOf, countMessages, done, enter, firstOf, lastState, makeRoom, since, sync, waitFor, type Player } from './players.ts';
+import { attributes, catalogue, socketTest, type Reply } from './socketTest.ts';
 
 // --- A whole match ------------------------------------------------------------
 
@@ -416,19 +376,3 @@ socketTest(
   },
   { buildState: leakyView },
 );
-
-// --- Waiting ------------------------------------------------------------------
-
-async function sync(player: Player): Promise<RoomState> {
-  assert.deepEqual(await player.client.ask('request_sync'), done);
-  return lastState(player);
-}
-
-/** The server notices a closed connection a moment later, so this asks again until it has. */
-async function waitFor(isReady: () => Promise<boolean>): Promise<void> {
-  const giveUpAt = Date.now() + 3_000;
-  while (!(await isReady())) {
-    assert.ok(Date.now() < giveUpAt, 'waited too long');
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-}

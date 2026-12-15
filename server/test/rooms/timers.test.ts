@@ -377,7 +377,7 @@ test('Start needs two connected players', () => {
 
 // --- When a rule throws -------------------------------------------------------
 
-test('if a pick, a leave, a drop or a timer throws, only that room closes', () => {
+test('if a pick, a leave, a drop, a reconnect or a timer throws, only that room closes', () => {
   type World = ReturnType<typeof setUp>;
   type Game = ReturnType<World['makeMatch']>;
   const cases: { action: string; run: (world: World, game: Game) => unknown; expected: unknown }[] = [
@@ -399,6 +399,14 @@ test('if a pick, a leave, a drop or a timer throws, only that room closes', () =
         return service.dropPlayer(session(0));
       },
       expected: undefined,
+    },
+    {
+      action: 'A reconnect',
+      run: ({ service }, { match, session }) => {
+        match.players = [];
+        return service.reconnect(session(0));
+      },
+      expected: { ok: false, reason: 'ROOM_CLOSED' },
     },
     { action: 'A timer', run: ({ clock }) => clock.advance(turnMs - 1), expected: undefined },
   ];

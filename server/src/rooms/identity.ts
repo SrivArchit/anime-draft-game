@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { RandomInt } from '../domain/match.ts';
 
 /** Without 0, O, 1, I and L, because they look alike. */
@@ -16,3 +16,10 @@ export const makeToken = (): string => randomBytes(32).toString('base64url');
 
 /** A token can't be worked out from its hash, so a leaked room or database gives nobody a way in. */
 export const hashToken = (token: string): string => createHash('sha256').update(token).digest('hex');
+
+/**
+ * timingSafeEqual always takes the same time. A normal === stops at the first
+ * difference, so the time it takes would give away how much of a guess is right.
+ */
+export const tokenMatches = (token: string, tokenHash: string): boolean =>
+  timingSafeEqual(Buffer.from(hashToken(token), 'hex'), Buffer.from(tokenHash, 'hex'));

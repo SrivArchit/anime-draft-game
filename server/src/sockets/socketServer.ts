@@ -1,4 +1,4 @@
-import { roomNoticeSchema, roomStateSchema, sessionEndedSchema } from '@anime-draft/shared';
+import { roomNoticeSchema, roomStateSchema, sessionEndedSchema, type SessionEnded } from '@anime-draft/shared';
 import { randomInt as cryptoRandomInt } from 'node:crypto';
 import type { Server as HttpServer } from 'node:http';
 import { Server } from 'socket.io';
@@ -59,15 +59,7 @@ export function createSocketServer(
       if (checked) io.to(channelOf(room.roomCode)).emit('room_notice', checked);
     },
     roomClosed({ roomCode }) {
-      const channel = channelOf(roomCode);
-      const ended = checkOutgoing('session_ended', sessionEndedSchema, () => ({ reason: 'ROOM_CLOSED' }));
-      if (ended) io.to(channel).emit('session_ended', ended);
-
-      // Copied into a list first, because unbinding removes sockets from the set.
-      for (const socketId of [...(io.sockets.adapter.rooms.get(channel) ?? [])]) {
-        const socket = io.sockets.sockets.get(socketId);
-        if (socket) unbind(socket);
-      }
+      for (const socket of findSockets(roomCode)) endSession(socket, 'ROOM_CLOSED');
     },
     failed: logError,
   };
@@ -80,7 +72,21 @@ export function createSocketServer(
     return state !== null;
   }
 
-  io.on('connection', (socket) => registerHandlers({ socket, rooms, viewRoom, sendState }));
+  function endSession(socket: GameSocket, reason: SessionEnded['reason']): void {
+    const ended = checkOutgoing('session_ended', sessionEndedSchema, () => ({ reason }));
+    if (ended) socket.emit('session_ended', ended);
+    unbind(socket);
+  }
+
+  /** Returns a new list, so that it stays complete while sockets are taken out of the room. */
+  function findSockets(roomCode: string): GameSocket[] {
+    const socketIds = [...(io.sockets.adapter.rooms.get(channelOf(roomCode)) ?? [])];
+    return socketIds.flatMap((socketId) => io.sockets.sockets.get(socketId) ?? []);
+  }
+
+  io.on('connection', (socket) => {
+    registerHandlers({ socket, rooms, viewRoom, sendState, endSession, findSockets });
+  });
 
   const closingCheck = setInterval(() => rooms.closeExpiredRooms(), roomTimes.checkEveryMs);
   httpServer.once('close', () => {

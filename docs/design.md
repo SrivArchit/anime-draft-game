@@ -239,6 +239,20 @@ The script risk is small here. React escapes usernames by default, and a stolen 
 3. If it matches, the server links the new `socket.id` to the player and cancels their 10-second timer.
 4. The server sends the full `room_state`, and the page redraws from it.
 
+If the server can't let a player back in, it sends `session_ended` with a reason:
+
+| Reason | When |
+| --- | --- |
+| `ROOM_CLOSED` | The room no longer exists |
+| `FORFEITED` | The token is right, but the player forfeited this match |
+| `INVALID_SESSION` | Anything else, such as a wrong token or a lobby seat that was freed |
+
+The connection stays open, so the player can create or join a room on it.
+
+The page deletes its saved session after any `session_ended`, and after `leave_room` succeeds. Otherwise two tabs could keep replacing each other, or a player who left could be put back in the room.
+
+The server would still let a player with a full profile return after clicking Leave, because they kept their place. In practice they can't, because their page has deleted the token. So in Phase 5, Leave asks for confirmation and says that you can't come back.
+
 Three details are easy to miss:
 
 - **Two tabs:** the newest connection wins, and the older one gets `session_ended`. When that old socket closes, the server must check that it is still the player's current socket. Otherwise it starts a forfeit countdown for someone who is online.

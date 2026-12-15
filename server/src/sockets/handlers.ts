@@ -9,6 +9,7 @@ import {
   requestSyncSchema,
   roomReplySchema,
   selectAttributeSchema,
+  sessionSchema,
   startGameSchema,
   updateLobbySettingsSchema,
   type ClientToServerEvents,
@@ -17,6 +18,7 @@ import {
   type RoomReply,
   type RoomState,
   type ServerToClientEvents,
+  type SessionEnded,
 } from '@anime-draft/shared';
 import type { DefaultEventsMap, Server, Socket } from 'socket.io';
 import type { z } from 'zod';
@@ -24,7 +26,7 @@ import type { Room } from '../rooms/room.ts';
 import type { EnterResult, Member, RoomResult, RoomService } from '../rooms/roomService.ts';
 import { checkOutgoing, errorMessages, logError } from './outgoing.ts';
 
-/** What the server remembers about a connection. Set only after it creates or joins a room. */
+/** What the server remembers about a connection. Set only after it creates, joins or returns to a room. */
 type SocketData = { member?: Member };
 
 export type GameServer = Server<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, SocketData>;
@@ -36,6 +38,10 @@ type HandlerOptions = {
   viewRoom: (room: Room) => RoomState;
   /** Sends room_state to one connection. Returns false if it failed the check. */
   sendState: (socket: GameSocket, room: Room) => boolean;
+  /** Sends session_ended and takes the connection out of its room. */
+  endSession: (socket: GameSocket, reason: SessionEnded['reason']) => void;
+  /** Every connection that is in a room now. */
+  findSockets: (roomCode: string) => GameSocket[];
 };
 
 const failed = (code: ErrorCode) => ({ ok: false as const, error: { code, message: errorMessages[code] } });
@@ -58,7 +64,8 @@ export function unbind(socket: GameSocket): void {
   void socket.leave(channelOf(member.roomCode));
 }
 
-export function registerHandlers({ socket, rooms, viewRoom, sendState }: HandlerOptions): void {
+export function registerHandlers(options: HandlerOptions): void {
+  const { socket, rooms, viewRoom, sendState, endSession, findSockets } = options;
   listen(socket, 'create_room', createRoomSchema, (payload) => enter(() => rooms.createRoom(payload)));
   listen(socket, 'join_room', joinRoomSchema, (payload) => enter(() => rooms.joinRoom(payload)));
 
@@ -80,6 +87,7 @@ export function registerHandlers({ socket, rooms, viewRoom, sendState }: Handler
 
   socket.on('disconnect', () => {
     try {
+      // An old tab that was replaced has no member, so closing it drops nobody.
       const { member } = socket.data;
       unbind(socket);
       if (member) rooms.dropPlayer(member);
@@ -87,6 +95,33 @@ export function registerHandlers({ socket, rooms, viewRoom, sendState }: Handler
       logError('disconnect', error);
     }
   });
+
+  // The browser sends its saved session, if it has one, each time it connects.
+  const { auth } = socket.handshake;
+  if (auth && Object.keys(auth).length > 0) {
+    try {
+      resume(auth);
+    } catch (error) {
+      logError('reconnect', error);
+      endSession(socket, 'INVALID_SESSION');
+    }
+  }
+
+  function resume(savedSession: unknown): void {
+    const session = sessionSchema.safeParse(savedSession);
+    if (!session.success) return endSession(socket, 'INVALID_SESSION');
+    const result = rooms.reconnect(session.data);
+    if (!result.ok) return endSession(socket, result.reason);
+
+    // The newest tab wins. Ending the old one's session also takes it out of
+    // the room, so a player never has two connections.
+    const { roomCode, playerId } = session.data;
+    for (const oldTab of findSockets(roomCode)) {
+      if (oldTab.data.member?.playerId === playerId) endSession(oldTab, 'REPLACED');
+    }
+    bind(socket, { roomCode, playerId });
+    sendState(socket, result.room);
+  }
 
   function enter(enterRoom: () => EnterResult): RoomReply {
     if (socket.data.member) return failed('ALREADY_IN_ROOM');
