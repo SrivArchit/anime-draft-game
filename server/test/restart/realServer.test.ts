@@ -33,19 +33,20 @@ test('the real server never imports anything from the tests', () => {
   }
 });
 
-test('the real server has no setting that chooses its database', () => {
+test('the real server has no setting that chooses its database or its limits', () => {
   const settings = source.flatMap(({ text }) => [...text.matchAll(/\bread\('([A-Z_]+)'/g)].map(([, name]) => name));
-  assert.deepEqual(settings.sort(), ['CLOUDINARY_URL', 'MONGODB_URI', 'PORT']);
+  assert.deepEqual(settings.sort(), ['CLOUDINARY_URL', 'MONGODB_URI', 'PORT', 'TRUSTED_PROXY']);
 
   const readers = source.filter(({ text }) => /process\.(env|argv)/.test(text)).map(({ name }) => name);
   assert.deepEqual(readers, ['src/config/env.ts'], 'only this file may read settings');
 });
 
-test('only index.ts starts the real server, and only with MongoDB', () => {
+test('only index.ts starts the real server, with MongoDB and the real limits', () => {
   const starters = source.filter(({ text }) => /await startServer\(/.test(text));
   assert.deepEqual(starters.map(({ name }) => name), ['src/index.ts']);
   const stores = starters.flatMap(({ text }) => text.match(/\bstore:.*/g) ?? []);
   assert.deepEqual(stores, ['store: createMongoMatchStore(),']);
+  for (const { text } of starters) assert.doesNotMatch(text, /\blimits\b/, 'a real server always has the real limits');
 });
 
 test('only one process that is not a test file uses the file store', () => {

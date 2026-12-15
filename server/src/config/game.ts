@@ -51,6 +51,18 @@ export const timing = {
   turnBufferMs: 1_500,
 };
 
+/** At most this many events in this time. */
+export type Limit = { max: number; perMs: number };
+
+export const limits = {
+  eventsPerConnection: { max: 10, perMs: 1_000 },
+  // Loose, because everyone in a hostel or on a campus can share one address.
+  roomsPerAddress: { max: 20, perMs: 10 * 60_000 },
+  joinsPerAddress: { max: 30, perMs: 60_000 },
+} satisfies Record<string, Limit>;
+
+export type Limits = Record<keyof typeof limits, Limit>;
+
 export const saving = {
   /** A save that takes longer counts as failed, so it can't block the saves after it. */
   timeLimitMs: 5_000,

@@ -24,7 +24,7 @@ import type { DefaultEventsMap, Server, Socket } from 'socket.io';
 import type { z } from 'zod';
 import type { Room } from '../rooms/room.ts';
 import type { EnterResult, Member, RoomResult, RoomService } from '../rooms/roomService.ts';
-import { checkOutgoing, errorMessages, logError } from './outgoing.ts';
+import { addressLimitMessage, checkOutgoing, errorMessages, logError } from './outgoing.ts';
 
 /** What the server remembers about a connection. Set only after it creates, joins or returns to a room. */
 type SocketData = { member?: Member };
@@ -42,9 +42,13 @@ type HandlerOptions = {
   endSession: (socket: GameSocket, reason: SessionEnded['reason']) => void;
   /** Every connection that is in a room now. */
   findSockets: (roomCode: string) => GameSocket[];
+  /** Each one counts this request, and returns false if there were too many. */
+  allowEvent: () => boolean;
+  allowNewRoom: () => boolean;
+  allowJoin: () => boolean;
 };
 
-const failed = (code: ErrorCode) => ({ ok: false as const, error: { code, message: errorMessages[code] } });
+const failed = (code: ErrorCode, message = errorMessages[code]) => ({ ok: false as const, error: { code, message } });
 
 /** The Socket.IO channel for a room. Everything for that room's players goes through it. */
 export const channelOf = (roomCode: string) => `room:${roomCode}`;
@@ -65,19 +69,19 @@ export function unbind(socket: GameSocket): void {
 }
 
 export function registerHandlers(options: HandlerOptions): void {
-  const { socket, rooms, viewRoom, sendState, endSession, findSockets } = options;
-  listen(socket, 'create_room', createRoomSchema, (payload) => enter(() => rooms.createRoom(payload)));
-  listen(socket, 'join_room', joinRoomSchema, (payload) => enter(() => rooms.joinRoom(payload)));
+  const { socket, rooms, viewRoom, sendState, endSession, findSockets, allowNewRoom, allowJoin } = options;
+  listen(options, 'create_room', createRoomSchema, (payload) => enter(allowNewRoom, () => rooms.createRoom(payload)));
+  listen(options, 'join_room', joinRoomSchema, (payload) => enter(allowJoin, () => rooms.joinRoom(payload)));
 
-  listen(socket, 'update_lobby_settings', updateLobbySettingsSchema, (payload) =>
+  listen(options, 'update_lobby_settings', updateLobbySettingsSchema, (payload) =>
     asMember((member) => rooms.updateSettings(member, payload)),
   );
-  listen(socket, 'start_game', startGameSchema, () => asMember((member) => rooms.startGame(member)));
-  listen(socket, 'select_attribute', selectAttributeSchema, (payload) =>
+  listen(options, 'start_game', startGameSchema, () => asMember((member) => rooms.startGame(member)));
+  listen(options, 'select_attribute', selectAttributeSchema, (payload) =>
     asMember((member) => rooms.selectAttribute(member, payload)),
   );
-  listen(socket, 'leave_room', leaveRoomSchema, () => asMember(leave));
-  listen(socket, 'request_sync', requestSyncSchema, () =>
+  listen(options, 'leave_room', leaveRoomSchema, () => asMember(leave));
+  listen(options, 'request_sync', requestSyncSchema, () =>
     asMember(({ roomCode }) => {
       const room = rooms.findRoom(roomCode);
       if (!room) return { ok: false, code: 'NOT_IN_ROOM' };
@@ -97,6 +101,7 @@ export function registerHandlers(options: HandlerOptions): void {
   });
 
   // The browser sends its saved session, if it has one, each time it connects.
+  // This is not a join, so a whole network can come back at once after a restart.
   const { auth } = socket.handshake;
   if (auth && Object.keys(auth).length > 0) {
     try {
@@ -123,8 +128,9 @@ export function registerHandlers(options: HandlerOptions): void {
     sendState(socket, result.room);
   }
 
-  function enter(enterRoom: () => EnterResult): RoomReply {
+  function enter(isAllowed: () => boolean, enterRoom: () => EnterResult): RoomReply {
     if (socket.data.member) return failed('ALREADY_IN_ROOM');
+    if (!isAllowed()) return failed('RATE_LIMITED', addressLimitMessage);
     const result = enterRoom();
     if (!result.ok) return failed(result.code);
 
@@ -162,7 +168,7 @@ export function registerHandlers(options: HandlerOptions): void {
  * inside, the result is one reply and a server that keeps running.
  */
 function listen<T>(
-  socket: GameSocket,
+  { socket, allowEvent }: HandlerOptions,
   event: keyof ClientToServerEvents,
   schema: z.ZodType<T>,
   respond: (payload: T) => RoomReply | EmptyReply,
@@ -175,6 +181,8 @@ function listen<T>(
     if (typeof reply !== 'function') return; // our client always asks for a reply
 
     try {
+      // A blocked event stops here, so it can't change anything.
+      if (!allowEvent()) return reply(failed('RATE_LIMITED'));
       const payload = schema.safeParse(received.length > 1 ? received[0] : undefined);
       reply(payload.success ? respond(payload.data) : failed('INVALID_PAYLOAD'));
     } catch (error) {

@@ -1,26 +1,41 @@
 import { roomNoticeSchema, roomStateSchema, sessionEndedSchema, type SessionEnded } from '@anime-draft/shared';
 import { randomInt as cryptoRandomInt } from 'node:crypto';
 import type { Server as HttpServer } from 'node:http';
+import type { BlockList } from 'node:net';
 import { Server } from 'socket.io';
-import { attributes as configuredAttributes, roomTimes, type Attribute } from '../config/game.ts';
+import { attributes as configuredAttributes, limits as configuredLimits, roomTimes, type Attribute, type Limits } from '../config/game.ts';
 import type { RandomInt } from '../domain/match.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
 import type { MatchSaver } from '../rooms/matchSaver.ts';
 import { buildRoomState } from '../rooms/publicView.ts';
 import type { Room } from '../rooms/room.ts';
 import { createRoomService, type RoomEvents, type Schedule } from '../rooms/roomService.ts';
+import { findAddress } from './clientAddress.ts';
 import { channelOf, registerHandlers, unbind, type GameServer, type GameSocket } from './handlers.ts';
 import { checkOutgoing, logError } from './outgoing.ts';
+import { createAddressLimiter, createCounter } from './rateLimiter.ts';
 
 type SocketServerOptions = {
   catalogue: CharacterCatalogue;
   saver: MatchSaver;
+  /** Null means that no proxy is trusted. */
+  trustedProxies: BlockList | null;
   // Tests replace these. The real server uses the defaults.
   attributes?: Attribute[];
   now?: () => number;
   schedule?: Schedule;
   randomInt?: RandomInt;
   buildState?: typeof buildRoomState;
+  limits?: Limits;
+};
+
+const proxyWarnings = {
+  notSet:
+    'A connection had a forwarded address, but TRUSTED_PROXY is not set, so it was ignored. ' +
+    'If players reach this server through a proxy, they all share one limit until you set it.',
+  unreadable:
+    "A trusted proxy sent a forwarded address that can't be read, such as one with a port. " +
+    "The proxy's own address was used, so the players behind it share one limit.",
 };
 
 export const scheduleWithTimeout: Schedule = (run, delayMs) => {
@@ -33,11 +48,13 @@ export function createSocketServer(
   {
     catalogue,
     saver,
+    trustedProxies,
     attributes = configuredAttributes,
     now = Date.now,
     schedule = scheduleWithTimeout,
     randomInt = (max) => cryptoRandomInt(max),
     buildState = buildRoomState,
+    limits = configuredLimits,
   }: SocketServerOptions,
 ) {
   const io: GameServer = new Server(httpServer, {
@@ -87,15 +104,49 @@ export function createSocketServer(
     return socketIds.flatMap((socketId) => io.sockets.sockets.get(socketId) ?? []);
   }
 
+  const newRooms = createAddressLimiter(limits.roomsPerAddress, now);
+  const joins = createAddressLimiter(limits.joinsPerAddress, now);
+
+  const given = new Set<string>();
+  /** Without these, every player behind a proxy would quietly share one limit. Never put an address in one. */
+  function warnOnce(warning: string): void {
+    if (given.has(warning)) return;
+    given.add(warning);
+    console.warn(warning);
+  }
+
   io.on('connection', (socket) => {
-    registerHandlers({ socket, rooms, viewRoom, sendState, endSession, findSockets });
+    const { address: remoteAddress, headers } = socket.handshake;
+    const forwardedFor = headers['x-forwarded-for'];
+    const { key: address, isUnreadable } = findAddress({ remoteAddress, forwardedFor }, trustedProxies);
+    if (forwardedFor !== undefined && !trustedProxies) warnOnce(proxyWarnings.notSet);
+    if (isUnreadable) warnOnce(proxyWarnings.unreadable);
+
+    registerHandlers({
+      socket,
+      rooms,
+      viewRoom,
+      sendState,
+      endSession,
+      findSockets,
+      allowEvent: createCounter(limits.eventsPerConnection, now).allow,
+      allowNewRoom: () => newRooms.allow(address),
+      allowJoin: () => joins.allow(address),
+    });
   });
 
-  const closingCheck = setInterval(() => rooms.closeExpiredRooms(), roomTimes.checkEveryMs);
+  /** Removes what is no longer needed. Runs once a minute. */
+  function cleanUp(): void {
+    rooms.closeExpiredRooms();
+    newRooms.removeEnded();
+    joins.removeEnded();
+  }
+
+  const cleaning = setInterval(cleanUp, roomTimes.checkEveryMs);
   httpServer.once('close', () => {
-    clearInterval(closingCheck);
+    clearInterval(cleaning);
     rooms.stop();
   });
 
-  return { io, rooms };
+  return { io, rooms, cleanUp, countAddresses: () => newRooms.size() + joins.size() };
 }

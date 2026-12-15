@@ -12,7 +12,6 @@ import {
   type RoomNotice,
   type SelectAttribute,
   type Session,
-  type SessionEnded,
   type UpdateLobbySettings,
 } from '@anime-draft/shared';
 import { lobbyDefaults, lobbyOptions, roomTimes, timing, type Attribute } from '../config/game.ts';
@@ -53,7 +52,7 @@ type Failure = { ok: false; code: ErrorCode };
 export type EnterResult = { ok: true; session: Session; room: Room } | Failure;
 export type RoomResult = { ok: true } | Failure;
 /** A player who can't come back gets session_ended with the reason. */
-export type ReconnectResult = { ok: true; room: Room } | { ok: false; reason: SessionEnded['reason'] };
+export type ReconnectResult = { ok: true; room: Room } | { ok: false; reason: 'INVALID_SESSION' | 'FORFEITED' };
 
 export type RoomService = ReturnType<typeof createRoomService>;
 
@@ -222,17 +221,16 @@ export function createRoomService(options: RoomServiceOptions) {
 
   /** Lets a player back into their seat. Only the token proves who they are. */
   function reconnect({ roomCode, playerId, token }: Session): ReconnectResult {
+    // A missing room, an unknown player and a wrong token all get the same answer.
+    // Otherwise a script could find room codes here, without the limit on joining.
     const room = rooms.get(roomCode);
-    if (!room) return { ok: false, reason: 'ROOM_CLOSED' };
-
-    // An unknown player and a wrong token get the same answer.
-    const player = room.players.find((candidate) => candidate.playerId === playerId);
-    if (!player || !tokenMatches(token, player.tokenHash)) return { ok: false, reason: 'INVALID_SESSION' };
+    const player = room?.players.find((candidate) => candidate.playerId === playerId);
+    if (!room || !player || !tokenMatches(token, player.tokenHash)) return { ok: false, reason: 'INVALID_SESSION' };
 
     const { match } = room;
     if (match) {
       const result = changeMatch(room, 'A reconnect', () => reconnectPlayer(match, playerId, now()));
-      if (!result) return { ok: false, reason: 'ROOM_CLOSED' };
+      if (!result) return { ok: false, reason: 'INVALID_SESSION' }; // it broke, so the room is closed
       if (!result.ok) return { ok: false, reason: 'FORFEITED' };
       if (!result.changed) return { ok: true, room };
     } else {

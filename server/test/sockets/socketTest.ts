@@ -8,12 +8,13 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { io as connectClient } from 'socket.io-client';
-import { attributes as realAttributes } from '../../src/config/game.ts';
+import { attributes as realAttributes, type Limits } from '../../src/config/game.ts';
 import { buildCatalogue } from '../../src/persistence/characterCatalogue.ts';
 import type { buildRoomState } from '../../src/rooms/publicView.ts';
 import { createMongoMatchStore } from '../../src/persistence/matchStore.ts';
 import type { SavedMatch } from '../../src/persistence/savedMatch.ts';
 import { createMatchSaver } from '../../src/rooms/matchSaver.ts';
+import { readProxyList } from '../../src/sockets/clientAddress.ts';
 import { createSocketServer, scheduleWithTimeout } from '../../src/sockets/socketServer.ts';
 import { makeFakeClock, type FakeClock } from '../rooms/fakeClock.ts';
 import { makeFakeCollection } from '../rooms/fakeStores.ts';
@@ -76,8 +77,11 @@ export type Client = {
 
 type ClientRecord = { client: Client; rawPackets: string[] };
 
-async function openClient(url: string, rawPackets: string[], auth: object): Promise<Client> {
-  const socket = connectClient(url, { forceNew: true, reconnection: false, autoConnect: false, auth });
+type Headers = Record<string, string>;
+
+async function openClient(url: string, rawPackets: string[], auth: object, extraHeaders: Headers): Promise<Client> {
+  const options = { forceNew: true, reconnection: false, autoConnect: false, auth, extraHeaders };
+  const socket = connectClient(url, options);
   const messages: Message[] = [];
 
   socket.connect();
@@ -108,7 +112,8 @@ async function openClient(url: string, rawPackets: string[], auth: object): Prom
     // Messages on one connection arrive in order, so a reply to anything will do.
     // This request is always refused and changes nothing.
     flush: async () => {
-      assert.equal((await ask('start_game', { flush: true })).error?.code, 'INVALID_PAYLOAD');
+      const { error } = await ask('start_game', { flush: true });
+      assert.ok(error?.code === 'INVALID_PAYLOAD' || error?.code === 'RATE_LIMITED');
     },
     isConnected: () => socket.connected,
     disconnect: async () => {
@@ -138,19 +143,34 @@ export type World = {
   /** Makes the next random number fail, to stand in for a bug anywhere in the rules. */
   breakNextRandomNumber: () => void;
   /** Opens a connection. A browser that saved a session sends it here. */
-  connect: (savedSession?: object) => Promise<Client>;
+  connect: (savedSession?: object, headers?: Headers) => Promise<Client>;
   /** The stored copy of a room's match. */
   findSaved: (roomCode: string) => SavedMatch | undefined;
   /** What the server logged as an error. A test that expects errors must empty this list. */
   errors: string[];
+  warnings: string[];
 };
 
-type Options = { buildState?: typeof buildRoomState };
+type Options = {
+  buildState?: typeof buildRoomState;
+  limits?: Limits;
+  /** The same text as the TRUSTED_PROXY setting. */
+  trustedProxy?: string | undefined;
+};
 
-export function socketTest(name: string, run: (world: World) => Promise<void>, { buildState }: Options = {}): void {
+// These tests send events much faster than a person could, on a clock that stands
+// still. Only the tests about the limits use the real ones.
+const none = { max: Number.MAX_SAFE_INTEGER, perMs: 1 };
+const noLimits: Limits = { eventsPerConnection: none, roomsPerAddress: none, joinsPerAddress: none };
+
+export function socketTest(name: string, run: (world: World) => Promise<void>, testOptions: Options = {}): void {
+  const { buildState, limits = noLimits, trustedProxy } = testOptions;
   test(name, { timeout: 20_000 }, async (t) => {
     const errors: string[] = [];
     t.mock.method(console, 'error', (...parts: unknown[]) => void errors.push(parts.map(String).join(' ')));
+
+    const warnings: string[] = [];
+    t.mock.method(console, 'warn', (text: string) => void warnings.push(text));
 
     const clock = makeFakeClock();
     let counter = 0;
@@ -171,15 +191,17 @@ export function socketTest(name: string, run: (world: World) => Promise<void>, {
     const { collection, find } = makeFakeCollection();
     const store = createMongoMatchStore(collection);
     const saver = createMatchSaver({ store, now: () => clock.now, schedule: scheduleWithTimeout });
-    const options = { catalogue, saver, attributes, now: () => clock.now, schedule: clock.schedule, randomInt };
+    const trustedProxies = trustedProxy === undefined ? null : readProxyList(trustedProxy);
+    const time = { now: () => clock.now, schedule: clock.schedule };
+    const options = { catalogue, saver, attributes, ...time, randomInt, limits, trustedProxies };
     const server = createSocketServer(httpServer, buildState ? { ...options, buildState } : options);
     await new Promise<void>((resolve) => httpServer.listen(0, resolve));
     const url = `http://localhost:${(httpServer.address() as AddressInfo).port}`;
 
     const records: ClientRecord[] = [];
-    const connect = async (savedSession: object = {}) => {
+    const connect = async (savedSession: object = {}, headers: Headers = {}) => {
       const rawPackets: string[] = [];
-      const client = await openClient(url, rawPackets, savedSession);
+      const client = await openClient(url, rawPackets, savedSession, headers);
       records.push({ client, rawPackets });
       return client;
     };
@@ -190,6 +212,7 @@ export function socketTest(name: string, run: (world: World) => Promise<void>, {
         clock,
         connect,
         errors,
+        warnings,
         findSaved: (roomCode) => find(server.rooms.findRoom(roomCode)?.gameId ?? ''),
         repeatRandomNumbers: () => void (isRepeating = true),
         breakNextRandomNumber: () => void (isBroken = true),

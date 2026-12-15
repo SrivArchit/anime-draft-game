@@ -408,7 +408,7 @@ test('if a pick, a leave, a drop, a reconnect or a timer throws, only that room 
         match.players = [];
         return service.reconnect(session(0));
       },
-      expected: { ok: false, reason: 'ROOM_CLOSED' },
+      expected: { ok: false, reason: 'INVALID_SESSION' },
     },
     { action: 'A timer', run: ({ clock }) => clock.advance(turnMs - 1), expected: undefined },
   ];

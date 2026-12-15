@@ -18,7 +18,7 @@ Read `docs/design.md` before changing game behaviour. It holds the approved rule
 1. Requirements: done
 2. Architecture: done
 3. Project setup: works with the real MongoDB Atlas. Cloudinary is set up in `.env` but not tested yet
-4. Backend game: **in progress**. Steps 1 to 6 are done, step 7 (rate limits) is next
+4. Backend game: **in progress**. Steps 1 to 7 are done, step 8 (full matches) is next
 5. Frontend screens
 6. Testing
 7. Deployment
@@ -69,4 +69,4 @@ Finish and test each step before starting the next:
 5. Timers, identity and reconnection
 6. Saving after each turn, and recovery after a restart
 7. Rate limits
-8. Full 2, 3 and 4-player matches over real sockets, including a check that no message contains a rating or weight
+8. Full 2, 3 and 4-player matches over real sockets with the real rate limits, not the higher test ones, including a check that no message contains a rating or weight

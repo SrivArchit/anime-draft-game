@@ -1,4 +1,4 @@
-import { readMongoUri, readPort, SetupError } from './config/env.ts';
+import { readMongoUri, readPort, readTrustedProxies, SetupError } from './config/env.ts';
 import { assertValidAttributes, attributes } from './config/game.ts';
 import { loadCatalogue } from './persistence/characterCatalogue.ts';
 import { connectDatabase, disconnectDatabase, isDatabaseConnected } from './persistence/database.ts';
@@ -17,6 +17,7 @@ async function start() {
   assertValidAttributes(attributes);
   const port = readPort();
   const mongoUri = readMongoUri();
+  const trustedProxies = readTrustedProxies();
 
   const mongo: Database = {
     async connect() {
@@ -29,7 +30,7 @@ async function start() {
     store: createMongoMatchStore(),
   };
 
-  const server = await startServer({ port, database: mongo });
+  const server = await startServer({ port, database: mongo, trustedProxies });
   if (server.characterCount === 0) {
     console.warn('There are no characters yet. Run "npm run characters:sample" to load the sample.');
   }

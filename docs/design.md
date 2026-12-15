@@ -255,9 +255,12 @@ If the server can't let a player back in, it sends `session_ended` with a reason
 
 | Reason | When |
 | --- | --- |
-| `ROOM_CLOSED` | The room no longer exists |
 | `FORFEITED` | The token is right, but the player forfeited this match |
-| `INVALID_SESSION` | Anything else, such as a wrong token or a lobby seat that was freed |
+| `INVALID_SESSION` | Anything else, such as a closed room, a wrong token or a lobby seat that was freed |
+
+A missing room and a wrong token get the same answer on purpose. Otherwise a script could look for room codes by reconnecting, without the limit on joining. For `INVALID_SESSION` the page says: "We couldn't find your seat. The room may have closed."
+
+`ROOM_CLOSED` is only for players who are connected when their room closes.
 
 The connection stays open, so the player can create or join a room on it.
 
@@ -564,8 +567,16 @@ A new lobby starts with 4 seats, 15-second turns and every category selected.
 ### Limits
 
 - **Per connection:** 10 events per second and 10 KB per message. Socket.IO's default message limit is 1 MB.
-- **Per IP address:** 20 new rooms per 10 minutes and 30 join attempts per minute. These are loose because a hostel or campus network can share one address.
-- **Behind a hosting proxy:** read the client address from the proxy's forwarded header, trusting only that proxy. Otherwise every player counts as one address.
+- **Per address:** 20 new rooms per 10 minutes and 30 join attempts per minute. These are loose because a hostel or campus network can share one address.
+
+The numbers are in `config/game.ts`. Each count starts with the first event and ends when its time is up. Asking again while blocked doesn't make the wait longer.
+
+- **A blocked event** gets `RATE_LIMITED` and changes nothing: no disconnect, no countdown, no forfeit. For the two limits per address, the message is "Too many requests from your network. Try again in a few minutes."
+- **What counts as a join attempt:** only a valid `join_room` from a player who isn't in a room. Reconnecting never counts, so a whole hostel can return at once after a restart.
+- **What counts as one address:** one IPv4 address, or one IPv6 /64 block, which is normally one home or network. An IPv4 address written as `::ffff:203.0.113.5` is turned into plain IPv4 first. Otherwise all IPv4 players would share one count.
+- **Behind a hosting proxy:** anyone can send a forwarded header with any address in it. The server ignores it unless the connection comes from a proxy named in `TRUSTED_PROXY`, a comma-separated list of addresses and ranges. It then reads the header from the right and takes the first address that isn't a trusted proxy. If the header is missing or broken, it uses the connection's own address. A header that can't be read also gives one warning in the log, without the address.
+- **A missing setting:** if a forwarded header arrives and `TRUSTED_PROXY` isn't set, the server warns once in its log.
+- **Memory:** ended counts are deleted once a minute. Addresses are never saved or logged.
 
 ## Scoring, results and hidden ratings
 
@@ -631,6 +642,9 @@ The two biggest risks come from game rules, not code, and both can be tuned afte
 
 - Development and the live site use separate databases.
 - The host must stop the old server before it starts the new one. Otherwise the new one loads matches that are still being played on the old one.
+- Set `TRUSTED_PROXY` to the host's proxies. Without it, all players share one limit.
+- Check whether the host sends addresses with a port, such as `203.0.113.5:8080`. The server can't read those, so it logs a warning and those players share one limit.
+- The game doesn't limit how many connections one address opens, or requests to the two HTTP endpoints. Use the host's own limits for those.
 
 ## Before Phase 3
 
@@ -673,6 +687,7 @@ The `shared` folder is the reason for using one repository. Both apps import the
 | `MONGODB_URI` | Atlas connection |
 | `CLOUDINARY_URL` | Image uploads by the import script |
 | `PORT` | Server port |
+| `TRUSTED_PROXY` | Optional. The hosting proxies whose forwarded addresses count |
 
 The page and the server share one address during development, so no cross-site setting is needed.
 

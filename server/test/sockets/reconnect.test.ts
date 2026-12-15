@@ -322,13 +322,20 @@ socketTest('a forfeited player cannot return, whether they left or ran out of ti
   }
 });
 
-socketTest('a session for a closed room gets ROOM_CLOSED, and no session gets nothing', async (world) => {
+socketTest('a closed room and a wrong token get the same answer, so nobody can look for room codes', async (world) => {
   const { host } = await makeRoom(world, 'Archit');
   await host.client.ask('leave_room');
   const client = await failToComeBack(world, host.session);
-  assert.deepEqual(client.endings(), [{ reason: 'ROOM_CLOSED' }]);
-  await enter(client, 'create_room', { username: 'Archit' });
+  assert.deepEqual(client.endings(), [{ reason: 'INVALID_SESSION' }]);
 
+  // An open room, with a real player and a wrong token.
+  const open = await makeRoom(world, 'Rin');
+  const stranger = await failToComeBack(world, { ...open.host.session, token: makeToken() });
+  assert.deepEqual(stranger.messages[0], client.messages[0]);
+  await enter(client, 'create_room', { username: 'Archit' });
+});
+
+socketTest('a connection without a session gets nothing', async (world) => {
   const newcomer = await failToComeBack(world, {});
   assert.deepEqual(newcomer.messages.filter(({ event }) => event !== null), []);
 });

@@ -31,7 +31,7 @@ test('a restart right after a match ends keeps the results', timeLimit, async (t
 test('a clean shutdown saves the newest state and starts no countdown', timeLimit, async (t) => {
   const { folder, makeMatch } = await setUp(t);
   const database = makeFileDatabase(folder, { saveDelayMs: 200 });
-  const first = await startServer({ port: 0, database });
+  const first = await startServer({ port: 0, database, trustedProxies: null });
   const players = await makeMatch(first.port, 'Archit', 'Rin');
   await pick(players);
   await pick(players);
@@ -44,7 +44,7 @@ test('a clean shutdown saves the newest state and starts no countdown', timeLimi
   assert.equal(saved?.selections.length, 2);
   await assert.rejects(fetch(`http://localhost:${first.port}/api/health`), 'the port must be closed');
 
-  const second = await startServer({ port: first.port, database });
+  const second = await startServer({ port: first.port, database, trustedProxies: null });
   t.after(second.shutDown);
   assert.equal(second.matchCount, 1);
   await waitFor('both players to return', () => players.every((page) => hasSession(page) && page.state().version > before.version));

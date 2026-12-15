@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import { readProxyList } from '../sockets/clientAddress.ts';
 
 const envFile = fileURLToPath(new URL('../../../.env', import.meta.url));
 if (existsSync(envFile)) process.loadEnvFile(envFile);
@@ -17,11 +18,25 @@ const cloudinaryUrl = z
 
 const port = z.coerce.number().int().min(1).max(65535).default(4000);
 
+// Not set means that the server trusts nobody's word about an address.
+const trustedProxies = z
+  .string()
+  .optional()
+  .transform((text, context) => {
+    if (text === undefined) return null;
+    const list = readProxyList(text);
+    if (list) return list;
+    context.addIssue('must be addresses or ranges separated by commas, such as 10.0.0.0/8, 203.0.113.7');
+    return z.NEVER; // tells Zod that there is no value
+  });
+
 // Each setting is read only by the code that needs it. The server can then run
 // without a Cloudinary account, because only the character import uses it.
 export const readMongoUri = () => read('MONGODB_URI', mongoUri);
 export const readCloudinaryUrl = () => read('CLOUDINARY_URL', cloudinaryUrl);
 export const readPort = () => read('PORT', port);
+/** Returns null if the setting is not there. */
+export const readTrustedProxies = () => read('TRUSTED_PROXY', trustedProxies);
 
 /** A problem the person running the app can fix. Shown without a stack trace. */
 export class SetupError extends Error {}

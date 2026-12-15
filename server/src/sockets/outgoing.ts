@@ -35,6 +35,9 @@ export function logError(action: string, error: unknown): void {
   console.error(`${action} failed.`, error instanceof Error ? error.stack : 'Something that is not an Error was thrown.');
 }
 
+/** For the limits on new rooms and joining, where a moment is not enough. */
+export const addressLimitMessage = 'Too many requests from your network. Try again in a few minutes.';
+
 /** Record makes TypeScript report any code that has no message. */
 export const errorMessages: Record<ErrorCode, string> = {
   INVALID_PAYLOAD: 'That request was not valid.',

@@ -33,11 +33,13 @@ export const catalogue: CharacterCatalogue = {
   })),
 };
 
+const readMatch = (file: string) => deserialize(readFileSync(file)) as SavedMatch;
+
 /** v8's serialize keeps dates as dates, which JSON would not. */
 export function readMatches(folder: string): SavedMatch[] {
   if (!existsSync(folder)) return [];
   const files = readdirSync(folder).filter((name) => name.endsWith('.match'));
-  return files.map((name) => deserialize(readFileSync(join(folder, name))) as SavedMatch);
+  return files.map((name) => readMatch(join(folder, name)));
 }
 
 /** Renaming is one step, so a process killed halfway through never leaves half a match. MongoDB promises the same. */
@@ -52,7 +54,10 @@ export function makeFileDatabase(folder: string, faults: Faults = {}): Database 
   const { failConnects = 0, failLoads = 0, loadDelayMs = 0, saveDelayMs = 0 } = faults;
   let connects = 0;
   let loads = 0;
-  const find = (id: string) => readMatches(folder).find(({ _id }) => _id === id);
+  const find = (id: string) => {
+    const file = join(folder, `${id}.match`);
+    return existsSync(file) ? readMatch(file) : undefined;
+  };
 
   return {
     async connect() {

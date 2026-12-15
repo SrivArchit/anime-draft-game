@@ -1,10 +1,10 @@
 // Starts and stops the server. The order of the steps matters.
 
 import { createServer, type Server as HttpServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { AddressInfo, BlockList } from 'node:net';
 import { setTimeout as wait } from 'node:timers/promises';
 import { SetupError } from './config/env.ts';
-import { startup } from './config/game.ts';
+import { startup, type Limits } from './config/game.ts';
 import { createApp } from './http/app.ts';
 import type { CharacterCatalogue } from './persistence/characterCatalogue.ts';
 import { describeError } from './persistence/savedMatch.ts';
@@ -22,9 +22,17 @@ export type Database = {
   store: MatchStore;
 };
 
-type Options = { port: number; database: Database; retryMs?: number };
+type Options = {
+  port: number;
+  database: Database;
+  /** The proxies whose word about a player's address counts. Null means none. */
+  trustedProxies: BlockList | null;
+  // Only tests pass these two.
+  retryMs?: number;
+  limits?: Limits;
+};
 
-export async function startServer({ port, database, retryMs = startup.retryMs }: Options) {
+export async function startServer({ port, database, trustedProxies, retryMs = startup.retryMs, limits }: Options) {
   // The port stays closed until the matches are loaded. Until then pages can't
   // connect, so they keep trying. If they could, the server would not know their
   // room, and the session_ended it sends would make them delete their session.
@@ -32,7 +40,7 @@ export async function startServer({ port, database, retryMs = startup.retryMs }:
 
   const httpServer = createServer(createApp({ catalogue, isDatabaseConnected: database.isConnected }));
   const saver = createMatchSaver({ store: database.store, now: Date.now, schedule: scheduleWithTimeout });
-  const { io, rooms } = createSocketServer(httpServer, { catalogue, saver });
+  const { io, rooms } = createSocketServer(httpServer, { catalogue, saver, trustedProxies, limits });
   rooms.restore(savedRooms);
   await listen(httpServer, port);
 
