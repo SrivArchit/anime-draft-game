@@ -29,6 +29,15 @@ export const lobbyOptions = {
   minPoolSize: 10,
 };
 
+/** What a new lobby starts with. It also starts with every anime category. */
+export const lobbyDefaults = { maxPlayers: 4, turnSeconds: 15 };
+
+/** How long a room stays open when nothing happens in it. */
+export const roomTimes = {
+  idleLobbyMs: 30 * 60_000,
+  endedMatchMs: 10 * 60_000,
+};
+
 export const timing = {
   /** How long a disconnected player has to return before they forfeit. */
   graceMs: 10_000,

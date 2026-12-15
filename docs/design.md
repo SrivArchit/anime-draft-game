@@ -100,13 +100,13 @@ stateDiagram-v2
   closed --> [*]
 ```
 
-1. **Create.** The host sends a username. The server makes a 6-character room code, a player ID and a secret session token.
-2. **Join.** Friends enter the code and a username. Each gets their own ID and token. Seats follow joining order.
+1. **Create.** The host sends a username. The server makes a 6-character room code, a player ID and a secret session token. Room codes leave out 0, O, 1, I and L, because they look alike.
+2. **Join.** Friends enter the code and a username. Each gets their own ID and token. Seats follow joining order. When someone leaves the lobby, everyone behind them moves up one seat, so there are no gaps.
 3. **Configure.** The host sets the seat count, the turn timer and the anime categories. Everyone sees each change.
 4. **Start.** The server checks for at least two connected players and at least 10 eligible characters in the chosen categories. It then locks the settings and freezes a copy of the attributes and weights.
 5. **Draft.** The server draws a random character, shows it to everyone and starts the timer. The active player picks, or the server picks for them. Seat 0 goes first, then the next seat with an unfilled profile.
 6. **Finish.** When every remaining player has a full profile, the server calculates scores, ranks the players and sends the results.
-7. **Close.** The room stays open for 10 minutes so players can refresh the results. The saved match stays in MongoDB for 30 days.
+7. **Close.** The room stays open for 10 minutes so players can refresh the results. A lobby closes at once when it is empty, or after 30 minutes with no join, leave or settings change. The server checks once a minute, so closing can come up to a minute late. The saved match stays in MongoDB for 30 days.
 
 Characters repeat freely. Each draw is independent and uses `crypto.randomInt` over the whole eligible pool.
 
@@ -192,7 +192,7 @@ Set the client's `reconnectionDelayMax` to 2,000 ms as well. The default lets it
 
 ### Host transfer
 
-The host role only matters in the lobby, because settings lock at the start. When a host leaves or runs out of time, the role moves to the connected player with the lowest seat number. Nothing else in the room changes.
+The host role only matters in the lobby, because settings lock at the start. When a host leaves or runs out of time, the role moves to the connected player with the lowest seat number. During a match, forfeited players are skipped. If nobody is left, the role stays where it was. Nothing else in the room changes.
 
 ### Server restart
 
@@ -437,6 +437,7 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
 | `session_ended` | One connection | `{ reason }` | Leaves the room page and says why |
 
 - **Notice types:** `player_joined`, `player_left`, `player_reconnecting`, `player_reconnected`, `player_forfeited`, `host_changed`, `auto_picked`.
+- **Notice order:** `player_left` and `player_forfeited` arrive just before the new `room_state`, because a player who left the lobby is no longer in it. The others arrive just after it.
 - **End reasons:** `FORFEITED`, `ROOM_CLOSED`, `INVALID_SESSION`, `REPLACED`.
 
 ### The room_state payload
