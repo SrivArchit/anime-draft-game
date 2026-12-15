@@ -1,0 +1,306 @@
+// Whole matches, with real connections, the real limits and players who take a
+// few seconds for everything. The harness checks every message for leaks.
+
+import assert from 'node:assert/strict';
+import { attributes as realAttributes, limits, lobbyOptions, timing } from '../../src/config/game.ts';
+import { buildRoomState } from '../../src/rooms/publicView.ts';
+import { expectResults, withoutScore } from './expectedResults.ts';
+import { codeOf, comeBack, countMessages, done, drop, firstOf, playerIn, since, sync } from './players.ts';
+import { attributes, catalogue, socketTest, type World } from './socketTest.ts';
+import {
+  checkApart,
+  checkNoEarlyResults,
+  checkNothingBlocked,
+  checkSameStates,
+  look,
+  lookAtTurn,
+  openTable,
+  reseat,
+  start,
+  takeTurn,
+  think,
+  type Table,
+} from './table.ts';
+
+const pool = catalogue.characters;
+
+/** Every HTTP address the game has, and two that it doesn't have. */
+async function visitAll({ visit }: World): Promise<void> {
+  const pages = [await visit('/api/health'), await visit('/api/config'), await visit('/api/ratings'), await visit('/match')];
+  assert.deepEqual(pages.map(({ status }) => status), [200, 200, 404, 404]);
+
+  // /api/config always uses the real weights, such as 14, which are too normal to
+  // search for. So the first two must be exactly what players may see.
+  const [health, config] = pages.map(({ body }) => body);
+  assert.deepEqual(JSON.parse(health ?? ''), { status: 'ok', database: 'connected', characters: pool.length });
+  assert.deepEqual(JSON.parse(config ?? ''), {
+    attributes: realAttributes.map(({ key, name, description }) => ({ key, name, description })),
+    animeCategories: catalogue.categories,
+    lobbyOptions,
+  });
+}
+
+/** The results that everyone must see, worked out without the server. */
+function expectFor(table: Table, forfeitedIds: string[] = []) {
+  const ids = table.players.map(({ session }) => session.playerId);
+  const finishedIds = ids.filter((id) => !forfeitedIds.includes(id));
+  return expectResults({ attributes, pool, finishedIds, forfeitedIds, picks: table.picks });
+}
+
+/** The server's list of picks must be the one that the test kept. */
+async function checkPicks(table: Table): Promise<void> {
+  const { selections } = await look(table);
+  const seen = selections.map(({ playerId, character, attributeKey }) => ({
+    playerId,
+    characterId: character.characterId,
+    attributeKey,
+  }));
+  assert.deepEqual(seen, table.picks);
+}
+
+function checkMessages(table: Table): void {
+  checkNothingBlocked(table);
+  checkNoEarlyResults(table);
+  assert.ok(checkSameStates(table).compared > 10);
+}
+
+// --- Match A ------------------------------------------------------------------
+
+// Each character comes twice in a row, so that both players get the same ones.
+// The first 6 random numbers are the room code.
+let drawn = 0;
+const inPairs = (max: number) => (Math.floor(drawn++ / 2) * 7) % max;
+
+socketTest('match A: two players with equal profiles draw', async (world) => {
+  const table = await openTable(world, ['Archit Red', 'Rin Red'], { maxPlayers: 2 });
+  await start(table);
+  await visitAll(world);
+
+  for (let round = 0; round < attributes.length; round += 1) {
+    think(world);
+    const { turn } = await lookAtTurn(table);
+    const key = turn.availableAttributes[round % turn.availableAttributes.length];
+    await takeTurn(table, key);
+    think(world);
+    assert.equal((await lookAtTurn(table)).turn.character.characterId, turn.character.characterId);
+    await takeTurn(table, key);
+  }
+
+  const { results, selections } = await look(table);
+  assert.deepEqual(results, expectFor(table));
+  assert.deepEqual(results?.winnerIds, table.players.map(({ session }) => session.playerId));
+  assert.deepEqual(results?.ranking.map(({ rank }) => rank), [1, 1]);
+  assert.equal(new Set(selections.map(({ character }) => character.characterId)).size, attributes.length);
+  await checkPicks(table);
+  checkMessages(table);
+}, { limits, randomInt: inPairs });
+
+// --- Matches B and C, at the same time ----------------------------------------
+
+// A bug that puts private data into the text of an error. Null when all is well.
+let viewError: string | null = null;
+const buildState: typeof buildRoomState = (...details) => {
+  if (viewError !== null) throw new Error(viewError);
+  return buildRoomState(...details);
+};
+
+socketTest('matches B and C: an auto-pick, a return, a closed tab, a forfeit and a Leave, in two rooms at once', async (world) => {
+  const b = await openTable(world, ['Archit Red', 'Rin Red', 'Sora Red'], { maxPlayers: 3, turnSeconds: 10 });
+  const c = await openTable(world, ['Kai Blue', 'Lena Blue', 'Omar Blue', 'Yuki Blue'], { turnSeconds: 20 });
+  const [archit, rin, sora] = b.players;
+  const [kai, lena, omar, yuki] = c.players;
+  assert.ok(archit && rin && sora && kai && lena && omar && yuki);
+  await start(b);
+  await start(c);
+  await visitAll(world);
+
+  // Both play four turns. Then it is Rin's turn in room B.
+  for (let turn = 1; turn <= 4; turn += 1) {
+    think(world);
+    await takeTurn(b);
+    await takeTurn(c);
+  }
+  const waiting = await lookAtTurn(b);
+  assert.equal(waiting.player, rin);
+
+  // Requests that must fail. Their replies are checked for leaks like everything else.
+  const { turnId } = waiting.turn;
+  const firstPick = b.picks.find(({ playerId }) => playerId === rin.session.playerId);
+  const pickAgain = { turnId, attributeKey: firstPick?.attributeKey };
+  assert.equal(codeOf(await sora.client.ask('select_attribute', { turnId, attributeKey: 'aura' })), 'NOT_YOUR_TURN');
+  assert.equal(codeOf(await rin.client.ask('select_attribute', pickAgain)), 'ATTRIBUTE_FILLED');
+  assert.equal(codeOf(await rin.client.ask('select_attribute', { turnId: 'five', ratings: true })), 'INVALID_PAYLOAD');
+
+  // Sora's real token with Rin's ID.
+  const stranger = await world.connect({ ...rin.session, token: sora.session.token });
+  await stranger.flush();
+  assert.deepEqual(stranger.messages[0], { event: 'session_ended', payload: { reason: 'INVALID_SESSION' } });
+
+  // Two errors whose text holds the ratings on the table and the weights. The
+  // first is in this match, and the second goes through the last safety net.
+  const match = world.server.rooms.findRoom(b.roomCode)?.match;
+  const secret = JSON.stringify({ character: match?.turn?.character, attributes: match?.attributes, total: match?.poolTotals });
+  assert.ok(secret.includes('"ratings":{"strength":') && secret.includes('"weight":40009'));
+  viewError = secret;
+  assert.equal(codeOf(await archit.client.ask('request_sync')), 'SERVER_ERROR');
+  viewError = null;
+  world.breakNextRandomNumber(secret);
+  assert.equal(codeOf(await stranger.ask('create_room', { username: 'Stranger' })), 'SERVER_ERROR');
+  assert.equal(world.errors.length, 2);
+  for (const error of world.errors) assert.ok(error.includes(secret), 'the errors must really have held ratings');
+  world.errors.length = 0;
+
+  // Rin does nothing, so the server picks after 11.5 seconds. Room C plays on.
+  for (let wait = 1; wait <= 6; wait += 1) {
+    assert.equal((await lookAtTurn(b)).turn.turnId, turnId);
+    think(world);
+    await takeTurn(c);
+    if (wait === 2) assert.equal((await sync(archit)).turn?.remainingMs, 6_000);
+  }
+  const afterAuto = await lookAtTurn(b);
+  assert.equal(afterAuto.turn.turnId, turnId + 1);
+  for (const { client } of b.players) {
+    const notice = client.notices().at(-1);
+    assert.ok(notice?.type === 'auto_picked' && notice.playerId === rin.session.playerId);
+    if (client !== rin.client) continue;
+    const { characterId } = waiting.turn.character;
+    b.picks.push({ playerId: notice.playerId, characterId, attributeKey: notice.attributeKey });
+  }
+
+  // Sora loses the connection on Sora's own turn, and at the same time Yuki does in room C.
+  assert.equal(afterAuto.player, sora);
+  assert.equal((await lookAtTurn(c)).player, omar);
+  // The server picked at 11.5 seconds, and 12 have passed.
+  const left = afterAuto.turn.remainingMs - 500;
+  await drop(world, sora);
+  await drop(world, yuki);
+  think(world);
+  await takeTurn(c);
+  think(world);
+  assert.equal((await lookAtTurn(c)).turn.paused, true, "it is Yuki's turn, so it waits");
+  const back = await comeBack(world, sora.session);
+  reseat(b, back);
+  assert.deepEqual(back.state.turn, { ...afterAuto.turn, remainingMs: left });
+
+  // Yuki never returns, and forfeits after 10 seconds.
+  for (let wait = 1; wait <= 3; wait += 1) {
+    assert.equal(playerIn(world, yuki.session)?.status, 'active');
+    think(world);
+    await takeTurn(b);
+  }
+  assert.equal(3 * 2_000 + 2 * 2_000, timing.graceMs);
+  assert.equal(playerIn(world, yuki.session)?.status, 'forfeited');
+  await takeTurn(c);
+
+  // Lena clicks Leave on Lena's own turn.
+  think(world);
+  assert.equal((await lookAtTurn(c)).player, lena);
+  assert.deepEqual(await lena.client.ask('leave_room'), done);
+  const lenaMessages = countMessages(lena.client);
+
+  // The rest. Archit is the first in room B with a full profile, and closes the tab.
+  let hasArchitLeft = false;
+  while ((await look(b)).turn || (await look(c)).turn) {
+    think(world);
+    if ((await look(b)).turn) await takeTurn(b);
+    if ((await look(c)).turn) await takeTurn(c);
+    const isFull = b.picks.filter(({ playerId }) => playerId === archit.session.playerId).length === attributes.length;
+    if (isFull && !hasArchitLeft) {
+      await look(b);
+      assert.equal(b.picks.length, 22, 'two turns must be left');
+      await drop(world, archit);
+      hasArchitLeft = true;
+    }
+  }
+  await visitAll(world);
+
+  // Room B: all three are ranked, also the one who closed the tab.
+  const endOfB = await look(b);
+  assert.deepEqual(endOfB.results, expectFor(b));
+  const entry = endOfB.results?.ranking.find(({ playerId }) => playerId === archit.session.playerId);
+  assert.ok(entry?.score && entry.rank);
+  assert.deepEqual(endOfB.players.map(({ status, connection }) => [status, connection]), [
+    ['active', 'offline'],
+    ['active', 'connected'],
+    ['active', 'connected'],
+  ]);
+  assert.equal(endOfB.selections.filter(({ source }) => source === 'auto').length, 1);
+  assert.ok(archit.client.states().every(({ results }) => results === null), 'Archit left before the end');
+  const opened = await comeBack(world, archit.session); // their session still opens the results
+  reseat(b, opened);
+  assert.deepEqual(opened.state.results, endOfB.results);
+
+  // Room C: two ranked, two without a score.
+  const endOfC = await look(c);
+  assert.deepEqual(endOfC.results, expectFor(c, [lena.session.playerId, yuki.session.playerId]));
+  assert.deepEqual(endOfC.results?.ranking.map(({ rank }) => rank), [1, 2, null, null]);
+  await lena.client.flush();
+  assert.deepEqual(since(lena.client, lenaMessages).filter(({ event }) => event !== null), []);
+
+  for (const table of [b, c]) {
+    await checkPicks(table);
+    checkMessages(table);
+  }
+  assert.equal(checkSameStates(b).sentAgain, 1);
+  checkApart(b.clients, c);
+  checkApart(c.clients, b);
+  for (const table of [b, c]) checkApart([stranger], table);
+  checkSavedNumbers(world, b, endOfB.results);
+}, { limits, buildState });
+
+/** Nothing on the way may reject, round or cap the unusual numbers, or the leak check would search for the wrong ones. */
+function checkSavedNumbers(world: World, table: Table, results: object | null): void {
+  const saved = world.findSaved(table.roomCode);
+  assert.ok(saved);
+  const weights = saved.attributes.map(({ key, weight }) => [key, weight]);
+  assert.deepEqual(weights, attributes.map(({ key, weight }) => [key, weight]));
+  for (const { key } of attributes) {
+    assert.equal(saved.poolTotals[key], pool.reduce((sum, { ratings }) => sum + (ratings[key] ?? NaN), 0));
+  }
+  for (const { rating, ratingVersion, character, attributeKey } of saved.selections) {
+    const original = pool.find(({ slug }) => slug === character.characterId);
+    assert.deepEqual([rating, ratingVersion], [original?.ratings[attributeKey], original?.ratingVersion]);
+    assert.ok(rating > 100);
+  }
+  assert.deepEqual({ endReason: saved.endReason, winnerIds: saved.winnerIds, ranking: saved.results }, results);
+  // Above this, a normal number can't hold every whole number exactly.
+  for (const { score } of saved.results) assert.ok(Number.isSafeInteger(score));
+}
+
+// --- Match D ------------------------------------------------------------------
+
+socketTest('match D: the host clicks nine anime in a second, and a Leave halfway gives a walkover with no scores', async (world) => {
+  const table = await openTable(world, ['Archit Red', 'Rin Red'], { maxPlayers: 2 });
+  const [archit, rin] = table.players;
+  assert.ok(archit && rin);
+
+  // The busiest normal moment: nine clicks and then Start, all within one second.
+  const all = catalogue.categories.map(({ key }) => key);
+  for (let click = 1; click <= 9; click += 1) {
+    const animeCategories = click % 2 === 1 ? all.slice(0, 2) : all;
+    assert.deepEqual(await archit.client.ask('update_lobby_settings', { animeCategories }), done);
+    world.clock.advance(100);
+  }
+  await start(table);
+  await visitAll(world);
+
+  for (let turn = 1; turn <= 8; turn += 1) {
+    think(world);
+    await takeTurn(table);
+  }
+  think(world);
+  assert.equal((await lookAtTurn(table)).player, archit);
+  assert.deepEqual(await rin.client.ask('leave_room'), done);
+
+  const state = await look(table);
+  const [winner, loser] = [archit.session.playerId, rin.session.playerId];
+  assert.deepEqual(state.results, {
+    endReason: 'walkover',
+    winnerIds: [winner],
+    ranking: [withoutScore(winner, 1), withoutScore(loser, null)],
+  });
+  await checkPicks(table);
+  checkMessages(table);
+  assert.ok(rin.client.states().every(({ results }) => results === null));
+  assert.equal(firstOf(world.findSaved(table.roomCode)?.results ?? []).score, null);
+}, { limits });

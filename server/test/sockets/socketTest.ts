@@ -8,8 +8,10 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { io as connectClient } from 'socket.io-client';
-import { attributes as realAttributes, type Limits } from '../../src/config/game.ts';
-import { buildCatalogue } from '../../src/persistence/characterCatalogue.ts';
+import { attributes as realAttributes, type Attribute, type Limits } from '../../src/config/game.ts';
+import type { RandomInt } from '../../src/domain/match.ts';
+import { createApp } from '../../src/http/app.ts';
+import { buildCatalogue, type CharacterCatalogue } from '../../src/persistence/characterCatalogue.ts';
 import type { buildRoomState } from '../../src/rooms/publicView.ts';
 import { createMongoMatchStore } from '../../src/persistence/matchStore.ts';
 import type { SavedMatch } from '../../src/persistence/savedMatch.ts';
@@ -23,6 +25,10 @@ import { makeFakeCollection } from '../rooms/fakeStores.ts';
 
 // Real ratings go up to 100, which is also a normal count or percentage. These
 // can't appear by chance, so finding one in a message means that it leaked.
+//
+// The range from 0 to 100 is checked only on the way into and out of the characters
+// collection, and the sum of the weights only at start-up. These tests begin after
+// that, and fullMatches.test.ts checks that nothing later changes the numbers.
 export const attributes = realAttributes.map((attribute, index) => ({ ...attribute, weight: 40_009 + index * 101 }));
 
 const makeCharacters = (anime: string, count: number, firstRating: number) =>
@@ -41,11 +47,11 @@ export const catalogue = buildCatalogue([
   ...makeCharacters('Monster', 3, 736_455_001),
 ]);
 
-const privateNumbers = new Set([
+const privateNumbers = [
   700_000_001,
   ...attributes.map(({ weight }) => weight),
   ...catalogue.characters.flatMap(({ ratings }) => Object.values(ratings)),
-]);
+];
 
 const privateNames = [
   ...['rating', 'ratings', 'ratingVersion', 'weight', 'weights', 'tokenHash'],
@@ -141,9 +147,11 @@ export type World = {
   /** Makes every random number the same from now on. */
   repeatRandomNumbers: () => void;
   /** Makes the next random number fail, to stand in for a bug anywhere in the rules. */
-  breakNextRandomNumber: () => void;
+  breakNextRandomNumber: (errorText?: string) => void;
   /** Opens a connection. A browser that saved a session sends it here. */
   connect: (savedSession?: object, headers?: Headers) => Promise<Client>;
+  /** Opens a page of the HTTP server. The leak check reads the headers and the body. */
+  visit: (path: string) => Promise<HttpReply>;
   /** The stored copy of a room's match. */
   findSaved: (roomCode: string) => SavedMatch | undefined;
   /** What the server logged as an error. A test that expects errors must empty this list. */
@@ -151,11 +159,16 @@ export type World = {
   warnings: string[];
 };
 
+export type HttpReply = { path: string; status: number; headers: string; body: string };
+
 type Options = {
   buildState?: typeof buildRoomState;
   limits?: Limits;
   /** The same text as the TRUSTED_PROXY setting. */
   trustedProxy?: string | undefined;
+  randomInt?: RandomInt;
+  /** Ratings and weights in the real range. The leak check can't search for those. */
+  realNumbers?: { catalogue: CharacterCatalogue; attributes: Attribute[] };
 };
 
 // These tests send events much faster than a person could, on a clock that stands
@@ -164,7 +177,8 @@ const none = { max: Number.MAX_SAFE_INTEGER, perMs: 1 };
 const noLimits: Limits = { eventsPerConnection: none, roomsPerAddress: none, joinsPerAddress: none };
 
 export function socketTest(name: string, run: (world: World) => Promise<void>, testOptions: Options = {}): void {
-  const { buildState, limits = noLimits, trustedProxy } = testOptions;
+  const { buildState, limits = noLimits, trustedProxy, realNumbers } = testOptions;
+  const numbers = realNumbers ?? { catalogue, attributes };
   test(name, { timeout: 20_000 }, async (t) => {
     const errors: string[] = [];
     t.mock.method(console, 'error', (...parts: unknown[]) => void errors.push(parts.map(String).join(' ')));
@@ -174,29 +188,40 @@ export function socketTest(name: string, run: (world: World) => Promise<void>, t
 
     const clock = makeFakeClock();
     let counter = 0;
-    let isBroken = false;
+    let errorText: string | null = null;
     let isRepeating = false;
     const randomInt = (max: number) => {
-      if (isBroken) {
-        isBroken = false;
-        throw new Error('broken on purpose');
+      if (errorText !== null) {
+        const error = new Error(errorText);
+        errorText = null;
+        throw error;
       }
+      if (testOptions.randomInt) return testOptions.randomInt(max);
       if (!isRepeating) counter += 1;
       return (counter * 7) % max;
     };
 
-    const httpServer = createServer();
+    const httpServer = createServer(createApp({ catalogue: numbers.catalogue, isDatabaseConnected: () => true }));
     // Every match is really saved, to a stand-in for MongoDB. A record that doesn't
     // fit its schema is logged, and that fails the test.
-    const { collection, find } = makeFakeCollection();
+    const { collection, find, documents } = makeFakeCollection();
     const store = createMongoMatchStore(collection);
     const saver = createMatchSaver({ store, now: () => clock.now, schedule: scheduleWithTimeout });
     const trustedProxies = trustedProxy === undefined ? null : readProxyList(trustedProxy);
     const time = { now: () => clock.now, schedule: clock.schedule };
-    const options = { catalogue, saver, attributes, ...time, randomInt, limits, trustedProxies };
+    const options = { ...numbers, saver, ...time, randomInt, limits, trustedProxies };
     const server = createSocketServer(httpServer, buildState ? { ...options, buildState } : options);
     await new Promise<void>((resolve) => httpServer.listen(0, resolve));
     const url = `http://localhost:${(httpServer.address() as AddressInfo).port}`;
+
+    const pages: HttpReply[] = [];
+    const visit = async (path: string) => {
+      const response = await fetch(url + path);
+      const headers = [...response.headers].map(([name, value]) => `${name}: ${value}`).join('\n');
+      const page = { path, status: response.status, headers, body: await response.text() };
+      pages.push(page);
+      return page;
+    };
 
     const records: ClientRecord[] = [];
     const connect = async (savedSession: object = {}, headers: Headers = {}) => {
@@ -211,14 +236,16 @@ export function socketTest(name: string, run: (world: World) => Promise<void>, t
         server,
         clock,
         connect,
+        visit,
         errors,
         warnings,
         findSaved: (roomCode) => find(server.rooms.findRoom(roomCode)?.gameId ?? ''),
         repeatRandomNumbers: () => void (isRepeating = true),
-        breakNextRandomNumber: () => void (isBroken = true),
+        breakNextRandomNumber: (text = 'broken on purpose') => void (errorText = text),
       });
       for (const { client } of records) if (client.isConnected()) await client.flush();
-      checkForLeaks(records);
+      const saved = [...documents.values()] as SavedMatch[];
+      checkForLeaks(records, pages, saved, realNumbers ? [] : privateNumbers);
       assert.deepEqual(errors, [], 'the server logged errors that the test did not expect');
     } finally {
       for (const { client } of records) await client.disconnect();
@@ -229,36 +256,52 @@ export function socketTest(name: string, run: (world: World) => Promise<void>, t
 
 // --- The leak check -----------------------------------------------------------
 
-function checkForLeaks(records: ClientRecord[]): void {
-  const packets = records.flatMap(({ rawPackets }, owner) => rawPackets.map((text) => ({ text, owner })));
+type Packet = { text: string; owner: number | null };
+
+function checkForLeaks(records: ClientRecord[], pages: HttpReply[], saved: SavedMatch[], numbers: number[]): void {
+  const packets: Packet[] = records.flatMap(({ rawPackets }, owner) => rawPackets.map((text) => ({ text, owner })));
   assert.ok(packets.length > 0, 'LEAK CHECK: no messages were recorded, so it proved nothing');
+  packets.push(...pages.map(({ headers, body }) => ({ text: `${headers}\n${body}`, owner: null })));
+
+  const poolTotals = saved.flatMap((match) => Object.values(match.poolTotals));
+  const forbidden = new Set(numbers.length > 0 ? [...numbers, ...poolTotals] : []);
+  const privateTexts = saved.flatMap(({ _id, players }) => [_id, ...players.map(({ tokenHash }) => tokenHash)]);
 
   for (const { text } of packets) {
     for (const name of privateNames) {
       assert.ok(!text.includes(`"${name}":`), `LEAK CHECK: a message has the private field "${name}"`);
     }
     for (const number of text.match(/\d+/g) ?? []) {
-      assert.ok(!privateNumbers.has(Number(number)), 'LEAK CHECK: a message has a private rating or weight');
+      assert.ok(!forbidden.has(Number(number)), 'LEAK CHECK: a message has a private rating, weight or pool total');
+    }
+    for (const privateText of privateTexts) {
+      assert.ok(!text.includes(privateText), 'LEAK CHECK: a message has a token hash or the ID of a saved match');
     }
   }
 
   for (const { client } of records) {
-    for (const { payload } of client.messages) checkBigNumbers(payload);
+    for (const { payload } of client.messages) checkNumbers(payload);
   }
+  for (const { headers, body } of pages) if (headers.includes('application/json')) checkNumbers(JSON.parse(body));
   checkTokens(records, packets);
 }
 
-/** Nothing else in a message comes near a million here, so a big number was made from ratings. */
-function checkBigNumbers(value: unknown, name = ''): void {
+/**
+ * Nothing in a message comes near a million here or has decimals, so such a number
+ * was made from ratings. Only the final scores may be that big.
+ */
+function checkNumbers(value: unknown, path = ''): void {
   if (typeof value === 'number') {
-    assert.ok(value < 1_000_000 || name === 'score', `LEAK CHECK: "${name}" holds a number made from ratings`);
+    const isFinalScore = /^(\.data\.state)?\.results\.ranking\.\d+\.score$/.test(path);
+    const isNormal = Number.isInteger(value) && value < 1_000_000;
+    assert.ok(isNormal || isFinalScore, `LEAK CHECK: "${path}" holds a number made from ratings`);
   } else if (typeof value === 'object' && value !== null) {
-    for (const [key, item] of Object.entries(value)) checkBigNumbers(item, key);
+    for (const [key, item] of Object.entries(value)) checkNumbers(item, `${path}.${key}`);
   }
 }
 
 /** Each token may appear once: in the create or join reply, to its own player. */
-function checkTokens(records: ClientRecord[], packets: { text: string; owner: number }[]): void {
+function checkTokens(records: ClientRecord[], packets: Packet[]): void {
   let sessions = 0;
   for (const [owner, { client }] of records.entries()) {
     for (const { event, payload } of client.messages) {

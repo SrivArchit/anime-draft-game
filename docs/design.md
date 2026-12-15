@@ -1,6 +1,6 @@
 # Anime Attribute Drafting Game: Phase 2 technical design
 
-Last updated 15 December 2026.
+Last updated 16 December 2026.
 
 The game runs on one Node.js server that holds every live match in memory, decides every rule, and saves each match to MongoDB after every turn. Clients send requests and draw what the server sends back.
 
@@ -618,8 +618,11 @@ A wide spread also makes an attribute count for more. In the same simulation, Au
 1. **Database:** `ratings` is excluded from queries unless code asks for it by name.
 2. **Public view:** one function builds `room_state` by copying named fields. It never sends a database document. In a test, Mongoose still printed `ratings` from a loaded document despite `select: false`.
 3. **Outgoing check:** on the server, before sending, a strict Zod schema rejects any `room_state` with an unexpected field.
-4. **Automated test:** play a full match, capture every socket message and HTTP reply, and fail if a private field appears.
+4. **Two automated checks** on whole matches:
+   - Record every socket message and HTTP reply, and search them for private fields, ratings, weights, pool totals, token hashes and other players' tokens.
+   - Play the same match twice with different ratings and weights. Every message before the results must be the same. This finds a leak with no private number in it, such as a list in order of strength.
 5. **Repository:** keep the real ratings file out of git and commit a small sample instead. The rating sheet must not be open to anyone with the link.
+6. **Logs:** error messages never include ratings or weights. MongoDB and Mongoose quote saved data in theirs, so for those the log gets only the error's name and code.
 
 Final scores still leak a little, even with hidden weights. With a 15-character pool, a script playing itself could work out how characters compare in each attribute in about 75 matches. The room limit stretches that to roughly 40 minutes, so treat ratings as hidden from normal players, not as a true secret.
 
@@ -637,6 +640,31 @@ The two biggest risks come from game rules, not code, and both can be tuned afte
 | Rating workload | 300 characters × 8 attributes is 2,400 ratings | Build and playtest with the first 60 characters, which is 480 ratings, then add the rest in batches |
 | Host restarts or sleeps | Live matches stop | Save after every turn and allow 60 seconds to return |
 | Character image rights | Studios could ask for images to be removed | Keep every image replaceable from the database |
+
+## Notes for Phase 5 (frontend screens)
+
+Connecting:
+
+- Pass `auth` as a function, so each reconnect sends the newest session.
+- Set `reconnectionDelayMax` to 2,000 ms. Socket.IO's default is 5 seconds, which is half of the 10 seconds a player has to return.
+- After every connect, accept the first `room_state` even if its version is lower. After that, ignore older versions.
+- Delete the saved session after any `session_ended`, and after `leave_room` succeeds.
+
+Sending:
+
+- A connection may send 10 events a second. Wait about 300 ms after the last click on an anime category, then send the whole list once.
+- Every request can fail. Show the `message` from the reply, and use the `code` for anything the page does about it.
+- The countdown can show 0 for 1.5 seconds before the server picks. Keep the pick buttons active during that time, because a click still counts.
+- If a pick gets `TURN_ENDED`, the server was faster. The new `room_state` already shows what happened, so it needs no error message.
+
+Showing:
+
+- Leave asks for confirmation and says that you can't come back.
+- For `INVALID_SESSION`: "We couldn't find your seat. The room may have closed."
+- Divide a score by 100. In a walkover, and for players who forfeited, the score and both pick labels are null.
+- A paused turn has `paused: true`, and its time left stands still.
+- A player with a full profile can be `offline` and still be ranked. Don't show them as out of the match.
+- `DESIGN.md` lists the screens that have no design yet: create and join, lobby, reconnecting, and session ended. Ask before building them.
 
 ## Notes for Phase 7 (deployment)
 

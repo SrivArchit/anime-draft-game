@@ -1,39 +1,27 @@
-import type { RoomState, Session } from '@anime-draft/shared';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { attributes, timing } from '../../src/config/game.ts';
 import { hashToken, makeToken, tokenMatches } from '../../src/rooms/identity.ts';
-import { buildRoomState } from '../../src/rooms/publicView.ts';
-import { codeOf, countMessages, done, enter, firstOf, lastState, makeRoom, since, sync, waitFor, type Player } from './players.ts';
+import {
+  codeOf,
+  comeBack,
+  countMessages,
+  done,
+  drop,
+  enter,
+  firstOf,
+  lastState,
+  makeRoom,
+  playerIn,
+  since,
+  sync,
+  viewOf,
+  waitFor,
+  type Player,
+} from './players.ts';
 import { socketTest, type Client, type World } from './socketTest.ts';
 
 const { graceMs } = timing;
-
-/** What everyone would see now, read straight from the server so that no message is sent. */
-function viewOf(world: World, roomCode: string): RoomState {
-  const room = world.server.rooms.findRoom(roomCode);
-  assert.ok(room, 'expected the room to be open');
-  return buildRoomState(room, [], world.clock.now);
-}
-
-const playerIn = (world: World, { roomCode, playerId }: Session) =>
-  viewOf(world, roomCode).players.find((player) => player.playerId === playerId);
-
-/** Closes a player's connection and waits until the server has noticed. */
-async function drop(world: World, { client, session }: Player): Promise<void> {
-  await client.disconnect();
-  await waitFor(async () => playerIn(world, session)?.connection !== 'connected');
-}
-
-/** Connects with a saved session, as a refreshed page does. */
-async function comeBack(world: World, session: Session): Promise<Player> {
-  const client = await world.connect(session);
-  await client.flush();
-  const [state] = client.states();
-  assert.ok(state, `expected room_state, but got ${JSON.stringify(client.endings())}`);
-  assert.equal(client.messages[0]?.event, 'room_state');
-  return { client, session, state };
-}
 
 /** Connects with a session that must not work. */
 async function failToComeBack(world: World, savedSession: object): Promise<Client> {

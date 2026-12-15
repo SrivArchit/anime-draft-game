@@ -2,6 +2,7 @@
 
 import type { RoomState, Session } from '@anime-draft/shared';
 import assert from 'node:assert/strict';
+import { buildRoomState } from '../../src/rooms/publicView.ts';
 import type { Client, Reply, World } from './socketTest.ts';
 
 export const done = { ok: true, data: {} };
@@ -54,4 +55,30 @@ export async function waitFor(isReady: () => Promise<boolean>): Promise<void> {
     assert.ok(Date.now() < giveUpAt, 'waited too long');
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
+}
+
+/** What everyone would see now, read straight from the server so that no message is sent. */
+export function viewOf(world: World, roomCode: string): RoomState {
+  const room = world.server.rooms.findRoom(roomCode);
+  assert.ok(room, 'expected the room to be open');
+  return buildRoomState(room, [], world.clock.now);
+}
+
+export const playerIn = (world: World, { roomCode, playerId }: Session) =>
+  viewOf(world, roomCode).players.find((player) => player.playerId === playerId);
+
+/** Closes a player's connection and waits until the server has noticed. */
+export async function drop(world: World, { client, session }: Player): Promise<void> {
+  await client.disconnect();
+  await waitFor(async () => playerIn(world, session)?.connection !== 'connected');
+}
+
+/** Connects with a saved session, as a refreshed page does. */
+export async function comeBack(world: World, session: Session): Promise<Player> {
+  const client = await world.connect(session);
+  await client.flush();
+  const [state] = client.states();
+  assert.ok(state, `expected room_state, but got ${JSON.stringify(client.endings())}`);
+  assert.equal(client.messages[0]?.event, 'room_state');
+  return { client, session, state };
 }
