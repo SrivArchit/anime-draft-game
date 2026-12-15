@@ -47,6 +47,7 @@ Run `npm test` and `npm run typecheck` before saying something is finished.
 
 - All UI work follows `DESIGN.md`, even if a design skill suggests something else.
 - Use Hallmark only for audits.
+- Don't start any UI work until Phase 4 is finished.
 
 ## Rules that must never break
 
