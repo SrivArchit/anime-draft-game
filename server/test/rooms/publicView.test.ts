@@ -1,0 +1,116 @@
+import { roomStateSchema } from '@anime-draft/shared';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { timing } from '../../src/config/game.ts';
+import { disconnectPlayer, leaveMatch } from '../../src/domain/connection.ts';
+import { buildRoomState } from '../../src/rooms/publicView.ts';
+import type { Room } from '../../src/rooms/room.ts';
+import { startMatch } from '../../src/domain/turns.ts';
+import { attributes, first, makeCharacter, pickAll, startTime } from '../domain/helpers.ts';
+
+const host = 'p_8fK2mQx1Zb';
+const guest = 'p_2-Lw_9RtYc';
+
+const makeLobby = (): Room => ({
+  roomCode: 'K7MPQ2',
+  version: 3,
+  hostId: host,
+  settings: { maxPlayers: 4, turnSeconds: 10, animeCategories: ['naruto'] },
+  players: [
+    { playerId: host, username: 'Archit', tokenHash: 'hash-1' },
+    { playerId: guest, username: 'Rin', tokenHash: 'hash-2' },
+  ],
+  match: null,
+  lobbyActiveAt: startTime,
+  matchEndedAt: null,
+});
+
+function makeStartedRoom() {
+  const room = makeLobby();
+  const players = room.players.map(({ playerId }, seat) => ({ playerId, seat }));
+  const pool = [makeCharacter('hero', 60, 50, 40)];
+  const match = startMatch({ players, attributes, pool, turnSeconds: 10 }, startTime, first);
+  room.match = match;
+  return { room, match };
+}
+
+/** Builds the view and checks it with the real schema. */
+function view(room: Room, now = startTime) {
+  const state = buildRoomState(room, attributes, now);
+  assert.deepEqual(roomStateSchema.parse(state), state);
+  return state;
+}
+
+test('the view of a lobby has its players, settings and attributes', () => {
+  assert.deepEqual(view(makeLobby()), {
+    version: 3,
+    roomCode: 'K7MPQ2',
+    status: 'lobby',
+    hostId: host,
+    settings: { maxPlayers: 4, turnSeconds: 10, animeCategories: ['naruto'] },
+    attributes: attributes.map(({ key, name, description }) => ({ key, name, description })),
+    players: [
+      { playerId: host, username: 'Archit', seat: 0, status: 'active', connection: 'connected', graceRemainingMs: null },
+      { playerId: guest, username: 'Rin', seat: 1, status: 'active', connection: 'connected', graceRemainingMs: null },
+    ],
+    turn: null,
+    selections: [],
+    results: null,
+  });
+});
+
+test('the view of a match has the turn and the picks, without ratings', () => {
+  const { room, match } = makeStartedRoom();
+  pickAll(match, 'speed', 'iq');
+  const character = { characterId: 'hero', name: 'HERO', anime: 'Test Anime', imageUrl: 'https://example.com/hero.png' };
+  const { status, turn, selections } = view(room);
+  assert.equal(status, 'in_progress');
+  assert.deepEqual(turn, {
+    turnId: 3,
+    playerId: host,
+    character,
+    availableAttributes: ['strength', 'iq'],
+    remainingMs: 10_000,
+    paused: false,
+  });
+  assert.deepEqual(selections, [
+    { turnId: 1, playerId: host, attributeKey: 'speed', character, source: 'manual' },
+    { turnId: 2, playerId: guest, attributeKey: 'iq', character, source: 'manual' },
+  ]);
+});
+
+test('the time left never includes the buffer and never goes below 0', () => {
+  const { room } = makeStartedRoom();
+  const timeLeft = (passed: number) => view(room, startTime + passed).turn?.remainingMs;
+  assert.equal(timeLeft(0), 10_000);
+  assert.equal(timeLeft(4_000), 6_000);
+  assert.equal(timeLeft(10_000), 0);
+  assert.equal(timeLeft(11_000), 0); // the server still accepts picks here
+  assert.equal(timeLeft(60_000), 0);
+});
+
+test('a paused turn and a countdown show the time that is left', () => {
+  const { room, match } = makeStartedRoom();
+  disconnectPlayer(match, host, startTime + 4_000);
+  const state = view(room, startTime + 7_000);
+  assert.equal(state.turn?.paused, true);
+  assert.equal(state.turn?.remainingMs, 6_000);
+  assert.equal(state.players[0]?.connection, 'reconnecting');
+  assert.equal(state.players[0]?.graceRemainingMs, timing.graceMs - 3_000);
+  assert.equal(view(room, startTime + 60_000).players[0]?.graceRemainingMs, 0);
+});
+
+test('the view of a finished match has the results', () => {
+  const played = makeStartedRoom();
+  pickAll(played.match, 'strength', 'strength', 'speed', 'speed', 'iq', 'iq');
+  const completed = view(played.room);
+  assert.equal(completed.status, 'finished');
+  assert.equal(completed.turn, null);
+  assert.deepEqual(completed.results, played.match.results);
+
+  const left = makeStartedRoom();
+  leaveMatch(left.match, host, startTime, first);
+  const walkover = view(left.room);
+  assert.equal(walkover.players[0]?.status, 'forfeited');
+  assert.equal(walkover.results?.endReason, 'walkover');
+});

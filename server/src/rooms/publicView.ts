@@ -1,0 +1,85 @@
+// Builds room_state, the only view of a room that players get.
+//
+// Copy every field by name. Spreading a player, character, selection or
+// attribute would also copy its token hash, ratings or weight.
+
+import type { RoomState } from '@anime-draft/shared';
+import { timing, type Attribute } from '../config/game.ts';
+import { unfilledAttributes, type Match, type MatchPlayer, type Turn } from '../domain/match.ts';
+import type { Room } from './room.ts';
+
+export function buildRoomState(room: Room, lobbyAttributes: Attribute[], now: number): RoomState {
+  const { match, settings } = room;
+  return {
+    version: room.version,
+    roomCode: room.roomCode,
+    status: match?.status ?? 'lobby',
+    hostId: room.hostId,
+    settings: {
+      maxPlayers: settings.maxPlayers,
+      turnSeconds: settings.turnSeconds,
+      animeCategories: [...settings.animeCategories],
+    },
+    // A match keeps the attributes it started with.
+    attributes: (match?.attributes ?? lobbyAttributes).map(({ key, name, description }) => ({ key, name, description })),
+    players: room.players.map(({ playerId, username }, seat) => ({
+      playerId,
+      username,
+      seat,
+      ...statusOf(match?.players[seat], now),
+    })),
+    turn: match?.turn ? viewTurn(match, match.turn, now) : null,
+    selections: (match?.selections ?? []).map(({ turnId, playerId, attributeKey, character, source }) => ({
+      turnId,
+      playerId,
+      attributeKey,
+      character: {
+        characterId: character.characterId,
+        name: character.name,
+        anime: character.anime,
+        imageUrl: character.imageUrl,
+      },
+      source,
+    })),
+    results: match?.results ? viewResults(match.results) : null,
+  };
+}
+
+type PlayerStatus = Pick<RoomState['players'][number], 'status' | 'connection' | 'graceRemainingMs'>;
+
+/** There is no match player in a lobby, where everyone is connected. */
+function statusOf(player: MatchPlayer | undefined, now: number): PlayerStatus {
+  if (!player) return { status: 'active', connection: 'connected', graceRemainingMs: null };
+  const { status, connection, graceEndsAt } = player;
+  return { status, connection, graceRemainingMs: graceEndsAt === null ? null : Math.max(0, graceEndsAt - now) };
+}
+
+function viewTurn(match: Match, turn: Turn, now: number): RoomState['turn'] {
+  const { turnId, playerId, character, deadlineAt, pausedRemainingMs } = turn;
+  const timeLeft = deadlineAt === null ? (pausedRemainingMs ?? 0) : deadlineAt - now;
+  return {
+    turnId,
+    playerId,
+    character: {
+      characterId: character.slug,
+      name: character.name,
+      anime: character.anime,
+      imageUrl: character.imageUrl,
+    },
+    availableAttributes: unfilledAttributes(match, playerId).map(({ key }) => key),
+    remainingMs: Math.max(0, timeLeft - timing.turnBufferMs), // players never see the buffer
+    paused: deadlineAt === null,
+  };
+}
+
+const viewResults = ({ endReason, winnerIds, ranking }: NonNullable<Match['results']>): RoomState['results'] => ({
+  endReason,
+  winnerIds: [...winnerIds],
+  ranking: ranking.map(({ playerId, rank, score, bestAttribute, weakestAttribute }) => ({
+    playerId,
+    rank,
+    score,
+    bestAttribute,
+    weakestAttribute,
+  })),
+});

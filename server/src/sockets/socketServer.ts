@@ -1,8 +1,36 @@
+import { roomNoticeSchema, roomStateSchema, sessionEndedSchema } from '@anime-draft/shared';
+import { randomInt as cryptoRandomInt } from 'node:crypto';
 import type { Server as HttpServer } from 'node:http';
 import { Server } from 'socket.io';
+import { attributes as configuredAttributes, roomTimes, type Attribute } from '../config/game.ts';
+import type { RandomInt } from '../domain/match.ts';
+import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
+import { buildRoomState } from '../rooms/publicView.ts';
+import type { Room } from '../rooms/room.ts';
+import { createRoomService, type RoomEvents } from '../rooms/roomService.ts';
+import { channelOf, registerHandlers, unbind, type GameServer, type GameSocket } from './handlers.ts';
+import { checkOutgoing } from './outgoing.ts';
 
-export function createSocketServer(httpServer: HttpServer) {
-  const io = new Server(httpServer, {
+type SocketServerOptions = {
+  catalogue: CharacterCatalogue;
+  // Tests replace these. The real server uses the defaults.
+  attributes?: Attribute[];
+  now?: () => number;
+  randomInt?: RandomInt;
+  buildState?: typeof buildRoomState;
+};
+
+export function createSocketServer(
+  httpServer: HttpServer,
+  {
+    catalogue,
+    attributes = configuredAttributes,
+    now = Date.now,
+    randomInt = (max) => cryptoRandomInt(max),
+    buildState = buildRoomState,
+  }: SocketServerOptions,
+) {
+  const io: GameServer = new Server(httpServer, {
     // Socket.IO's defaults can take 45 seconds to notice a lost connection.
     // These notice it within 10, which the 10-second reconnect rule depends on.
     pingInterval: 5_000,
@@ -11,11 +39,43 @@ export function createSocketServer(httpServer: HttpServer) {
     maxHttpBufferSize: 10_000,
   });
 
-  // Room and game events arrive in Phase 4.
-  io.on('connection', (socket) => {
-    console.log(`Socket connected: ${socket.id}`);
-    socket.on('disconnect', (reason) => console.log(`Socket disconnected: ${socket.id} (${reason})`));
-  });
+  const viewRoom = (room: Room) => buildState(room, attributes, now());
+  const checkState = (room: Room) => checkOutgoing('room_state', roomStateSchema, () => viewRoom(room));
 
-  return io;
+  const events: RoomEvents = {
+    roomChanged(room) {
+      const state = checkState(room);
+      if (state) io.to(channelOf(room.roomCode)).emit('room_state', state);
+    },
+    notice(room, notice) {
+      const checked = checkOutgoing('room_notice', roomNoticeSchema, () => notice);
+      if (checked) io.to(channelOf(room.roomCode)).emit('room_notice', checked);
+    },
+    roomClosed({ roomCode }) {
+      const channel = channelOf(roomCode);
+      const ended = checkOutgoing('session_ended', sessionEndedSchema, () => ({ reason: 'ROOM_CLOSED' }));
+      if (ended) io.to(channel).emit('session_ended', ended);
+
+      // Copied into a list first, because unbinding removes sockets from the set.
+      for (const socketId of [...(io.sockets.adapter.rooms.get(channel) ?? [])]) {
+        const socket = io.sockets.sockets.get(socketId);
+        if (socket) unbind(socket);
+      }
+    },
+  };
+
+  const rooms = createRoomService({ catalogue, attributes, now, randomInt, events });
+
+  function sendState(socket: GameSocket, room: Room): boolean {
+    const state = checkState(room);
+    if (state) socket.emit('room_state', state);
+    return state !== null;
+  }
+
+  io.on('connection', (socket) => registerHandlers({ socket, rooms, viewRoom, sendState }));
+
+  const closingCheck = setInterval(() => rooms.closeExpiredRooms(), roomTimes.checkEveryMs);
+  httpServer.once('close', () => clearInterval(closingCheck));
+
+  return { io, rooms };
 }

@@ -36,6 +36,8 @@ export const lobbyDefaults = { maxPlayers: 4, turnSeconds: 15 };
 export const roomTimes = {
   idleLobbyMs: 30 * 60_000,
   endedMatchMs: 10 * 60_000,
+  /** How often the server looks for rooms to close. */
+  checkEveryMs: 60_000,
 };
 
 export const timing = {

@@ -24,7 +24,7 @@ async function start() {
   }
 
   const httpServer = createServer(createApp({ catalogue, isDatabaseConnected }));
-  const io = createSocketServer(httpServer);
+  const { io } = createSocketServer(httpServer, { catalogue });
 
   httpServer.once('error', (error: NodeJS.ErrnoException) => {
     const inUse = error.code === 'EADDRINUSE';

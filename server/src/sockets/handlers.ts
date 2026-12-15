@@ -1,0 +1,149 @@
+// The seven events a player can send. Each handler checks the request and calls
+// the room service. No game or room rule belongs here.
+
+import {
+  createRoomSchema,
+  emptyReplySchema,
+  joinRoomSchema,
+  leaveRoomSchema,
+  requestSyncSchema,
+  roomReplySchema,
+  selectAttributeSchema,
+  startGameSchema,
+  updateLobbySettingsSchema,
+  type ClientToServerEvents,
+  type EmptyReply,
+  type ErrorCode,
+  type RoomReply,
+  type RoomState,
+  type ServerToClientEvents,
+} from '@anime-draft/shared';
+import type { DefaultEventsMap, Server, Socket } from 'socket.io';
+import type { z } from 'zod';
+import type { Room } from '../rooms/room.ts';
+import type { EnterResult, Member, RoomResult, RoomService } from '../rooms/roomService.ts';
+import { checkOutgoing, errorMessages, logError } from './outgoing.ts';
+
+/** What the server remembers about a connection. Set only after it creates or joins a room. */
+type SocketData = { member?: Member };
+
+export type GameServer = Server<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, SocketData>;
+export type GameSocket = Socket<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, SocketData>;
+
+type HandlerOptions = {
+  socket: GameSocket;
+  rooms: RoomService;
+  viewRoom: (room: Room) => RoomState;
+  /** Sends room_state to one connection. Returns false if it failed the check. */
+  sendState: (socket: GameSocket, room: Room) => boolean;
+};
+
+const failed = (code: ErrorCode) => ({ ok: false as const, error: { code, message: errorMessages[code] } });
+
+/** The Socket.IO channel for a room. Everything for that room's players goes through it. */
+export const channelOf = (roomCode: string) => `room:${roomCode}`;
+
+// With Socket.IO's normal in-memory adapter, join and leave take effect at once.
+// So there is no await here, and no gap in which a message could be missed.
+function bind(socket: GameSocket, member: Member): void {
+  socket.data.member = member;
+  void socket.join(channelOf(member.roomCode));
+}
+
+/** After this, the connection gets nothing more from the room and can enter another one. */
+export function unbind(socket: GameSocket): void {
+  const { member } = socket.data;
+  if (!member) return;
+  delete socket.data.member;
+  void socket.leave(channelOf(member.roomCode));
+}
+
+export function registerHandlers({ socket, rooms, viewRoom, sendState }: HandlerOptions): void {
+  listen(socket, 'create_room', createRoomSchema, (payload) => enter(() => rooms.createRoom(payload)));
+  listen(socket, 'join_room', joinRoomSchema, (payload) => enter(() => rooms.joinRoom(payload)));
+
+  listen(socket, 'update_lobby_settings', updateLobbySettingsSchema, (payload) =>
+    asMember((member) => rooms.updateSettings(member, payload)),
+  );
+  listen(socket, 'start_game', startGameSchema, () => asMember((member) => rooms.startGame(member)));
+  listen(socket, 'select_attribute', selectAttributeSchema, (payload) =>
+    asMember((member) => rooms.selectAttribute(member, payload)),
+  );
+  listen(socket, 'leave_room', leaveRoomSchema, () => asMember(leave));
+  listen(socket, 'request_sync', requestSyncSchema, () =>
+    asMember(({ roomCode }) => {
+      const room = rooms.findRoom(roomCode);
+      if (!room) return { ok: false, code: 'NOT_IN_ROOM' };
+      return sendState(socket, room) ? { ok: true } : { ok: false, code: 'SERVER_ERROR' };
+    }),
+  );
+
+  // Until step 5 adds the 10-second countdown, a lost connection counts as leaving.
+  socket.on('disconnect', () => {
+    try {
+      if (socket.data.member) leave(socket.data.member);
+    } catch (error) {
+      logError('disconnect', error);
+    }
+  });
+
+  function enter(enterRoom: () => EnterResult): RoomReply {
+    if (socket.data.member) return failed('ALREADY_IN_ROOM');
+    const result = enterRoom();
+    if (!result.ok) return failed(result.code);
+
+    const { session, room } = result;
+    const member = { roomCode: session.roomCode, playerId: session.playerId };
+    const reply = checkOutgoing('The reply with a new session', roomReplySchema, () => ({
+      ok: true,
+      data: { session, state: viewRoom(room) },
+    }));
+    if (!reply) {
+      // The player can't get their token, so free their name and seat.
+      rooms.leaveRoom(member);
+      return failed('SERVER_ERROR');
+    }
+
+    bind(socket, member);
+    return reply;
+  }
+
+  function asMember(action: (member: Member) => RoomResult): EmptyReply {
+    const { member } = socket.data;
+    if (!member) return failed('NOT_IN_ROOM');
+    const result = action(member);
+    return result.ok ? { ok: true, data: {} } : failed(result.code);
+  }
+
+  function leave(member: Member): RoomResult {
+    unbind(socket); // first, so that they get nothing about their own leaving
+    return rooms.leaveRoom(member);
+  }
+}
+
+/**
+ * Runs one handler safely. Whatever a client sends, and whatever goes wrong
+ * inside, the result is one reply and a server that keeps running.
+ */
+function listen<T>(
+  socket: GameSocket,
+  event: keyof ClientToServerEvents,
+  schema: z.ZodType<T>,
+  respond: (payload: T) => RoomReply | EmptyReply,
+): void {
+  // The event types describe our own client. A stranger can send anything, so
+  // this treats every argument as unknown.
+  const untyped = socket as unknown as Socket;
+  untyped.on(event, (...received: unknown[]) => {
+    const reply = received.at(-1);
+    if (typeof reply !== 'function') return; // our client always asks for a reply
+
+    try {
+      const payload = schema.safeParse(received.length > 1 ? received[0] : undefined);
+      reply(payload.success ? respond(payload.data) : failed('INVALID_PAYLOAD'));
+    } catch (error) {
+      logError(event, error);
+      reply(emptyReplySchema.parse(failed('SERVER_ERROR')));
+    }
+  });
+}

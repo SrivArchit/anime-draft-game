@@ -1,0 +1,58 @@
+// The last check before a message leaves the server.
+
+import type { ErrorCode } from '@anime-draft/shared';
+import type { z } from 'zod';
+
+/**
+ * Builds a message and checks it with its strict schema. Returns null if it must
+ * not be sent. A bad message is a bug, but it never stops the server.
+ */
+export function checkOutgoing<T>(name: string, schema: z.ZodType<T>, build: () => unknown): T | null {
+  let message: unknown;
+  try {
+    message = build();
+  } catch (error) {
+    logError(`Building ${name}`, error);
+    return null;
+  }
+
+  const result = schema.safeParse(message);
+  if (result.success) return result.data;
+  console.error(`${name} was not sent. Problem at: ${findPaths(result.error).join(', ')}`);
+  return null;
+}
+
+/** Only where the problem is, such as players.0.rating. The value could be private, so it is never included. */
+function findPaths(error: z.ZodError): string[] {
+  return error.issues.flatMap((issue) => {
+    const extraFields = issue.code === 'unrecognized_keys' ? issue.keys : [];
+    const paths = extraFields.length > 0 ? extraFields.map((key) => [...issue.path, key]) : [issue.path];
+    return paths.map((path) => path.join('.') || 'the top level');
+  });
+}
+
+export function logError(action: string, error: unknown): void {
+  console.error(`${action} failed.`, error instanceof Error ? error.stack : 'Something that is not an Error was thrown.');
+}
+
+/** Record makes TypeScript report any code that has no message. */
+export const errorMessages: Record<ErrorCode, string> = {
+  INVALID_PAYLOAD: 'That request was not valid.',
+  RATE_LIMITED: 'Too many requests. Wait a moment and try again.',
+  NOT_IN_ROOM: 'You are not in a room.',
+  SERVER_ERROR: 'Something went wrong on the server.',
+  ALREADY_IN_ROOM: 'You are already in a room.',
+  ROOM_NOT_FOUND: 'There is no room with that code.',
+  GAME_ALREADY_STARTED: 'That game has already started.',
+  ROOM_FULL: 'That room is full.',
+  USERNAME_TAKEN: 'Someone in that room already has that name.',
+  NOT_HOST: 'Only the host can do that.',
+  INVALID_SETTINGS: 'Those settings are not available.',
+  NOT_ENOUGH_PLAYERS: 'You need at least two players to start.',
+  POOL_TOO_SMALL: 'The chosen anime do not have enough characters.',
+  GAME_NOT_ACTIVE: 'There is no game in progress.',
+  TURN_ENDED: 'That turn is already over.',
+  NOT_YOUR_TURN: 'It is not your turn.',
+  UNKNOWN_ATTRIBUTE: 'There is no such attribute.',
+  ATTRIBUTE_FILLED: 'You have already filled that attribute.',
+};

@@ -481,6 +481,12 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
 
 The server checks every `room_state` with the strict schema before sending it. An unexpected field, such as a rating, weight or token, is an error there and never leaves the server. The browser doesn't repeat the check. It only uses the types.
 
+If a `room_state` fails the check:
+
+- It isn't sent. The server logs only the path of the field, such as `players.0.rating`, and never its value.
+- The room stays open, and the next valid `room_state` brings every screen up to date. Other rooms are not affected.
+- If it happens while someone creates or joins a room, they get `SERVER_ERROR` and are removed. They never received their token, so their name and seat would otherwise be stuck.
+
 The schema also checks that there is a turn only while the match is in progress, results only after it ends, and a `graceRemainingMs` only for a reconnecting player. The limit is 60 seconds because of the window after a server restart.
 
 ### HTTP endpoints
