@@ -607,4 +607,4 @@ Phase 3 is done when:
 
 Tests use Node's built-in test runner, and the server runs TypeScript directly on Node 22, so neither needs an extra tool.
 
-On 15 December 2026 all four points passed with a local MongoDB 8.0 and a stand-in for Cloudinary. They still need one run with the real Atlas and Cloudinary accounts.
+On 15 December 2026 all four points passed with a local MongoDB 8.0 and a stand-in for Cloudinary. The real MongoDB Atlas account now works too. Cloudinary is set up but still untested.
