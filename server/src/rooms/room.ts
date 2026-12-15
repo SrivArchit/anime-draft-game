@@ -5,6 +5,8 @@ export type RoomPlayer = {
   playerId: string;
   username: string;
   tokenHash: string; // PRIVATE. The token itself is never stored.
+  /** When a dropped player loses their lobby seat. Null while connected. A match keeps its own countdowns. */
+  graceEndsAt: number | null;
 };
 
 /** A live room. It holds private data, so never send it to a client. */

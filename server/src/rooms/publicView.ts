@@ -22,11 +22,11 @@ export function buildRoomState(room: Room, lobbyAttributes: Attribute[], now: nu
     },
     // A match keeps the attributes it started with.
     attributes: (match?.attributes ?? lobbyAttributes).map(({ key, name, description }) => ({ key, name, description })),
-    players: room.players.map(({ playerId, username }, seat) => ({
+    players: room.players.map(({ playerId, username, graceEndsAt }, seat) => ({
       playerId,
       username,
       seat,
-      ...statusOf(match?.players[seat], now),
+      ...statusOf(match?.players[seat] ?? lobbyStatus(graceEndsAt), now),
     })),
     turn: match?.turn ? viewTurn(match, match.turn, now) : null,
     selections: (match?.selections ?? []).map(({ turnId, playerId, attributeKey, character, source }) => ({
@@ -47,10 +47,16 @@ export function buildRoomState(room: Room, lobbyAttributes: Attribute[], now: nu
 
 type PlayerStatus = Pick<RoomState['players'][number], 'status' | 'connection' | 'graceRemainingMs'>;
 
-/** There is no match player in a lobby, where everyone is connected. */
-function statusOf(player: MatchPlayer | undefined, now: number): PlayerStatus {
-  if (!player) return { status: 'active', connection: 'connected', graceRemainingMs: null };
-  const { status, connection, graceEndsAt } = player;
+type StatusSource = Pick<MatchPlayer, 'status' | 'connection' | 'graceEndsAt'>;
+
+/** A lobby has no match players yet. */
+const lobbyStatus = (graceEndsAt: number | null): StatusSource => ({
+  status: 'active',
+  connection: graceEndsAt === null ? 'connected' : 'reconnecting',
+  graceEndsAt,
+});
+
+function statusOf({ status, connection, graceEndsAt }: StatusSource, now: number): PlayerStatus {
   return { status, connection, graceRemainingMs: graceEndsAt === null ? null : Math.max(0, graceEndsAt - now) };
 }
 

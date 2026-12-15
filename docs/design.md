@@ -103,7 +103,7 @@ stateDiagram-v2
 1. **Create.** The host sends a username. The server makes a 6-character room code, a player ID and a secret session token. Room codes leave out 0, O, 1, I and L, because they look alike.
 2. **Join.** Friends enter the code and a username. Each gets their own ID and token. Seats follow joining order. When someone leaves the lobby, everyone behind them moves up one seat, so there are no gaps.
 3. **Configure.** The host sets the seat count, the turn timer and the anime categories. Everyone sees each change.
-4. **Start.** The server checks for at least two connected players and at least 10 eligible characters in the chosen categories. It then locks the settings and freezes a copy of the attributes and weights.
+4. **Start.** The server checks for at least two connected players and at least 10 eligible characters in the chosen categories. Someone who is reconnecting is included, with a fresh 10 seconds to return before they forfeit. It then locks the settings and freezes a copy of the attributes and weights.
 5. **Draft.** The server draws a random character, shows it to everyone and starts the timer. The active player picks, or the server picks for them. Seat 0 goes first, then the next seat with an unfilled profile.
 6. **Finish.** When every remaining player has a full profile, the server calculates scores, ranks the players and sends the results.
 7. **Close.** The room stays open for 10 minutes so players can refresh the results. A lobby closes at once when it is empty, or after 30 minutes with no join, leave or settings change. The server checks once a minute, so closing can come up to a minute late. The saved match stays in MongoDB for 30 days.
@@ -162,6 +162,9 @@ These rules were run as a throwaway model through 60,000 random matches with rep
 - The server sets the deadline to the chosen 10, 15 or 20 seconds plus 1.5 seconds. The extra time covers network delay and the character reveal, and players never see it.
 - The server sends `remainingMs` once per update, not every second. It leaves out the 1.5-second buffer and never goes below 0, so a 15-second turn starts at 15,000.
 - When the active player disconnects, the server stores the remaining time and stops the timer. It continues from there when they return.
+- Each room has one timer, set for its next deadline: the end of the turn or of a 10-second countdown. Every change replaces it, and it is cleared when the match ends or the room closes.
+- If a turn and a countdown end at the same millisecond, the turn goes first. Its auto-pick may fill that player's last attribute and save their place.
+- A timer that fires early is set again. A timer that is due but changes nothing is treated as an error, because setting it again would loop.
 - A turn can pause once. After a second disconnect in the same turn, the timer keeps running. A turn that starts paused has used its one pause.
 - The longest match is 11.5 minutes: 4 players, 8 attributes, 20-second turns. One full pause in every turn would stretch that to 16.8 minutes.
 
@@ -182,7 +185,7 @@ A lost player has 10 seconds to return, and nobody else loses a turn or a pick w
 | One player is left and connected | They win by walkover |
 | One player is left, offline with a full profile | They win by walkover at once. They have no countdown to wait for. |
 | One player is left but also reconnecting | Waits for their 10 seconds. They win if they return, and the match is abandoned if not. |
-| A player drops in the lobby | Frees their seat after 10 seconds |
+| A player drops in the lobby | Keeps their seat and name for 10 seconds, then frees them |
 
 ### Detecting a drop
 
@@ -192,7 +195,11 @@ Set the client's `reconnectionDelayMax` to 2,000 ms as well. The default lets it
 
 ### Host transfer
 
-The host role only matters in the lobby, because settings lock at the start. When a host leaves or runs out of time, the role moves to the connected player with the lowest seat number. During a match, forfeited players are skipped. If nobody is left, the role stays where it was. Nothing else in the room changes.
+The host role only matters in the lobby, because settings lock at the start. When a host leaves or runs out of time, the role moves to the connected player with the lowest seat number. During a match, forfeited players are skipped. If nobody is left, the role stays where it was. In a lobby where everyone else is reconnecting, the lowest remaining seat gets the role. Nothing else in the room changes.
+
+### When something goes wrong
+
+If a pick, a leave, a lost connection or a timer throws an error while changing a match, the server logs it and closes that room. Its players get `session_ended` with `ROOM_CLOSED`. The match may be half-changed, so trying again isn't safe, and doing nothing could leave it frozen. Other rooms are not affected.
 
 ### Server restart
 

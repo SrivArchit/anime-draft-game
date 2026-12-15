@@ -1,6 +1,6 @@
 import type { RoomState, Session } from '@anime-draft/shared';
 import assert from 'node:assert/strict';
-import { roomTimes } from '../../src/config/game.ts';
+import { roomTimes, timing } from '../../src/config/game.ts';
 import { buildRoomState } from '../../src/rooms/publicView.ts';
 import { attributes, catalogue, socketTest, type Client, type Reply, type World } from './socketTest.ts';
 
@@ -228,25 +228,53 @@ for (const event of ['create_room', 'join_room']) {
 
 // --- Leaving, dropping and closing --------------------------------------------
 
-socketTest('until step 5, a dropped connection counts as leaving', async (world) => {
+socketTest('a dropped connection has 10 seconds before it costs a seat or a match', async (world) => {
   const { host, guests, roomCode } = await makeRoom(world, 'Archit', 'Rin', 'Sora');
   const [rin, sora] = guests;
   assert.ok(rin && sora);
+  const connectionOf = async (player: Player, seat: number) => (await sync(player)).players[seat]?.connection;
 
-  // In the lobby it frees the seat and the name.
+  // In the lobby, the seat and the name are kept for 10 seconds.
   await rin.client.disconnect();
-  await waitFor(async () => (await sync(host)).players.length === 2);
+  await waitFor(async () => (await connectionOf(host, 1)) === 'reconnecting');
+  const tooSoon = await (await world.connect()).ask('join_room', { roomCode, username: 'Rin' });
+  assert.equal(codeOf(tooSoon), 'USERNAME_TAKEN');
+  world.clock.advance(timing.graceMs);
+  assert.deepEqual((await sync(host)).players.map(({ username }) => username), ['Archit', 'Sora']);
   const back = await enter(await world.connect(), 'join_room', { roomCode, username: 'Rin' });
 
-  // In a match it forfeits, and the last player left wins.
+  // In a match, the turn waits for 10 seconds. Then they forfeit.
   await host.client.ask('start_game');
   await host.client.disconnect();
-  await waitFor(async () => (await sync(sora)).players[0]?.status === 'forfeited');
-  assert.equal(lastState(sora).hostId, sora.session.playerId);
+  await waitFor(async () => (await connectionOf(sora, 0)) === 'reconnecting');
+  assert.equal(lastState(sora).turn?.paused, true);
+  world.clock.advance(timing.graceMs);
+  const state = await sync(sora);
+  assert.equal(state.players[0]?.status, 'forfeited');
+  assert.equal(state.hostId, sora.session.playerId);
+  assert.equal(state.turn?.playerId, sora.session.playerId);
+
+  // The last player left wins.
   await back.client.disconnect();
-  await waitFor(async () => (await sync(sora)).status === 'finished');
-  assert.equal(lastState(sora).results?.endReason, 'walkover');
+  await waitFor(async () => (await connectionOf(sora, 2)) === 'reconnecting');
+  world.clock.advance(timing.graceMs);
+  assert.equal((await sync(sora)).results?.endReason, 'walkover');
   assert.deepEqual(lastState(sora).results?.winnerIds, [sora.session.playerId]);
+});
+
+socketTest('when a turn times out, everyone sees the pick the server made', async (world) => {
+  const { host, guests } = await makeRoom(world, 'Archit', 'Rin');
+  const guest = firstOf(guests);
+  await host.client.ask('start_game');
+  world.clock.advance(15_000 + timing.turnBufferMs);
+  await guest.client.flush();
+  const pick = firstOf(lastState(guest).selections);
+  assert.equal(pick.source, 'auto');
+  assert.deepEqual(guest.client.notices().at(-1), {
+    type: 'auto_picked',
+    playerId: host.session.playerId,
+    attributeKey: pick.attributeKey,
+  });
 });
 
 socketTest('an idle lobby closes, and its players can enter another room', async (world) => {
@@ -304,19 +332,44 @@ socketTest('broken requests are refused, and the server keeps running', async (w
 
 socketTest('an error inside a handler gives SERVER_ERROR, and the server keeps running', async (world) => {
   const { host } = await makeRoom(world, 'Archit', 'Rin', 'Yui');
-  const other = await makeRoom(world, 'Kai', 'Sora');
-
   world.breakNextRandomNumber(); // choosing the first character now fails
   assert.equal(codeOf(await host.client.ask('start_game')), 'SERVER_ERROR');
   assert.equal(world.errors.length, 1);
   assert.match(world.errors.splice(0)[0] ?? '', /^start_game failed\..*broken on purpose/s);
-  assert.deepEqual(await host.client.ask('start_game'), done);
 
-  world.breakNextRandomNumber(); // the next turn needs a character when the host drops
-  await host.client.disconnect();
-  await waitFor(async () => world.errors.length > 0);
-  assert.match(world.errors.splice(0)[0] ?? '', /^disconnect failed\./);
-  assert.deepEqual(await other.host.client.ask('start_game'), done);
+  // The match never began, so the lobby is still fine.
+  assert.deepEqual(await host.client.ask('start_game'), done);
+});
+
+socketTest('if no free room code is found, create_room gives SERVER_ERROR', async (world) => {
+  world.repeatRandomNumbers();
+  const { host } = await makeRoom(world, 'Archit');
+  const rin = await world.connect();
+  assert.equal(codeOf(await rin.ask('create_room', { username: 'Rin' })), 'SERVER_ERROR');
+  assert.match(world.errors.splice(0)[0] ?? '', /^create_room failed\..*No free room code/s);
+  assert.deepEqual(await host.client.ask('request_sync'), done);
+});
+
+socketTest('an error in the middle of a match closes that room, and other rooms play on', async (world) => {
+  const { host, players } = await makeRoom(world, 'Archit', 'Rin', 'Yui');
+  const other = await makeRoom(world, 'Kai', 'Sora');
+  await host.client.ask('start_game');
+  await other.host.client.ask('start_game');
+
+  world.breakNextRandomNumber(); // the pick is recorded, but the next turn can't begin
+  const reply = await host.client.ask('select_attribute', { turnId: 1, attributeKey: 'speed' });
+  assert.equal(codeOf(reply), 'SERVER_ERROR');
+  assert.equal(world.errors.length, 1);
+  assert.match(world.errors.splice(0)[0] ?? '', /^A pick failed\..*broken on purpose/s);
+  for (const { client } of players) {
+    await client.flush();
+    assert.deepEqual(client.endings(), [{ reason: 'ROOM_CLOSED' }]);
+  }
+  await enter(host.client, 'create_room', { username: 'Archit' });
+
+  const pick = { turnId: 1, attributeKey: 'speed' };
+  assert.deepEqual(await other.host.client.ask('select_attribute', pick), done);
+  for (const { client } of other.players) assert.deepEqual(client.endings(), []);
 });
 
 // A view with a bug: it copies a rating into the rooms of players called "Leaky".

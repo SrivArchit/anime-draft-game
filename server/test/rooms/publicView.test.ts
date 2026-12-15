@@ -17,8 +17,8 @@ const makeLobby = (): Room => ({
   hostId: host,
   settings: { maxPlayers: 4, turnSeconds: 10, animeCategories: ['naruto'] },
   players: [
-    { playerId: host, username: 'Archit', tokenHash: 'hash-1' },
-    { playerId: guest, username: 'Rin', tokenHash: 'hash-2' },
+    { playerId: host, username: 'Archit', tokenHash: 'hash-1', graceEndsAt: null },
+    { playerId: guest, username: 'Rin', tokenHash: 'hash-2', graceEndsAt: null },
   ],
   match: null,
   lobbyActiveAt: startTime,
@@ -57,6 +57,21 @@ test('the view of a lobby has its players, settings and attributes', () => {
     selections: [],
     results: null,
   });
+});
+
+test('a dropped player in the lobby is shown as reconnecting', () => {
+  const room = makeLobby();
+  const [, rin] = room.players;
+  assert.ok(rin);
+  rin.graceEndsAt = startTime + 10_000;
+  const { players } = view(room, startTime + 4_000);
+  assert.deepEqual(
+    players.map(({ connection, graceRemainingMs }) => [connection, graceRemainingMs]),
+    [
+      ['connected', null],
+      ['reconnecting', 6_000],
+    ],
+  );
 });
 
 test('the view of a match has the turn and the picks, without ratings', () => {

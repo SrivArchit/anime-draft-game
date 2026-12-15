@@ -7,6 +7,7 @@ import type { RandomInt } from '../../src/domain/match.ts';
 import { buildCatalogue } from '../../src/persistence/characterCatalogue.ts';
 import type { Room } from '../../src/rooms/room.ts';
 import { createRoomService, type EnterResult } from '../../src/rooms/roomService.ts';
+import { makeFakeClock } from './fakeClock.ts';
 
 const makeCharacters = (anime: string, count: number) =>
   Array.from({ length: count }, (_, index) => ({
@@ -36,17 +37,19 @@ function makeRandomInt(numbers: number[] = []): RandomInt {
 
 /** A room service with a fake clock that records everything it announces. */
 function setUp(randomInt: RandomInt = makeRandomInt()) {
-  const clock = { now: 1_000_000 };
+  const clock = makeFakeClock();
   const announced: string[] = [];
   const service = createRoomService({
     catalogue,
     attributes,
     now: () => clock.now,
+    schedule: clock.schedule,
     randomInt,
     events: {
       roomChanged: (room) => announced.push(`state ${room.version}`),
       notice: (_room, notice: RoomNotice) => announced.push(`${notice.type} ${notice.playerId}`),
       roomClosed: (room) => announced.push(`closed ${room.roomCode}`),
+      failed: (action, error) => assert.fail(`${action}: ${error}`),
     },
   });
 
@@ -108,6 +111,20 @@ test('a room code that is in use is never given out twice', () => {
   const second = enter(service.createRoom({ username: 'Rin' })).session.roomCode;
   assert.equal(first, 'BCDEFG');
   assert.equal(second, 'HJKMNP');
+});
+
+test('looking for a room code gives up after 100 tries instead of freezing the server', () => {
+  // This random function once hung a test run: it repeats itself until the clock moves.
+  const time = 1_000_000;
+  let calls = 0;
+  const { service } = setUp((max) => {
+    calls += 1;
+    return Math.floor(time / 7) % max;
+  });
+  assert.equal(service.createRoom({ username: 'Archit' }).ok, true);
+  assert.equal(calls, 6);
+  assert.throws(() => service.createRoom({ username: 'Rin' }), /No free room code after 100 tries/);
+  assert.equal(calls, 6 + 100 * 6);
 });
 
 test('each player gets their own token, and the room keeps only its hash', () => {
@@ -417,14 +434,15 @@ test('a live match is never closed, and a finished one closes after 10 minutes',
   assert.equal(roomTimes.endedMatchMs, 10 * 60 * 1_000);
 });
 
-test('if closing one room fails, the other rooms still close', (t) => {
-  const errors = t.mock.method(console, 'error', () => {});
-  const clock = { now: 1_000_000 };
+test('if closing one room fails, the other rooms still close', () => {
+  const failures: string[] = [];
+  const clock = makeFakeClock();
   let closed = 0;
   const service = createRoomService({
     catalogue,
     attributes,
     now: () => clock.now,
+    schedule: clock.schedule,
     randomInt: makeRandomInt(),
     events: {
       roomChanged: () => {},
@@ -433,6 +451,7 @@ test('if closing one room fails, the other rooms still close', (t) => {
         closed += 1;
         if (closed === 1) throw new Error('broken on purpose');
       },
+      failed: (action) => failures.push(action),
     },
   });
   const codes = ['Archit', 'Rin'].map((username) => {
@@ -444,7 +463,7 @@ test('if closing one room fails, the other rooms still close', (t) => {
   clock.now += roomTimes.idleLobbyMs;
   service.closeExpiredRooms();
   assert.equal(closed, 2);
-  assert.equal(errors.mock.callCount(), 1);
+  assert.deepEqual(failures, ['Telling players that their room closed']);
   assert.deepEqual(codes.map((code) => service.findRoom(code)), [undefined, undefined]);
 });
 

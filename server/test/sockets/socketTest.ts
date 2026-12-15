@@ -12,6 +12,7 @@ import { attributes as realAttributes } from '../../src/config/game.ts';
 import { buildCatalogue } from '../../src/persistence/characterCatalogue.ts';
 import type { buildRoomState } from '../../src/rooms/publicView.ts';
 import { createSocketServer } from '../../src/sockets/socketServer.ts';
+import { makeFakeClock, type FakeClock } from '../rooms/fakeClock.ts';
 
 // --- Private numbers that are easy to recognise -------------------------------
 
@@ -127,7 +128,9 @@ function readPacket(data: string): Message | null {
 
 export type World = {
   server: ReturnType<typeof createSocketServer>;
-  clock: { now: number };
+  clock: FakeClock;
+  /** Makes every random number the same from now on. */
+  repeatRandomNumbers: () => void;
   /** Makes the next random number fail, to stand in for a bug anywhere in the rules. */
   breakNextRandomNumber: () => void;
   connect: () => Promise<Client>;
@@ -142,20 +145,21 @@ export function socketTest(name: string, run: (world: World) => Promise<void>, {
     const errors: string[] = [];
     t.mock.method(console, 'error', (...parts: unknown[]) => void errors.push(parts.map(String).join(' ')));
 
-    const clock = { now: 1_000_000 };
+    const clock = makeFakeClock();
     let counter = 0;
     let isBroken = false;
+    let isRepeating = false;
     const randomInt = (max: number) => {
       if (isBroken) {
         isBroken = false;
         throw new Error('broken on purpose');
       }
-      counter += 1;
+      if (!isRepeating) counter += 1;
       return (counter * 7) % max;
     };
 
     const httpServer = createServer();
-    const options = { catalogue, attributes, now: () => clock.now, randomInt };
+    const options = { catalogue, attributes, now: () => clock.now, schedule: clock.schedule, randomInt };
     const server = createSocketServer(httpServer, buildState ? { ...options, buildState } : options);
     await new Promise<void>((resolve) => httpServer.listen(0, resolve));
     const url = `http://localhost:${(httpServer.address() as AddressInfo).port}`;
@@ -169,7 +173,14 @@ export function socketTest(name: string, run: (world: World) => Promise<void>, {
     };
 
     try {
-      await run({ server, clock, connect, errors, breakNextRandomNumber: () => void (isBroken = true) });
+      await run({
+        server,
+        clock,
+        connect,
+        errors,
+        repeatRandomNumbers: () => void (isRepeating = true),
+        breakNextRandomNumber: () => void (isBroken = true),
+      });
       for (const { client } of records) if (client.isConnected()) await client.flush();
       checkForLeaks(records);
       assert.deepEqual(errors, [], 'the server logged errors that the test did not expect');

@@ -7,17 +7,23 @@ import type { RandomInt } from '../domain/match.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
 import { buildRoomState } from '../rooms/publicView.ts';
 import type { Room } from '../rooms/room.ts';
-import { createRoomService, type RoomEvents } from '../rooms/roomService.ts';
+import { createRoomService, type RoomEvents, type Schedule } from '../rooms/roomService.ts';
 import { channelOf, registerHandlers, unbind, type GameServer, type GameSocket } from './handlers.ts';
-import { checkOutgoing } from './outgoing.ts';
+import { checkOutgoing, logError } from './outgoing.ts';
 
 type SocketServerOptions = {
   catalogue: CharacterCatalogue;
   // Tests replace these. The real server uses the defaults.
   attributes?: Attribute[];
   now?: () => number;
+  schedule?: Schedule;
   randomInt?: RandomInt;
   buildState?: typeof buildRoomState;
+};
+
+const scheduleWithTimeout: Schedule = (run, delayMs) => {
+  const timeout = setTimeout(run, delayMs);
+  return () => clearTimeout(timeout);
 };
 
 export function createSocketServer(
@@ -26,6 +32,7 @@ export function createSocketServer(
     catalogue,
     attributes = configuredAttributes,
     now = Date.now,
+    schedule = scheduleWithTimeout,
     randomInt = (max) => cryptoRandomInt(max),
     buildState = buildRoomState,
   }: SocketServerOptions,
@@ -62,9 +69,10 @@ export function createSocketServer(
         if (socket) unbind(socket);
       }
     },
+    failed: logError,
   };
 
-  const rooms = createRoomService({ catalogue, attributes, now, randomInt, events });
+  const rooms = createRoomService({ catalogue, attributes, now, schedule, randomInt, events });
 
   function sendState(socket: GameSocket, room: Room): boolean {
     const state = checkState(room);
@@ -75,7 +83,10 @@ export function createSocketServer(
   io.on('connection', (socket) => registerHandlers({ socket, rooms, viewRoom, sendState }));
 
   const closingCheck = setInterval(() => rooms.closeExpiredRooms(), roomTimes.checkEveryMs);
-  httpServer.once('close', () => clearInterval(closingCheck));
+  httpServer.once('close', () => {
+    clearInterval(closingCheck);
+    rooms.stop();
+  });
 
   return { io, rooms };
 }

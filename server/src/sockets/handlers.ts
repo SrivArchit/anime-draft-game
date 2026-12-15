@@ -78,10 +78,11 @@ export function registerHandlers({ socket, rooms, viewRoom, sendState }: Handler
     }),
   );
 
-  // Until step 5 adds the 10-second countdown, a lost connection counts as leaving.
   socket.on('disconnect', () => {
     try {
-      if (socket.data.member) leave(socket.data.member);
+      const { member } = socket.data;
+      unbind(socket);
+      if (member) rooms.dropPlayer(member);
     } catch (error) {
       logError('disconnect', error);
     }

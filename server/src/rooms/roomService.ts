@@ -14,9 +14,9 @@ import {
   type Session,
   type UpdateLobbySettings,
 } from '@anime-draft/shared';
-import { lobbyDefaults, lobbyOptions, roomTimes, type Attribute } from '../config/game.ts';
-import { leaveMatch } from '../domain/connection.ts';
-import { findPlayer, type RandomInt, type RuleErrorCode } from '../domain/match.ts';
+import { lobbyDefaults, lobbyOptions, roomTimes, timing, type Attribute } from '../config/game.ts';
+import { disconnectPlayer, expireGrace, leaveMatch } from '../domain/connection.ts';
+import { findPlayer, type ActionResult, type Match, type RandomInt, type RuleErrorCode } from '../domain/match.ts';
 import { completeTurn, startMatch } from '../domain/turns.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
 import { hashToken, makePlayerId, makeRoomCode, makeToken } from './identity.ts';
@@ -27,12 +27,18 @@ export type RoomEvents = {
   roomChanged: (room: Room) => void;
   notice: (room: Room, notice: RoomNotice) => void;
   roomClosed: (room: Room) => void;
+  /** Something threw. The service has already dealt with it, so this is only for the log. */
+  failed: (action: string, error: unknown) => void;
 };
+
+/** Runs something later. Returns a function that cancels it. */
+export type Schedule = (run: () => void, delayMs: number) => () => void;
 
 export type RoomServiceOptions = {
   catalogue: CharacterCatalogue;
   attributes: Attribute[];
   now: () => number;
+  schedule: Schedule;
   randomInt: RandomInt;
   events: RoomEvents;
 };
@@ -46,18 +52,24 @@ export type RoomResult = { ok: true } | Failure;
 
 export type RoomService = ReturnType<typeof createRoomService>;
 
+/** The next thing that happens in a room if nobody does anything. */
+type Deadline = { at: number; kind: 'turn'; turnId: number } | { at: number; kind: 'countdown'; playerId: string };
+
+const maxRoomCodeTries = 100;
+
 const done: RoomResult = { ok: true };
 const refuse = (code: ErrorCode): Failure => ({ ok: false, code });
 
-export function createRoomService({ catalogue, attributes, now, randomInt, events }: RoomServiceOptions) {
+export function createRoomService(options: RoomServiceOptions) {
+  const { catalogue, attributes, now, schedule, randomInt, events } = options;
   const rooms = new Map<string, Room>();
+  /** Each room has at most one timer, set for its next deadline. The value cancels it. */
+  const timers = new Map<Room, () => void>();
 
   // --- Requests from players --------------------------------------------------
 
   function createRoom({ username }: CreateRoom): EnterResult {
-    let roomCode = makeRoomCode(randomInt);
-    while (rooms.has(roomCode)) roomCode = makeRoomCode(randomInt);
-
+    const roomCode = findFreeRoomCode();
     const { player, token } = makePlayer(username);
     const room: Room = {
       roomCode,
@@ -119,15 +131,25 @@ export function createRoomService({ catalogue, attributes, now, randomInt, event
     if (!room) return refuse('NOT_IN_ROOM');
     if (room.hostId !== member.playerId) return refuse('NOT_HOST');
     if (room.match) return refuse('GAME_ALREADY_STARTED');
-    if (room.players.length < 2) return refuse('NOT_ENOUGH_PLAYERS');
+
+    const reconnecting = room.players.filter(({ graceEndsAt }) => graceEndsAt !== null);
+    if (room.players.length - reconnecting.length < 2) return refuse('NOT_ENOUGH_PLAYERS');
 
     const chosen = new Set(room.settings.animeCategories);
     const pool = catalogue.characters.filter(({ categoryKey }) => chosen.has(categoryKey));
     if (pool.length < lobbyOptions.minPoolSize) return refuse('POOL_TOO_SMALL');
 
+    const time = now();
     const players = room.players.map(({ playerId }, seat) => ({ playerId, seat }));
     const { turnSeconds } = room.settings;
-    room.match = startMatch({ players, attributes, pool, turnSeconds }, now(), randomInt);
+    const match = startMatch({ players, attributes, pool, turnSeconds }, time, randomInt);
+
+    // Someone who is reconnecting plays too, with a fresh 10 seconds to return.
+    for (const player of reconnecting) {
+      disconnectPlayer(match, player.playerId, time);
+      player.graceEndsAt = null; // the match keeps the countdown from here on
+    }
+    room.match = match;
     announceChange(room);
     return done;
   }
@@ -135,45 +157,123 @@ export function createRoomService({ catalogue, attributes, now, randomInt, event
   function selectAttribute(member: Member, { turnId, attributeKey }: SelectAttribute): RoomResult {
     const room = findRoomOf(member);
     if (!room) return refuse('NOT_IN_ROOM');
-    if (!room.match) return refuse('GAME_NOT_ACTIVE');
+    const { match } = room;
+    if (!match) return refuse('GAME_NOT_ACTIVE');
 
     const request = { source: 'manual', turnId, playerId: member.playerId, attributeKey } as const;
-    const result = completeTurn(room.match, request, now(), randomInt);
+    const result = changeMatch(room, 'A pick', () => completeTurn(match, request, now(), randomInt));
+    if (!result) return refuse('SERVER_ERROR');
     if (!result.ok) return refuse(toPublicCode(result.code));
-    if (result.changed) {
-      recordMatchEnd(room);
-      announceChange(room);
-    }
+    if (result.changed) announceChange(room);
     return done;
   }
 
+  /** The player clicked Leave. There is no countdown. */
   function leaveRoom(member: Member): RoomResult {
     const room = findRoomOf(member);
     if (!room) return refuse('NOT_IN_ROOM');
-
     const { playerId } = member;
-    let hasForfeited = false;
-    if (room.match) {
-      const result = leaveMatch(room.match, playerId, now(), randomInt);
-      if (result.ok && !result.changed) return done; // they had already left
-      hasForfeited = findPlayer(room.match, playerId).status === 'forfeited';
-      recordMatchEnd(room);
-    } else {
-      // Removing a player from the list moves everyone behind them up one seat.
-      room.players = room.players.filter((player) => player.playerId !== playerId);
-      room.lobbyActiveAt = now();
-      if (room.players.length === 0) {
-        closeRoom(room);
-        return done;
-      }
+    const { match } = room;
+    if (!match) {
+      removeFromLobby(room, playerId);
+      return done;
     }
 
-    // Sent before the change, because room_state may no longer hold this player's name.
-    events.notice(room, { type: hasForfeited ? 'player_forfeited' : 'player_left', playerId });
-    const hostChanged = room.hostId === playerId && moveHost(room);
-    announceChange(room);
-    if (hostChanged) events.notice(room, { type: 'host_changed', playerId: room.hostId });
+    const result = changeMatch(room, 'Leaving', () => leaveMatch(match, playerId, now(), randomInt));
+    if (!result) return refuse('SERVER_ERROR');
+    if (result.ok && !result.changed) return done; // they had already left
+    const hasForfeited = findPlayer(match, playerId).status === 'forfeited';
+    announceDeparture(room, playerId, hasForfeited ? 'player_forfeited' : 'player_left');
     return done;
+  }
+
+  /** The player's connection was lost. They have 10 seconds to return. */
+  function dropPlayer(member: Member): void {
+    const room = findRoomOf(member);
+    if (!room) return;
+    const { playerId } = member;
+    const { match } = room;
+
+    if (match) {
+      const result = changeMatch(room, 'A lost connection', () => disconnectPlayer(match, playerId, now()));
+      if (!result?.ok || !result.changed) return;
+    } else {
+      const player = room.players.find((candidate) => candidate.playerId === playerId);
+      if (!player || player.graceEndsAt !== null) return;
+      player.graceEndsAt = now() + timing.graceMs;
+    }
+
+    announceChange(room);
+    // A player with a full profile goes offline without a countdown.
+    const isWaitedFor = !match || findPlayer(match, playerId).connection === 'reconnecting';
+    if (isWaitedFor) events.notice(room, { type: 'player_reconnecting', playerId });
+  }
+
+  // --- Timers -----------------------------------------------------------------
+
+  /** Replaces the room's timer with one for its next deadline, if it has one. */
+  function setTimer(room: Room): void {
+    clearTimer(room);
+    const deadline = findNextDeadline(room);
+    if (!deadline) return;
+    timers.set(room, schedule(() => onTimer(room, deadline), Math.max(0, deadline.at - now())));
+  }
+
+  function clearTimer(room: Room): void {
+    timers.get(room)?.();
+    timers.delete(room);
+  }
+
+  function onTimer(room: Room, deadline: Deadline): void {
+    timers.delete(room);
+    const time = now();
+    try {
+      const hasChanged =
+        deadline.kind === 'turn'
+          ? expireTurn(room, deadline.turnId, time)
+          : expireCountdown(room, deadline.playerId, time);
+      if (hasChanged) return; // announcing the change has set the next timer
+
+      // Setting a due timer again would run it again at once, forever.
+      if (time >= deadline.at) throw new Error(`The ${deadline.kind} timer was due, but it changed nothing.`);
+
+      // It fired early, which real timers sometimes do by a millisecond. Without
+      // a new timer, the match would wait here forever.
+      setTimer(room);
+    } catch (error) {
+      failRoom(room, 'A timer', error);
+    }
+  }
+
+  /** Returns false if it was too early. */
+  function expireTurn(room: Room, turnId: number, time: number): boolean {
+    const { match } = room;
+    if (!match) return false;
+    const result = completeTurn(match, { source: 'auto', turnId }, time, randomInt);
+    if (!result.ok) return false;
+
+    announceChange(room);
+    const pick = match.selections.at(-1);
+    if (pick) {
+      const { playerId, attributeKey } = pick;
+      events.notice(room, { type: 'auto_picked', playerId, attributeKey });
+    }
+    return true;
+  }
+
+  /** Returns false if it was too early. */
+  function expireCountdown(room: Room, playerId: string, time: number): boolean {
+    if (room.match) {
+      const result = expireGrace(room.match, playerId, time, randomInt);
+      if (!result.ok || !result.changed) return false;
+      announceDeparture(room, playerId, 'player_forfeited');
+      return true;
+    }
+
+    const player = room.players.find((candidate) => candidate.playerId === playerId);
+    if (!player || player.graceEndsAt === null || time < player.graceEndsAt) return false;
+    removeFromLobby(room, playerId);
+    return true;
   }
 
   // --- Closing ----------------------------------------------------------------
@@ -184,26 +284,49 @@ export function createRoomService({ catalogue, attributes, now, randomInt, event
     for (const room of [...rooms.values()]) {
       const isIdleLobby = !room.match && time - room.lobbyActiveAt >= roomTimes.idleLobbyMs;
       const isOldMatch = room.matchEndedAt !== null && time - room.matchEndedAt >= roomTimes.endedMatchMs;
-      if (!isIdleLobby && !isOldMatch) continue;
-
-      try {
-        closeRoom(room);
-      } catch (error) {
-        console.error('A room was closed, but telling its players failed.', error);
-      }
+      if (isIdleLobby || isOldMatch) closeRoom(room);
     }
   }
 
+  /** Never throws, so that a problem in one room can't reach another. */
   function closeRoom(room: Room): void {
+    clearTimer(room);
     rooms.delete(room.roomCode);
-    events.roomClosed(room);
+    try {
+      events.roomClosed(room);
+    } catch (error) {
+      events.failed('Telling players that their room closed', error);
+    }
+  }
+
+  /**
+   * Something threw while changing this room. The match may be half-changed, so
+   * trying again isn't safe, and doing nothing could leave it frozen.
+   */
+  function failRoom(room: Room, action: string, error: unknown): void {
+    events.failed(action, error);
+    closeRoom(room);
+  }
+
+  /** Cancels every timer, for when the server shuts down. */
+  function stop(): void {
+    for (const room of [...timers.keys()]) clearTimer(room);
   }
 
   // --- Helpers ----------------------------------------------------------------
 
+  /** There are 887 million codes, so a second try is already rare. A limit means a bug can't freeze the server. */
+  function findFreeRoomCode(): string {
+    for (let tries = 0; tries < maxRoomCodeTries; tries += 1) {
+      const roomCode = makeRoomCode(randomInt);
+      if (!rooms.has(roomCode)) return roomCode;
+    }
+    throw new Error(`No free room code after ${maxRoomCodeTries} tries.`);
+  }
+
   function makePlayer(username: string): { player: RoomPlayer; token: string } {
     const token = makeToken();
-    return { player: { playerId: makePlayerId(), username, tokenHash: hashToken(token) }, token };
+    return { player: { playerId: makePlayerId(), username, tokenHash: hashToken(token), graceEndsAt: null }, token };
   }
 
   function findRoomOf({ roomCode, playerId }: Member): Room | undefined {
@@ -211,23 +334,43 @@ export function createRoomService({ catalogue, attributes, now, randomInt, event
     return room?.players.some((player) => player.playerId === playerId) ? room : undefined;
   }
 
+  /** Runs one change to a match. If it throws, the room is closed and the result is null. */
+  function changeMatch(room: Room, action: string, change: () => ActionResult): ActionResult | null {
+    try {
+      return change();
+    } catch (error) {
+      failRoom(room, action, error);
+      return null;
+    }
+  }
+
+  /** Every change that players can see ends here, so the timer always fits the room. */
   function announceChange(room: Room): void {
+    if (room.match && room.match.status !== 'in_progress') room.matchEndedAt ??= now();
     room.version += 1;
+    setTimer(room);
     events.roomChanged(room);
   }
 
-  function recordMatchEnd(room: Room): void {
-    if (room.match && room.match.status !== 'in_progress') room.matchEndedAt ??= now();
+  /** Taking a player out of the list moves everyone behind them up one seat. */
+  function removeFromLobby(room: Room, playerId: string): void {
+    room.players = room.players.filter((player) => player.playerId !== playerId);
+    room.lobbyActiveAt = now();
+    if (room.players.length === 0) closeRoom(room);
+    else announceDeparture(room, playerId, 'player_left');
   }
 
-  /** Gives the host role to the lowest seat that is still here. Returns false if nobody is. */
+  function announceDeparture(room: Room, playerId: string, type: 'player_left' | 'player_forfeited'): void {
+    // Sent before the change, because room_state may no longer hold this player's name.
+    events.notice(room, { type, playerId });
+    const hostChanged = room.hostId === playerId && moveHost(room);
+    announceChange(room);
+    if (hostChanged) events.notice(room, { type: 'host_changed', playerId: room.hostId });
+  }
+
+  /** Gives the host role to the lowest seat that is connected. Returns false if it stays where it is. */
   function moveHost(room: Room): boolean {
-    const { match } = room;
-    const next = room.players.find(({ playerId }) => {
-      if (!match) return true;
-      const player = findPlayer(match, playerId);
-      return player.status === 'active' && player.connection === 'connected';
-    });
+    const next = room.match ? findNextMatchHost(room, room.match) : findNextLobbyHost(room);
     if (!next) return false;
     room.hostId = next.playerId;
     return true;
@@ -240,9 +383,36 @@ export function createRoomService({ catalogue, attributes, now, randomInt, event
     startGame,
     selectAttribute,
     leaveRoom,
+    dropPlayer,
     closeExpiredRooms,
+    stop,
     findRoom: (roomCode: string): Room | undefined => rooms.get(roomCode),
   };
+}
+
+const findNextMatchHost = (room: Room, match: Match): RoomPlayer | undefined =>
+  room.players.find(({ playerId }) => {
+    const { status, connection } = findPlayer(match, playerId);
+    return status === 'active' && connection === 'connected';
+  });
+
+/** A lobby always needs a host, so if everyone is reconnecting, the lowest seat gets the role. */
+const findNextLobbyHost = ({ players }: Room): RoomPlayer | undefined =>
+  players.find(({ graceEndsAt }) => graceEndsAt === null) ?? players[0];
+
+/** Returns null when the room is waiting for nothing. */
+function findNextDeadline({ match, players }: Room): Deadline | null {
+  const deadlines: Deadline[] = [];
+  // The turn comes first, so it wins a tie. Its auto-pick may fill the profile
+  // of someone whose countdown ends at the same moment, and save their place.
+  if (match?.turn && match.turn.deadlineAt !== null) {
+    deadlines.push({ at: match.turn.deadlineAt, kind: 'turn', turnId: match.turn.turnId });
+  }
+  for (const { playerId, graceEndsAt } of match?.players ?? players) {
+    if (graceEndsAt !== null) deadlines.push({ at: graceEndsAt, kind: 'countdown', playerId });
+  }
+  const earliest = Math.min(...deadlines.map(({ at }) => at));
+  return deadlines.find(({ at }) => at === earliest) ?? null;
 }
 
 /** A click can never cause the other codes, so seeing one here is a bug in the server. */
