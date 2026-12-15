@@ -21,6 +21,8 @@ const makeLobby = (): Room => ({
     { playerId: guest, username: 'Rin', tokenHash: 'hash-2', graceEndsAt: null },
   ],
   match: null,
+  gameId: null,
+  matchStartedAt: null,
   lobbyActiveAt: startTime,
   matchEndedAt: null,
 });

@@ -11,8 +11,12 @@ import { io as connectClient } from 'socket.io-client';
 import { attributes as realAttributes } from '../../src/config/game.ts';
 import { buildCatalogue } from '../../src/persistence/characterCatalogue.ts';
 import type { buildRoomState } from '../../src/rooms/publicView.ts';
-import { createSocketServer } from '../../src/sockets/socketServer.ts';
+import { createMongoMatchStore } from '../../src/persistence/matchStore.ts';
+import type { SavedMatch } from '../../src/persistence/savedMatch.ts';
+import { createMatchSaver } from '../../src/rooms/matchSaver.ts';
+import { createSocketServer, scheduleWithTimeout } from '../../src/sockets/socketServer.ts';
 import { makeFakeClock, type FakeClock } from '../rooms/fakeClock.ts';
+import { makeFakeCollection } from '../rooms/fakeStores.ts';
 
 // --- Private numbers that are easy to recognise -------------------------------
 
@@ -135,6 +139,8 @@ export type World = {
   breakNextRandomNumber: () => void;
   /** Opens a connection. A browser that saved a session sends it here. */
   connect: (savedSession?: object) => Promise<Client>;
+  /** The stored copy of a room's match. */
+  findSaved: (roomCode: string) => SavedMatch | undefined;
   /** What the server logged as an error. A test that expects errors must empty this list. */
   errors: string[];
 };
@@ -160,7 +166,12 @@ export function socketTest(name: string, run: (world: World) => Promise<void>, {
     };
 
     const httpServer = createServer();
-    const options = { catalogue, attributes, now: () => clock.now, schedule: clock.schedule, randomInt };
+    // Every match is really saved, to a stand-in for MongoDB. A record that doesn't
+    // fit its schema is logged, and that fails the test.
+    const { collection, find } = makeFakeCollection();
+    const store = createMongoMatchStore(collection);
+    const saver = createMatchSaver({ store, now: () => clock.now, schedule: scheduleWithTimeout });
+    const options = { catalogue, saver, attributes, now: () => clock.now, schedule: clock.schedule, randomInt };
     const server = createSocketServer(httpServer, buildState ? { ...options, buildState } : options);
     await new Promise<void>((resolve) => httpServer.listen(0, resolve));
     const url = `http://localhost:${(httpServer.address() as AddressInfo).port}`;
@@ -179,6 +190,7 @@ export function socketTest(name: string, run: (world: World) => Promise<void>, {
         clock,
         connect,
         errors,
+        findSaved: (roomCode) => find(server.rooms.findRoom(roomCode)?.gameId ?? ''),
         repeatRandomNumbers: () => void (isRepeating = true),
         breakNextRandomNumber: () => void (isBroken = true),
       });

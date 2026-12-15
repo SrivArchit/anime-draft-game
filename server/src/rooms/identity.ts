@@ -11,6 +11,9 @@ export const makeRoomCode = (randomInt: RandomInt): string =>
 /** Public. Everyone in the room sees it, so it proves nothing. */
 export const makePlayerId = (): string => `p_${randomBytes(8).toString('base64url').slice(0, 10)}`;
 
+/** Private. The ID of a saved match in the database. */
+export const makeGameId = (): string => `g_${randomBytes(12).toString('base64url')}`;
+
 /** Secret. Whoever holds it is that player, so only their browser may have it. */
 export const makeToken = (): string => randomBytes(32).toString('base64url');
 

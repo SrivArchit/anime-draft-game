@@ -47,6 +47,14 @@ export const timing = {
   turnBufferMs: 1_500,
 };
 
+export const saving = {
+  /** A save that takes longer counts as failed, so it can't block the saves after it. */
+  timeLimitMs: 5_000,
+  /** The wait after a failed save. It doubles each time, up to the longest one. */
+  firstRetryMs: 1_000,
+  longestRetryMs: 30_000,
+};
+
 /** An anime with fewer characters than this goes into Special Mentions. */
 export const minCategorySize = 10;
 

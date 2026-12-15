@@ -4,7 +4,9 @@ import { assertValidAttributes, attributes } from './config/game.ts';
 import { createApp } from './http/app.ts';
 import { loadCatalogue } from './persistence/characterCatalogue.ts';
 import { connectDatabase, disconnectDatabase, isDatabaseConnected } from './persistence/database.ts';
-import { createSocketServer } from './sockets/socketServer.ts';
+import { createGameIndexes, createMongoMatchStore } from './persistence/matchStore.ts';
+import { createMatchSaver } from './rooms/matchSaver.ts';
+import { createSocketServer, scheduleWithTimeout } from './sockets/socketServer.ts';
 
 try {
   await start();
@@ -18,13 +20,15 @@ async function start() {
   const port = readPort();
 
   await connectDatabase(readMongoUri());
+  await createGameIndexes();
   const catalogue = await loadCatalogue();
   if (catalogue.characters.length === 0) {
     console.warn('There are no characters yet. Run "npm run characters:sample" to load the sample.');
   }
 
   const httpServer = createServer(createApp({ catalogue, isDatabaseConnected }));
-  const { io } = createSocketServer(httpServer, { catalogue });
+  const saver = createMatchSaver({ store: createMongoMatchStore(), now: Date.now, schedule: scheduleWithTimeout });
+  const { io } = createSocketServer(httpServer, { catalogue, saver });
 
   httpServer.once('error', (error: NodeJS.ErrnoException) => {
     const inUse = error.code === 'EADDRINUSE';

@@ -203,10 +203,19 @@ If a pick, a leave, a lost connection or a timer throws an error while changing 
 
 ### Server restart
 
-1. On shutdown, the server saves every match before it exits.
-2. On startup, it loads matches still in progress that were saved in the last 10 minutes. Older ones are marked abandoned.
-3. Each loaded match starts paused, and every player gets 60 seconds to return.
-4. When the active player returns, their turn restarts with full time.
+1. On shutdown, the server stops taking requests and saves every match before it exits. It waits 10 seconds at most. Closing the connections starts no countdowns.
+2. On startup, it loads matches still in progress that were saved in the last 10 minutes, and matches that ended in the last 10 minutes, so their results stay open. Older live matches are marked abandoned.
+3. Each loaded live match starts paused, and every player who still has attributes to fill gets 60 seconds to return.
+4. When the active player returns, their turn restarts with full time. It has used its one pause.
+
+The order at startup matters. A server that takes connections before loading the matches would answer `session_ended`, and the returning page would delete its session.
+
+- **Port:** it opens only after MongoDB is connected and the characters and matches are loaded. Until then pages keep trying to connect.
+- **MongoDB can't be reached:** the server tries again every 5 seconds with the port closed. A failed query for matches counts as this too, never as "there are no matches". A missing or invalid `MONGODB_URI` stops the server at once.
+- **Characters:** the match draws from the current characters in its categories, but keeps its saved `poolTotals` and `poolSize`. If fewer than 10 characters are left, the server logs it and marks the match abandoned.
+- **A match that can't be read:** the server logs it and marks it abandoned. The others still load.
+
+Tests run a real server process with a file in place of MongoDB. Only a test entry file can choose that. The real server has no setting for it. Windows ends a process at once on SIGTERM, so the test for a clean shutdown calls the shutdown function directly.
 
 Lobbies are not saved, so a restart closes them and the host creates a new room.
 
@@ -342,7 +351,7 @@ The import script prints each anime with its character count. A spelling slip su
 
 ```js
 {
-  _id: ObjectId,                     // the game ID
+  _id: "g_5tYk2mQx1Zb8fKaP",         // the game ID
   roomCode: "K7MPQ2",
   status: "in_progress",             // in_progress | finished | abandoned
   endReason: null,                   // completed | walkover | abandoned
@@ -366,7 +375,11 @@ The import script prints each anime with its character count. A spelling slip su
     forfeitedAt: null
   }],
 
-  turn: { turnId: 14, playerId: String, characterId: String, remainingMs: 15000, pauseUsed: false },
+  turn: {                            // null once the match ends
+    turnId: 14, playerId: String, pauseUsed: false,
+    character: { characterId: String, name: String, anime: String, imageUrl: String,
+                 ratings: {}, ratingVersion: 1 }   // both PRIVATE
+  },
 
   selections: [{                     // the draft history
     turnId: 13,
@@ -379,14 +392,28 @@ The import script prints each anime with its character count. A spelling slip su
     pickedAt: Date
   }],
 
+  winnerIds: [],                     // two or more means a draw
   results: [{ playerId: String, score: 7342, rank: 1, bestAttribute: "speed", weakestAttribute: "support" }],
 
-  createdAt: Date, startedAt: Date, completedAt: Date, updatedAt: Date,
+  startedAt: Date, completedAt: Date, updatedAt: Date,
   expiresAt: Date                    // 30 days after the match ends
 }
 ```
 
 A game document is first written when the host starts the match. Lobbies live only in memory.
+
+The turn holds the whole character, not only its ID. Otherwise, importing characters before a restart could change or remove the one on the table. The time left isn't saved, because a turn restarts with full time after a restart.
+
+### Saving a match
+
+- Every change to a match queues a save. Each room writes one save at a time, and always its newest state.
+- The game never waits for a save. If the server dies within moments of a pick, that pick can be lost, and its turn is played again.
+- A save that takes longer than 5 seconds counts as failed, so it can't block the ones after it.
+- A failed save is tried again after 1, 2, 4, 8 and 16 seconds, then every 30. The match carries on, and players notice nothing.
+- A save only lands if its version is newer than the stored one. MongoDB checks this while writing, so a slow old save can't undo a newer one.
+- Retrying stops once the room is removed from memory.
+- If an error closes a room, its stored match is marked abandoned, so a restart doesn't bring it back.
+- A strict schema checks every record. The log gets only the room code and the error's name and code, or the name of the bad field. MongoDB's own messages can contain the whole match.
 
 ### Indexes
 
@@ -596,6 +623,11 @@ The two biggest risks come from game rules, not code, and both can be tuned afte
 | Rating workload | 300 characters × 8 attributes is 2,400 ratings | Build and playtest with the first 60 characters, which is 480 ratings, then add the rest in batches |
 | Host restarts or sleeps | Live matches stop | Save after every turn and allow 60 seconds to return |
 | Character image rights | Studios could ask for images to be removed | Keep every image replaceable from the database |
+
+## Notes for Phase 7 (deployment)
+
+- Development and the live site use separate databases.
+- The host must stop the old server before it starts the new one. Otherwise the new one loads matches that are still being played on the old one.
 
 ## Before Phase 3
 

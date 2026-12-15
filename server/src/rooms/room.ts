@@ -20,6 +20,10 @@ export type Room = {
   players: RoomPlayer[];
   /** Null while the room is a lobby. */
   match: Match | null;
+  /** The ID of the saved match. Null while the room is a lobby, because lobbies aren't saved. */
+  gameId: string | null;
+  /** When the match started. Null before that. */
+  matchStartedAt: number | null;
   /** The last time someone joined, left or changed a setting in the lobby. */
   lobbyActiveAt: number;
   /** When the match ended. Null before that. */

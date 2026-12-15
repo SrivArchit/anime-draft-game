@@ -20,7 +20,8 @@ import { disconnectPlayer, expireGrace, leaveMatch, reconnectPlayer } from '../d
 import { findPlayer, type ActionResult, type Match, type RandomInt, type RuleErrorCode } from '../domain/match.ts';
 import { completeTurn, startMatch } from '../domain/turns.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
-import { hashToken, makePlayerId, makeRoomCode, makeToken, tokenMatches } from './identity.ts';
+import { hashToken, makeGameId, makePlayerId, makeRoomCode, makeToken, tokenMatches } from './identity.ts';
+import type { MatchSaver } from './matchSaver.ts';
 import type { Room, RoomPlayer } from './room.ts';
 
 /** How the service tells the outside world what happened. It knows nothing about sockets. */
@@ -41,6 +42,7 @@ export type RoomServiceOptions = {
   now: () => number;
   schedule: Schedule;
   randomInt: RandomInt;
+  saver: MatchSaver;
   events: RoomEvents;
 };
 
@@ -64,7 +66,7 @@ const done: RoomResult = { ok: true };
 const refuse = (code: ErrorCode): Failure => ({ ok: false, code });
 
 export function createRoomService(options: RoomServiceOptions) {
-  const { catalogue, attributes, now, schedule, randomInt, events } = options;
+  const { catalogue, attributes, now, schedule, randomInt, saver, events } = options;
   const rooms = new Map<string, Room>();
   /** Each room has at most one timer, set for its next deadline. The value cancels it. */
   const timers = new Map<Room, () => void>();
@@ -81,6 +83,8 @@ export function createRoomService(options: RoomServiceOptions) {
       settings: { ...lobbyDefaults, animeCategories: catalogue.categories.map(({ key }) => key) },
       players: [player],
       match: null,
+      gameId: null,
+      matchStartedAt: null,
       lobbyActiveAt: now(),
       matchEndedAt: null,
     };
@@ -153,6 +157,8 @@ export function createRoomService(options: RoomServiceOptions) {
       player.graceEndsAt = null; // the match keeps the countdown from here on
     }
     room.match = match;
+    room.gameId = makeGameId();
+    room.matchStartedAt = time;
     announceChange(room);
     return done;
   }
@@ -320,6 +326,7 @@ export function createRoomService(options: RoomServiceOptions) {
   /** Never throws, so that a problem in one room can't reach another. */
   function closeRoom(room: Room): void {
     clearTimer(room);
+    saver.forget(room);
     rooms.delete(room.roomCode);
     try {
       events.roomClosed(room);
@@ -334,11 +341,13 @@ export function createRoomService(options: RoomServiceOptions) {
    */
   function failRoom(room: Room, action: string, error: unknown): void {
     events.failed(action, error);
+    saver.abandon(room);
     closeRoom(room);
   }
 
   /** Cancels every timer, for when the server shuts down. */
   function stop(): void {
+    saver.stop();
     for (const room of [...timers.keys()]) clearTimer(room);
   }
 
@@ -378,6 +387,7 @@ export function createRoomService(options: RoomServiceOptions) {
     if (room.match && room.match.status !== 'in_progress') room.matchEndedAt ??= now();
     room.version += 1;
     setTimer(room);
+    if (room.match) saver.save(room); // runs on its own, so nobody waits for it
     events.roomChanged(room);
   }
 

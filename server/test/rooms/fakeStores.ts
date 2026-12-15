@@ -1,0 +1,70 @@
+// Stand-ins for the database, so no test needs a real one.
+
+import type { GamesCollection } from '../../src/persistence/matchStore.ts';
+import type { SavedMatch } from '../../src/persistence/savedMatch.ts';
+import type { MatchSaver, MatchStore } from '../../src/rooms/matchSaver.ts';
+
+/** For tests that are not about saving. */
+export const noSaver: MatchSaver = { save: () => {}, forget: () => {}, abandon: () => {}, stop: () => {} };
+
+/** One request to the database. The test decides when and how it ends. */
+export type Request<T> = { details: T; finish: () => void; fail: (error: Error) => void };
+
+/** A store whose requests wait until the test finishes them. */
+export function makeManualStore() {
+  const saves: Request<SavedMatch>[] = [];
+  const abandoned: Request<Parameters<MatchStore['markAbandoned']>[0]>[] = [];
+  const addTo = <T>(requests: Request<T>[]) => (details: T) =>
+    new Promise<void>((finish, fail) => void requests.push({ details, finish, fail }));
+  return { store: { save: addTo(saves), markAbandoned: addTo(abandoned) } satisfies MatchStore, saves, abandoned };
+}
+
+type Filter = Record<string, unknown>;
+
+/**
+ * Does what MongoDB does with the two requests that the store sends. Each one is
+ * applied only when `land` is called, so a test can make a slow one arrive late.
+ */
+export function makeFakeCollection({ landAtOnce = true } = {}) {
+  const documents = new Map<string, Record<string, unknown>>();
+  const waiting: (() => void)[] = [];
+
+  const matches = (document: Record<string, unknown>, filter: Filter) =>
+    Object.entries(filter).every(([field, wanted]) => {
+      const limit = (wanted as { $lt?: number }).$lt;
+      return limit === undefined ? document[field] === wanted : (document[field] as number) < limit;
+    });
+  const findOne = (filter: Filter) => [...documents.values()].find((document) => matches(document, filter));
+
+  const later = (run: () => void) =>
+    new Promise<void>((resolve, reject) => {
+      const land = () => {
+        try {
+          resolve(run());
+        } catch (error) {
+          reject(error as Error);
+        }
+      };
+      if (landAtOnce) land();
+      else waiting.push(land);
+    });
+
+  const collection = {
+    replaceOne: (filter: Filter, document: SavedMatch, { upsert = false } = {}) =>
+      later(() => {
+        if (!findOne(filter) && !upsert) return;
+        if (!findOne(filter) && documents.has(document._id)) throw duplicateKey({ _id: 1 });
+        const sameCode = { roomCode: document.roomCode, status: 'in_progress' };
+        const other = [...documents.values()].find((saved) => saved._id !== document._id && matches(saved, sameCode));
+        if (other && document.status === 'in_progress') throw duplicateKey({ roomCode: 1 });
+        documents.set(document._id, structuredClone(document));
+      }),
+    updateOne: (filter: Filter, { $set }: { $set: object }) =>
+      later(() => void Object.assign(findOne(filter) ?? {}, structuredClone($set))),
+  } as unknown as GamesCollection;
+
+  return { collection, find: (id: string) => documents.get(id) as SavedMatch | undefined, waiting };
+}
+
+const duplicateKey = (keyPattern: object) =>
+  Object.assign(new Error('E11000 duplicate key'), { name: 'MongoServerError', code: 11000, keyPattern });

@@ -193,6 +193,25 @@ socketTest('a returning player gets the state first, and then misses no update',
   assert.ok(versions.length >= 2, 'expected an update after returning');
 });
 
+socketTest('the stored match follows every pick, drop and return', async (world) => {
+  const { host, players, roomCode } = await makeRoom(world, 'Archit', 'Rin');
+  const isSaved = async () => world.findSaved(roomCode)?.version === viewOf(world, roomCode).version;
+  assert.equal(world.findSaved(roomCode), undefined);
+
+  await host.client.ask('start_game');
+  await waitFor(isSaved);
+  await play(players, 3);
+  await waitFor(isSaved);
+  await drop(world, host);
+  await waitFor(isSaved);
+  const { state } = await comeBack(world, host.session);
+  await waitFor(isSaved);
+
+  const saved = world.findSaved(roomCode);
+  assert.deepEqual(saved?.selections.map(({ attributeKey }) => attributeKey), state.selections.map((s) => s.attributeKey));
+  assert.equal(saved?.turn?.character.characterId, state.turn?.character.characterId);
+});
+
 // --- Two tabs -----------------------------------------------------------------
 
 socketTest('the newest tab wins, and closing the old one starts no countdown', async (world) => {

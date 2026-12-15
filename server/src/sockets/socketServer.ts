@@ -5,6 +5,7 @@ import { Server } from 'socket.io';
 import { attributes as configuredAttributes, roomTimes, type Attribute } from '../config/game.ts';
 import type { RandomInt } from '../domain/match.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
+import type { MatchSaver } from '../rooms/matchSaver.ts';
 import { buildRoomState } from '../rooms/publicView.ts';
 import type { Room } from '../rooms/room.ts';
 import { createRoomService, type RoomEvents, type Schedule } from '../rooms/roomService.ts';
@@ -13,6 +14,7 @@ import { checkOutgoing, logError } from './outgoing.ts';
 
 type SocketServerOptions = {
   catalogue: CharacterCatalogue;
+  saver: MatchSaver;
   // Tests replace these. The real server uses the defaults.
   attributes?: Attribute[];
   now?: () => number;
@@ -21,7 +23,7 @@ type SocketServerOptions = {
   buildState?: typeof buildRoomState;
 };
 
-const scheduleWithTimeout: Schedule = (run, delayMs) => {
+export const scheduleWithTimeout: Schedule = (run, delayMs) => {
   const timeout = setTimeout(run, delayMs);
   return () => clearTimeout(timeout);
 };
@@ -30,6 +32,7 @@ export function createSocketServer(
   httpServer: HttpServer,
   {
     catalogue,
+    saver,
     attributes = configuredAttributes,
     now = Date.now,
     schedule = scheduleWithTimeout,
@@ -64,7 +67,7 @@ export function createSocketServer(
     failed: logError,
   };
 
-  const rooms = createRoomService({ catalogue, attributes, now, schedule, randomInt, events });
+  const rooms = createRoomService({ catalogue, attributes, now, schedule, randomInt, saver, events });
 
   function sendState(socket: GameSocket, room: Room): boolean {
     const state = checkState(room);
