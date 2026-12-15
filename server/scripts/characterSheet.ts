@@ -1,0 +1,115 @@
+import { parse } from 'csv-parse/sync';
+import { attributes } from '../src/config/game.ts';
+
+export type SheetCharacter = {
+  slug: string;
+  name: string;
+  anime: string;
+  imageSource: string;
+  ratings: Record<string, number>;
+};
+
+export type SheetResult = {
+  characters: SheetCharacter[];
+  /** If there is even one error, nothing is imported. */
+  errors: string[];
+  notices: string[];
+};
+
+const requiredColumns = ['Id', 'Anime Name', 'Name', ...attributes.map(({ name }) => name), 'Img Src'];
+const optionalColumns = ['Vid Src', 'Sound Src'];
+const knownColumns = [...requiredColumns, ...optionalColumns];
+
+/** Reads the sheet's CSV export and checks every row. It never touches the database. */
+export function readCharacterSheet(csv: string): SheetResult {
+  const rows: string[][] = parse(csv, { bom: true, trim: true, relax_column_count: true });
+  const { columnIndex, errors, notices } = readHeader(rows[0] ?? []);
+  if (errors.length > 0) return { characters: [], errors, notices };
+
+  const characters: SheetCharacter[] = [];
+  const rowBySlug = new Map<string, number>();
+  const rowByIdentity = new Map<string, number>();
+  let effectLinks = 0;
+
+  rows.forEach((cells, index) => {
+    if (index === 0 || cells.every((cell) => cell === '')) return;
+
+    const row = index + 1; // the row number shown in Google Sheets
+    const cell = (column: string) => cells[columnIndex.get(normalise(column)) ?? -1] ?? '';
+    const report = (message: string) => errors.push(`Row ${row} (${cell('Name') || 'no name'}): ${message}`);
+
+    const slug = cell('Id');
+    const name = cell('Name');
+    const anime = cell('Anime Name');
+    const imageSource = cell('Img Src');
+
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) {
+      report(`Id "${slug}" must use lowercase letters, numbers and single hyphens, such as naruto-minato-namikaze.`);
+    } else if (rowBySlug.has(slug)) {
+      report(`Id "${slug}" is already used in row ${rowBySlug.get(slug)}.`);
+    } else {
+      rowBySlug.set(slug, row);
+    }
+
+    if (name === '') report('Name is blank.');
+    if (anime === '') report('Anime Name is blank.');
+    const identity = `${normalise(anime)}/${normalise(name)}`;
+    if (name !== '' && rowByIdentity.has(identity)) {
+      report(`the same character is already in row ${rowByIdentity.get(identity)}.`);
+    } else {
+      rowByIdentity.set(identity, row);
+    }
+
+    if (!isWebLink(imageSource)) report('Img Src must be a link that starts with https:// or http://.');
+
+    const ratings: Record<string, number> = {};
+    for (const attribute of attributes) {
+      const value = cell(attribute.name);
+      if (/^\d{1,3}$/.test(value) && Number(value) <= 100) ratings[attribute.key] = Number(value);
+      else if (value === '') report(`${attribute.name} is blank.`);
+      else report(`${attribute.name} is "${value}", but it must be a whole number from 0 to 100.`);
+    }
+
+    effectLinks += optionalColumns.filter((column) => cell(column) !== '').length;
+    characters.push({ slug, name, anime, imageSource, ratings });
+  });
+
+  if (characters.length === 0) errors.push('The sheet has no characters below the header row.');
+  if (effectLinks > 0) notices.push(`Found ${effectLinks} video or sound links. They are future scope, so they were not imported.`);
+
+  return { characters, errors, notices };
+}
+
+function readHeader(header: string[]) {
+  const columnIndex = new Map<string, number>();
+  const errors: string[] = [];
+  const notices: string[] = [];
+  const known = new Set(knownColumns.map(normalise));
+
+  const unknown: string[] = [];
+  header.forEach((title, index) => {
+    const key = normalise(title);
+    if (key === '') return;
+    if (columnIndex.has(key)) errors.push(`The column "${title}" appears more than once. Delete or rename one.`);
+    else columnIndex.set(key, index);
+    if (!known.has(key)) unknown.push(`"${title}"`);
+  });
+
+  const missing = requiredColumns.filter((column) => !columnIndex.has(normalise(column)));
+  if (missing.length > 0) errors.push(`Missing columns: ${missing.join(', ')}.`);
+  if (unknown.length > 0) {
+    const message = `Columns that are not recognised: ${unknown.join(', ')}.`;
+    // Next to a missing column this is probably a spelling slip. Otherwise it is just an extra column.
+    if (missing.length > 0) errors.push(`${message} Check the spelling.`);
+    else notices.push(`${message} They were ignored.`);
+  }
+
+  return { columnIndex, errors, notices };
+}
+
+/** Headers match even if their capitals or spaces differ. */
+const normalise = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
+
+function isWebLink(text: string): boolean {
+  return URL.canParse(text) && ['https:', 'http:'].includes(new URL(text).protocol);
+}

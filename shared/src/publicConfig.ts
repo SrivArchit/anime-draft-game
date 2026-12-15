@@ -1,0 +1,31 @@
+import { z } from 'zod';
+
+// What GET /api/config returns.
+//
+// z.strictObject rejects any field that is not listed, so a rating or a weight
+// added by mistake causes an error on the server instead of reaching players.
+export const publicConfigSchema = z.strictObject({
+  attributes: z.array(
+    z.strictObject({
+      key: z.string(),
+      name: z.string(),
+      description: z.string(),
+    }),
+  ),
+  animeCategories: z.array(
+    z.strictObject({
+      key: z.string(),
+      name: z.string(),
+      characterCount: z.number().int(),
+    }),
+  ),
+  lobbyOptions: z.strictObject({
+    maxPlayers: z.array(z.number().int()),
+    turnSeconds: z.array(z.number().int()),
+    minPoolSize: z.number().int(),
+  }),
+});
+
+// z.infer builds the TypeScript type from the schema, so the two never disagree.
+export type PublicConfig = z.infer<typeof publicConfigSchema>;
+export type AnimeCategory = PublicConfig['animeCategories'][number];

@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.log
+
+# Secrets
+.env
+
+# The real character sheet holds the hidden ratings. Never commit it.
+server/data/*
+!server/data/characters.sample.csv

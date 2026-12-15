@@ -1,0 +1,180 @@
+// Starting a match, and everything that happens inside one turn.
+
+import { timing, type Attribute } from '../config/game.ts';
+import {
+  findPlayer,
+  hasFullProfile,
+  ratingOf,
+  unfilledAttributes,
+  type ActionResult,
+  type DraftCharacter,
+  type Match,
+  type MatchPlayer,
+  type RandomInt,
+  type Turn,
+} from './match.ts';
+import { finishIfOver } from './results.ts';
+
+export type MatchSetup = {
+  players: { playerId: string; seat: number }[];
+  attributes: Attribute[];
+  /** Every character in the chosen categories. */
+  pool: DraftCharacter[];
+  turnSeconds: number;
+};
+
+/** Starts a match with everyone connected. The lowest seat goes first. */
+export function startMatch(setup: MatchSetup, now: number, randomInt: RandomInt): Match {
+  // The room service checks these first and tells the host. Reaching here is a bug.
+  if (setup.players.length < 2) throw new Error('A match needs at least 2 players.');
+  if (setup.pool.length === 0) throw new Error('A match needs at least one character.');
+
+  const players = setup.players
+    .map(
+      ({ playerId, seat }): MatchPlayer => ({
+        playerId,
+        seat,
+        status: 'active',
+        connection: 'connected',
+        graceEndsAt: null,
+        forfeitedAt: null,
+      }),
+    )
+    .sort((a, b) => a.seat - b.seat);
+
+  const poolTotals: Record<string, number> = {};
+  for (const { key } of setup.attributes) {
+    poolTotals[key] = setup.pool.reduce((sum, character) => sum + ratingOf(character, key), 0);
+  }
+
+  const match: Match = {
+    status: 'in_progress',
+    turnMs: setup.turnSeconds * 1_000 + timing.turnBufferMs,
+    attributes: structuredClone(setup.attributes), // a copy, so later edits can't change this match
+    pool: [...setup.pool],
+    poolTotals,
+    poolSize: setup.pool.length,
+    players,
+    turn: null,
+    selections: [],
+    results: null,
+  };
+  match.turn = createTurn(match, 1, nextPlayer(match, null), now, randomInt);
+  return match;
+}
+
+/** A player's click names an attribute. The server's timer does not. */
+export type PickRequest =
+  | { source: 'manual'; turnId: number; playerId: string; attributeKey: string }
+  | { source: 'auto'; turnId: number };
+
+/**
+ * The only way a pick is made. Clicks and timeouts both call this.
+ * It must never contain an await: that is what stops two picks in one turn.
+ */
+export function completeTurn(match: Match, request: PickRequest, now: number, randomInt: RandomInt): ActionResult {
+  if (request.source === 'manual' && isAlreadyRecorded(match, request)) return { ok: true, changed: false };
+  if (match.status !== 'in_progress' || !match.turn) return { ok: false, code: 'GAME_NOT_ACTIVE' };
+
+  const { turn } = match;
+  if (request.turnId !== turn.turnId) return { ok: false, code: 'TURN_ENDED' };
+
+  const unfilled = unfilledAttributes(match, turn.playerId);
+  let attribute: Attribute | undefined;
+
+  if (request.source === 'manual') {
+    if (request.playerId !== turn.playerId) return { ok: false, code: 'NOT_YOUR_TURN' };
+    if (!match.attributes.some(({ key }) => key === request.attributeKey)) {
+      return { ok: false, code: 'UNKNOWN_ATTRIBUTE' };
+    }
+    attribute = unfilled.find(({ key }) => key === request.attributeKey);
+    if (!attribute) return { ok: false, code: 'ATTRIBUTE_FILLED' };
+  } else {
+    // A resumed turn keeps its turnId, so a timer from before the pause gets this far.
+    if (turn.deadlineAt === null || now < turn.deadlineAt) return { ok: false, code: 'TURN_NOT_DUE' };
+    attribute = unfilled[randomInt(unfilled.length)];
+    if (!attribute) throw new Error('The active player has no attribute left to fill.');
+  }
+
+  const { character } = turn;
+  match.selections.push({
+    turnId: turn.turnId,
+    playerId: turn.playerId,
+    attributeKey: attribute.key,
+    character: {
+      characterId: character.slug,
+      name: character.name,
+      anime: character.anime,
+      imageUrl: character.imageUrl,
+    },
+    source: request.source,
+    rating: ratingOf(character, attribute.key),
+    ratingVersion: character.ratingVersion,
+    pickedAt: now,
+  });
+
+  // An auto-pick can fill the last attribute of someone who is reconnecting.
+  // They have no turns left, so they keep their place instead of forfeiting.
+  const player = findPlayer(match, turn.playerId);
+  if (player.connection === 'reconnecting' && hasFullProfile(match, player.playerId)) {
+    player.connection = 'offline';
+    player.graceEndsAt = null;
+  }
+
+  endTurn(match, turn, now, randomInt);
+  return { ok: true, changed: true };
+}
+
+const isAlreadyRecorded = (match: Match, request: { turnId: number; playerId: string; attributeKey: string }) =>
+  match.selections.some(
+    ({ turnId, playerId, attributeKey }) =>
+      turnId === request.turnId && playerId === request.playerId && attributeKey === request.attributeKey,
+  );
+
+/** Finishes the match, or hands the turn to the next seat. */
+export function endTurn(match: Match, turn: Turn, now: number, randomInt: RandomInt): void {
+  if (finishIfOver(match)) return;
+  const next = nextPlayer(match, findPlayer(match, turn.playerId).seat);
+  match.turn = createTurn(match, turn.turnId + 1, next, now, randomInt);
+}
+
+/** The next seat that is still playing and has something to fill, going round the table. */
+function nextPlayer(match: Match, currentSeat: number | null): MatchPlayer {
+  const waiting = match.players.filter(
+    ({ playerId, status }) => status === 'active' && !hasFullProfile(match, playerId),
+  );
+  const next = waiting.find(({ seat }) => currentSeat !== null && seat > currentSeat) ?? waiting[0];
+  if (!next) throw new Error('Nobody is left to take a turn.');
+  return next;
+}
+
+function createTurn(match: Match, turnId: number, player: MatchPlayer, now: number, randomInt: RandomInt): Turn {
+  const character = match.pool[randomInt(match.pool.length)];
+  if (!character) throw new Error('The random function returned a number outside the pool.');
+
+  // A turn that starts paused has used its one pause.
+  const startsPaused = player.connection === 'reconnecting';
+  return {
+    turnId,
+    playerId: player.playerId,
+    character,
+    deadlineAt: startsPaused ? null : now + match.turnMs,
+    pausedRemainingMs: startsPaused ? match.turnMs : null,
+    pauseUsed: startsPaused,
+  };
+}
+
+/** Stops the clock, at most once per turn. After that the turn keeps running. */
+export function pauseTurn(turn: Turn, now: number): void {
+  if (turn.pauseUsed || turn.deadlineAt === null) return;
+  turn.pausedRemainingMs = Math.max(0, turn.deadlineAt - now);
+  turn.deadlineAt = null;
+  turn.pauseUsed = true;
+}
+
+/** Continues a paused turn with the time it had left. */
+export function resumeTurn(turn: Turn, now: number): void {
+  if (turn.pausedRemainingMs === null) return;
+  turn.deadlineAt = now + turn.pausedRemainingMs;
+  turn.pausedRemainingMs = null;
+}
