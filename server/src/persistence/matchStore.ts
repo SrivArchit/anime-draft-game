@@ -7,7 +7,7 @@ import { findExpiry, type SavedMatch } from './savedMatch.ts';
 const findGames = () => mongoose.connection.collection<SavedMatch>('games');
 
 /** The parts of the collection that the store uses. Tests pass a stand-in. */
-export type GamesCollection = Pick<ReturnType<typeof findGames>, 'replaceOne' | 'updateOne'>;
+export type GamesCollection = Pick<ReturnType<typeof findGames>, 'find' | 'replaceOne' | 'updateOne'>;
 
 export async function createGameIndexes(): Promise<void> {
   await findGames().createIndexes([
@@ -20,6 +20,11 @@ export async function createGameIndexes(): Promise<void> {
 
 export function createMongoMatchStore(games: GamesCollection = findGames()): MatchStore {
   return {
+    load: (finishedAfter) =>
+      games
+        .find({ $or: [{ status: 'in_progress' }, { status: 'finished', completedAt: { $gte: finishedAfter } }] })
+        .toArray(),
+
     /**
      * $lt means "less than". The stored match is replaced only if it is older, and
      * MongoDB checks and writes in one step. A slow old save can't undo a newer one.

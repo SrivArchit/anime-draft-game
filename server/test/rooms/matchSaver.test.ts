@@ -31,6 +31,7 @@ function setUp(t: TestContext, store: MatchStore) {
   const saverClock = makeFakeClock();
   const random = { isBroken: false, next: 0 };
   let states = 0;
+  const saver = createMatchSaver({ store, now: () => game.now, schedule: saverClock.schedule });
 
   const service = createRoomService({
     catalogue,
@@ -42,7 +43,7 @@ function setUp(t: TestContext, store: MatchStore) {
       random.next += 1;
       return random.next % max;
     },
-    saver: createMatchSaver({ store, now: () => game.now, schedule: saverClock.schedule }),
+    saver,
     events: { roomChanged: () => void (states += 1), notice: () => {}, roomClosed: () => {}, failed: () => {} },
   });
 
@@ -63,7 +64,7 @@ function setUp(t: TestContext, store: MatchStore) {
     const member = { roomCode: room.roomCode, playerId: turn.playerId };
     return service.selectAttribute(member, { turnId: turn.turnId, attributeKey });
   }
-  return { service, room, sessions, start, pick, game, saverClock, random, logs, countStates: () => states };
+  return { service, saver, room, sessions, start, pick, game, saverClock, random, logs, countStates: () => states };
 }
 
 function at<T>(items: T[], index: number): T {
@@ -281,6 +282,64 @@ test('a match that breaks is marked abandoned, and its half-changed state is not
   await nextTick();
   assert.deepEqual(abandoned.map(({ details }) => [details.gameId, details.version]), [[room.gameId, version + 1]]);
   assert.equal(saves.length, 1);
+});
+
+// --- Shutting down ------------------------------------------------------------
+
+/** Starts saving everything, and tells whether it is done yet. */
+function finishSaving(saver: ReturnType<typeof setUp>['saver']) {
+  const progress = { isDone: false };
+  void saver.saveAll().then(() => (progress.isDone = true));
+  return progress;
+}
+
+test('shutting down waits for the running save and then saves the newest state', async (t) => {
+  const { store, saves } = makeManualStore();
+  const { saver, room, start, pick } = setUp(t, store);
+  start();
+  pick();
+  const progress = finishSaving(saver);
+  at(saves, 0).finish();
+  await nextTick();
+  assert.deepEqual([saves.length, at(saves, 1).details.version, progress.isDone], [2, room.version, false]);
+  at(saves, 1).finish();
+  await nextTick();
+  assert.equal(progress.isDone, true);
+});
+
+test('shutting down does not wait for the next retry', async (t) => {
+  const { store, saves } = makeManualStore();
+  const { saver, start } = setUp(t, store);
+  start();
+  at(saves, 0).fail(unreachable());
+  await nextTick();
+  const progress = finishSaving(saver);
+  assert.equal(saves.length, 2);
+  at(saves, 1).finish();
+  await nextTick();
+  assert.equal(progress.isDone, true);
+});
+
+test('shutting down gives up after 10 seconds and names the rooms it could not save', async (t) => {
+  const { store } = makeManualStore();
+  const { saver, room, start, saverClock, logs } = setUp(t, store);
+  start();
+  const progress = finishSaving(saver);
+  saverClock.advance(saving.shutdownLimitMs - 1);
+  await nextTick();
+  assert.equal(progress.isDone, false);
+  saverClock.advance(1);
+  await nextTick();
+  assert.equal(progress.isDone, true);
+  assert.equal(logs.at(-1), `Not every match was saved before the server stopped: ${room.roomCode}`);
+  assert.deepEqual(saverClock.pending(), []);
+});
+
+test('shutting down with nothing to save is done at once', async (t) => {
+  const { saver } = setUp(t, makeManualStore().store);
+  const progress = finishSaving(saver);
+  await nextTick();
+  assert.equal(progress.isDone, true);
 });
 
 // --- Failures stay harmless and private ---------------------------------------

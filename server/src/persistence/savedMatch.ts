@@ -4,8 +4,10 @@
 // player and never logged.
 
 import { z } from 'zod';
-import type { DraftCharacter } from '../domain/match.ts';
+import { lobbyOptions, timing } from '../config/game.ts';
+import { findPlayer, hasFullProfile, type DraftCharacter, type Match } from '../domain/match.ts';
 import type { Room } from '../rooms/room.ts';
+import type { CharacterCatalogue } from './characterCatalogue.ts';
 
 const keepForMs = 30 * 24 * 60 * 60_000;
 
@@ -94,8 +96,21 @@ export const savedMatchSchema = savedMatchFields.refine(
   { message: 'the turn and the ending must fit the status', path: ['status'] },
 );
 
-/** Its message names only the field, so it is safe to log. */
-export class SavedMatchError extends Error {}
+/** A problem with a saved match. Its message never holds a value from the match, so it is safe to log. */
+export class SavedMatchError extends Error {
+  static from(error: z.ZodError): SavedMatchError {
+    const paths = error.issues.map(({ path }) => path.join('.') || 'the top level');
+    return new SavedMatchError(`The record has a problem at: ${paths.join(', ')}`);
+  }
+}
+
+/** For the log. MongoDB's own messages can contain the whole match, so this uses only the name and the code. */
+export function describeError(error: unknown): string {
+  if (error instanceof SavedMatchError) return error.message;
+  if (!(error instanceof Error)) return 'Something that is not an Error was thrown.';
+  const { code } = error as { code?: unknown };
+  return typeof code === 'number' ? `${error.name} (code ${code})` : error.name;
+}
 
 /** MongoDB deletes the match at this time. */
 export const findExpiry = (endedAt: number): Date => new Date(endedAt + keepForMs);
@@ -163,9 +178,86 @@ export function buildSavedMatch(room: Room, now: number): SavedMatch {
 
   const checked = savedMatchSchema.safeParse(record);
   if (checked.success) return checked.data;
-  // Only the field names. The values could be private.
-  const paths = checked.error.issues.map(({ path }) => path.join('.') || 'the top level');
-  throw new SavedMatchError(`The record has a problem at: ${paths.join(', ')}`);
+  throw SavedMatchError.from(checked.error);
+}
+
+/**
+ * The opposite of buildSavedMatch. Everyone is offline and a live turn is paused.
+ * Throws a SavedMatchError if the match can't go on.
+ */
+export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): Room {
+  const turnMs = record.settings.turnSeconds * 1_000 + timing.turnBufferMs;
+  const { turn } = record;
+  const match: Match = {
+    status: record.status,
+    turnMs,
+    attributes: record.attributes,
+    pool: findPool(record, catalogue),
+    // These stay as they were, so best and weakest pick mean the same for every turn.
+    poolTotals: record.poolTotals,
+    poolSize: record.poolSize,
+    players: record.players.map(({ playerId, seat, status, forfeitedAt }) => ({
+      playerId,
+      seat,
+      status,
+      connection: 'offline',
+      graceEndsAt: null,
+      forfeitedAt: forfeitedAt?.getTime() ?? null,
+    })),
+    turn: turn && {
+      turnId: turn.turnId,
+      playerId: turn.playerId,
+      character: {
+        slug: turn.character.characterId,
+        name: turn.character.name,
+        anime: turn.character.anime,
+        imageUrl: turn.character.imageUrl,
+        ratings: turn.character.ratings,
+        ratingVersion: turn.character.ratingVersion,
+      },
+      deadlineAt: null,
+      pausedRemainingMs: turnMs,
+      pauseUsed: turn.pauseUsed,
+    },
+    selections: record.selections.map((selection) => ({ ...selection, pickedAt: selection.pickedAt.getTime() })),
+    results: record.endReason && {
+      endReason: record.endReason,
+      winnerIds: record.winnerIds,
+      ranking: record.results,
+    },
+  };
+
+  if (match.turn) {
+    const { playerId } = match.turn;
+    const canPlay = findPlayer(match, playerId).status === 'active' && !hasFullProfile(match, playerId);
+    if (!canPlay) throw new SavedMatchError('The turn belongs to a player who has no turns left.');
+  }
+
+  return {
+    roomCode: record.roomCode,
+    version: record.version,
+    hostId: record.hostId,
+    settings: record.settings,
+    players: record.players.map(({ playerId, username, tokenHash }) => ({ playerId, username, tokenHash, graceEndsAt: null })),
+    match,
+    gameId: record._id,
+    matchStartedAt: record.startedAt.getTime(),
+    lobbyActiveAt: record.startedAt.getTime(),
+    matchEndedAt: record.completedAt?.getTime() ?? null,
+  };
+}
+
+/** Today's characters in the match's categories. An ended match draws no more characters, so it needs none. */
+function findPool({ status, settings, attributes }: SavedMatch, catalogue: CharacterCatalogue): DraftCharacter[] {
+  if (status !== 'in_progress') return [];
+  const pool = catalogue.characters.filter(
+    ({ categoryKey, ratings }) =>
+      settings.animeCategories.includes(categoryKey) && attributes.every(({ key }) => ratings[key] !== undefined),
+  );
+  if (pool.length < lobbyOptions.minPoolSize) {
+    throw new SavedMatchError(`Only ${pool.length} characters are left in its categories.`);
+  }
+  return pool;
 }
 
 const toDate = (time: number | null): Date | null => (time === null ? null : new Date(time));

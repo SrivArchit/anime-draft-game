@@ -204,9 +204,11 @@ If a pick, a leave, a lost connection or a timer throws an error while changing 
 ### Server restart
 
 1. On shutdown, the server stops taking requests and saves every match before it exits. It waits 10 seconds at most. Closing the connections starts no countdowns.
-2. On startup, it loads matches still in progress that were saved in the last 10 minutes, and matches that ended in the last 10 minutes, so their results stay open. Older live matches are marked abandoned.
+2. On startup, it loads matches still in progress that were saved in the last 10 minutes, and matches that finished in the last 10 minutes, so their results stay open. Older live matches are marked abandoned. Abandoned matches are not loaded.
 3. Each loaded live match starts paused, and every player who still has attributes to fill gets 60 seconds to return.
 4. When the active player returns, their turn restarts with full time. It has used its one pause.
+
+A match is abandoned for one of three reasons. Everyone in it forfeited, an error closed its room, or a restart couldn't bring it back because it was too old, unreadable or short of characters. So abandoned doesn't always mean that the players left.
 
 The order at startup matters. A server that takes connections before loading the matches would answer `session_ended`, and the returning page would delete its session.
 
@@ -214,6 +216,7 @@ The order at startup matters. A server that takes connections before loading the
 - **MongoDB can't be reached:** the server tries again every 5 seconds with the port closed. A failed query for matches counts as this too, never as "there are no matches". A missing or invalid `MONGODB_URI` stops the server at once.
 - **Characters:** the match draws from the current characters in its categories, but keeps its saved `poolTotals` and `poolSize`. If fewer than 10 characters are left, the server logs it and marks the match abandoned.
 - **A match that can't be read:** the server logs it and marks it abandoned. The others still load.
+- **A server that keeps crashing:** loading a match doesn't save it. If nobody returns, it still counts as too old 10 minutes after its last real change.
 
 Tests run a real server process with a file in place of MongoDB. Only a test entry file can choose that. The real server has no setting for it. Windows ends a process at once on SIGTERM, so the test for a clean shutdown calls the shutdown function directly.
 

@@ -5,7 +5,7 @@ import type { SavedMatch } from '../../src/persistence/savedMatch.ts';
 import type { MatchSaver, MatchStore } from '../../src/rooms/matchSaver.ts';
 
 /** For tests that are not about saving. */
-export const noSaver: MatchSaver = { save: () => {}, forget: () => {}, abandon: () => {}, stop: () => {} };
+export const noSaver: MatchSaver = { save: () => {}, forget: () => {}, abandon: () => {}, saveAll: async () => {} };
 
 /** One request to the database. The test decides when and how it ends. */
 export type Request<T> = { details: T; finish: () => void; fail: (error: Error) => void };
@@ -16,23 +16,27 @@ export function makeManualStore() {
   const abandoned: Request<Parameters<MatchStore['markAbandoned']>[0]>[] = [];
   const addTo = <T>(requests: Request<T>[]) => (details: T) =>
     new Promise<void>((finish, fail) => void requests.push({ details, finish, fail }));
-  return { store: { save: addTo(saves), markAbandoned: addTo(abandoned) } satisfies MatchStore, saves, abandoned };
+  return { store: { load: async () => [], save: addTo(saves), markAbandoned: addTo(abandoned) } satisfies MatchStore, saves, abandoned };
 }
 
 type Filter = Record<string, unknown>;
 
 /**
- * Does what MongoDB does with the two requests that the store sends. Each one is
+ * Does what MongoDB does with the requests that the store sends. Each write is
  * applied only when `land` is called, so a test can make a slow one arrive late.
  */
 export function makeFakeCollection({ landAtOnce = true } = {}) {
   const documents = new Map<string, Record<string, unknown>>();
   const waiting: (() => void)[] = [];
 
-  const matches = (document: Record<string, unknown>, filter: Filter) =>
+  const matches = (document: Record<string, unknown>, filter: Filter): boolean =>
     Object.entries(filter).every(([field, wanted]) => {
-      const limit = (wanted as { $lt?: number }).$lt;
-      return limit === undefined ? document[field] === wanted : (document[field] as number) < limit;
+      if (field === '$or') return (wanted as Filter[]).some((option) => matches(document, option));
+      const value = document[field] as number;
+      const { $lt, $gte } = wanted as { $lt?: number; $gte?: number };
+      if ($lt !== undefined) return value < $lt;
+      if ($gte !== undefined) return value >= $gte;
+      return value === wanted;
     });
   const findOne = (filter: Filter) => [...documents.values()].find((document) => matches(document, filter));
 
@@ -50,6 +54,9 @@ export function makeFakeCollection({ landAtOnce = true } = {}) {
     });
 
   const collection = {
+    find: (filter: Filter) => ({
+      toArray: async () => structuredClone([...documents.values()].filter((document) => matches(document, filter))),
+    }),
     replaceOne: (filter: Filter, document: SavedMatch, { upsert = false } = {}) =>
       later(() => {
         if (!findOne(filter) && !upsert) return;
@@ -63,7 +70,7 @@ export function makeFakeCollection({ landAtOnce = true } = {}) {
       later(() => void Object.assign(findOne(filter) ?? {}, structuredClone($set))),
   } as unknown as GamesCollection;
 
-  return { collection, find: (id: string) => documents.get(id) as SavedMatch | undefined, waiting };
+  return { collection, find: (id: string) => documents.get(id) as SavedMatch | undefined, documents, waiting };
 }
 
 const duplicateKey = (keyPattern: object) =>

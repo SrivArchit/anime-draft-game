@@ -16,7 +16,7 @@ import {
   type UpdateLobbySettings,
 } from '@anime-draft/shared';
 import { lobbyDefaults, lobbyOptions, roomTimes, timing, type Attribute } from '../config/game.ts';
-import { disconnectPlayer, expireGrace, leaveMatch, reconnectPlayer } from '../domain/connection.ts';
+import { disconnectPlayer, expireGrace, leaveMatch, reconnectPlayer, resumeAfterRestart } from '../domain/connection.ts';
 import { findPlayer, type ActionResult, type Match, type RandomInt, type RuleErrorCode } from '../domain/match.ts';
 import { completeTurn, startMatch } from '../domain/turns.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
@@ -70,6 +70,7 @@ export function createRoomService(options: RoomServiceOptions) {
   const rooms = new Map<string, Room>();
   /** Each room has at most one timer, set for its next deadline. The value cancels it. */
   const timers = new Map<Room, () => void>();
+  let isStopped = false;
 
   // --- Requests from players --------------------------------------------------
 
@@ -198,6 +199,7 @@ export function createRoomService(options: RoomServiceOptions) {
 
   /** The player's connection was lost. They have 10 seconds to return. */
   function dropPlayer(member: Member): void {
+    if (isStopped) return; // the server closed the connection itself
     const room = findRoomOf(member);
     if (!room) return;
     const { playerId } = member;
@@ -249,6 +251,7 @@ export function createRoomService(options: RoomServiceOptions) {
   /** Replaces the room's timer with one for its next deadline, if it has one. */
   function setTimer(room: Room): void {
     clearTimer(room);
+    if (isStopped) return;
     const deadline = findNextDeadline(room);
     if (!deadline) return;
     timers.set(room, schedule(() => onTimer(room, deadline), Math.max(0, deadline.at - now())));
@@ -345,9 +348,26 @@ export function createRoomService(options: RoomServiceOptions) {
     closeRoom(room);
   }
 
-  /** Cancels every timer, for when the server shuts down. */
+  /**
+   * Puts the saved rooms back when the server starts. This change is not saved. A
+   * server that keeps crashing then still gives up on a match after 10 minutes.
+   */
+  function restore(savedRooms: Room[]): void {
+    for (const room of savedRooms) {
+      rooms.set(room.roomCode, room);
+      const { match } = room;
+      if (match?.status === 'in_progress') {
+        const result = changeMatch(room, 'Resuming a match', () => resumeAfterRestart(match, now()));
+        if (!result) continue; // the room is closed again
+      }
+      room.version += 1;
+      setTimer(room);
+    }
+  }
+
+  /** For when the server shuts down. From here on, only a player's request can change a match. */
   function stop(): void {
-    saver.stop();
+    isStopped = true;
     for (const room of [...timers.keys()]) clearTimer(room);
   }
 
@@ -425,6 +445,7 @@ export function createRoomService(options: RoomServiceOptions) {
     dropPlayer,
     reconnect,
     closeExpiredRooms,
+    restore,
     stop,
     findRoom: (roomCode: string): Room | undefined => rooms.get(roomCode),
   };

@@ -1,0 +1,273 @@
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+import { setImmediate as nextTick } from 'node:timers/promises';
+import { attributes, roomTimes, timing } from '../../src/config/game.ts';
+import type { DraftCharacter } from '../../src/domain/match.ts';
+import { buildCatalogue, type CharacterCatalogue } from '../../src/persistence/characterCatalogue.ts';
+import { createMongoMatchStore } from '../../src/persistence/matchStore.ts';
+import type { SavedMatch } from '../../src/persistence/savedMatch.ts';
+import { loadRooms } from '../../src/rooms/loadRooms.ts';
+import { createMatchSaver } from '../../src/rooms/matchSaver.ts';
+import { buildRoomState } from '../../src/rooms/publicView.ts';
+import type { Room } from '../../src/rooms/room.ts';
+import { createRoomService, type RoomService } from '../../src/rooms/roomService.ts';
+import { makeFakeClock } from './fakeClock.ts';
+import { makeFakeCollection } from './fakeStores.ts';
+
+const { restartGraceMs, turnBufferMs } = timing;
+
+const makeCharacters = (anime: string, count: number, rating = 50) =>
+  Array.from({ length: count }, (_, index) => ({
+    slug: `${anime.toLowerCase()}-${index}`,
+    name: `${anime} ${index}`,
+    anime,
+    imageUrl: 'https://example.com/a.png',
+    ratings: Object.fromEntries(attributes.map(({ key }) => [key, rating + index])),
+    ratingVersion: 1,
+  }));
+
+const catalogue = buildCatalogue([...makeCharacters('Naruto', 12), ...makeCharacters('Bleach', 12)]);
+
+/** Servers that share one stored collection. Starting a new one stands for a restart. */
+function setUp(t: TestContext) {
+  const logs: string[] = [];
+  t.mock.method(console, 'warn', (text: string) => void logs.push(text));
+  const time = { now: 1_800_000_000_000 };
+  const { collection, find, documents } = makeFakeCollection();
+  const store = createMongoMatchStore(collection);
+  let next = 0;
+
+  async function startServer(current: CharacterCatalogue = catalogue) {
+    const clock = makeFakeClock();
+    clock.now = time.now;
+    const service = createRoomService({
+      catalogue: current,
+      attributes,
+      now: () => clock.now,
+      schedule: clock.schedule,
+      randomInt: (max) => {
+        next += 1;
+        return next % max;
+      },
+      saver: createMatchSaver({ store, now: () => clock.now, schedule: makeFakeClock().schedule }),
+      events: {
+        roomChanged: () => {},
+        notice: () => {},
+        roomClosed: () => {},
+        failed: (action, error) => assert.fail(`${action}: ${error}`),
+      },
+    });
+    const rooms = await loadRooms({ store, catalogue: current, now: time.now });
+    service.restore(rooms);
+    return { service, rooms, clock };
+  }
+
+  /** Plays on a server of its own, with Naruto characters only. */
+  async function playMatch(playerCount: number, picks: number) {
+    const { service } = await startServer();
+    const host = service.createRoom({ username: 'Player 1' });
+    assert.ok(host.ok);
+    const { room } = host;
+    const sessions = [host.session];
+    for (let number = 2; number <= playerCount; number += 1) {
+      const guest = service.joinRoom({ roomCode: room.roomCode, username: `Player ${number}` });
+      assert.ok(guest.ok);
+      sessions.push(guest.session);
+    }
+    service.updateSettings(host.session, { animeCategories: ['naruto'] });
+    assert.deepEqual(service.startGame(host.session), { ok: true });
+    for (let done = 0; done < picks; done += 1) pick(service, room);
+    await nextTick();
+    assert.ok(room.gameId);
+    const findSaved = () => find(room.gameId ?? '');
+    assert.equal(findSaved()?.version, room.version);
+    return { room, sessions, gameId: room.gameId, findSaved };
+  }
+  return { time, logs, store, documents, startServer, playMatch };
+}
+
+/** The active player picks their first free attribute. */
+function pick(service: RoomService, room: Room): void {
+  const { match } = room;
+  assert.ok(match?.turn);
+  const { turnId, playerId } = match.turn;
+  const filled = match.selections.filter((selection) => selection.playerId === playerId).map((s) => s.attributeKey);
+  const attributeKey = attributes.find(({ key }) => !filled.includes(key))?.key ?? '';
+  assert.deepEqual(service.selectAttribute({ roomCode: room.roomCode, playerId }, { turnId, attributeKey }), { ok: true });
+}
+
+/** A character from the catalogue also has its category. The rules never use it, so it isn't saved. */
+function withoutCategory(character: DraftCharacter): DraftCharacter {
+  const { slug, name, anime, imageUrl, ratings, ratingVersion } = character;
+  return { slug, name, anime, imageUrl, ratings, ratingVersion };
+}
+
+function firstOf<T>(items: T[]): T {
+  const [item] = items;
+  assert.ok(item !== undefined);
+  return item;
+}
+
+// --- What comes back ----------------------------------------------------------
+
+test('a loaded match is the same, except that it waits for everyone', async (t) => {
+  const { startServer, playMatch } = setUp(t);
+  const { room } = await playMatch(3, 4);
+  const { rooms, clock } = await startServer();
+  const loaded = firstOf(rooms);
+
+  assert.ok(room.match?.turn && loaded.match?.turn);
+  assert.deepEqual(loaded.players, room.players);
+  for (const field of ['roomCode', 'hostId', 'settings', 'gameId', 'matchStartedAt', 'matchEndedAt'] as const) {
+    assert.deepEqual(loaded[field], room[field], field);
+  }
+  for (const field of ['attributes', 'selections', 'poolTotals', 'poolSize', 'turnMs', 'results'] as const) {
+    assert.deepEqual(loaded.match[field], room.match[field], field);
+  }
+  assert.deepEqual(loaded.match.turn.character, withoutCategory(room.match.turn.character));
+  assert.equal(loaded.match.turn.turnId, room.match.turn.turnId);
+  assert.equal(loaded.version, room.version + 1);
+
+  assert.deepEqual([loaded.match.turn.deadlineAt, loaded.match.turn.pauseUsed], [null, true]);
+  const { players, turn } = buildRoomState(loaded, attributes, clock.now);
+  for (const player of players) {
+    assert.deepEqual([player.connection, player.graceRemainingMs], ['reconnecting', restartGraceMs]);
+  }
+  assert.deepEqual([turn?.paused, turn?.remainingMs], [true, room.match.turnMs - turnBufferMs]);
+});
+
+test('draws come from the current characters, but the saved totals stay', async (t) => {
+  const { startServer, playMatch } = setUp(t);
+  const { room, sessions } = await playMatch(2, 1);
+  // While the server was down, every Naruto character was replaced.
+  const replaced = makeCharacters('Naruto', 11, 10).map((character) => ({ ...character, slug: `new-${character.slug}` }));
+  const { service, rooms } = await startServer(buildCatalogue([...replaced, ...makeCharacters('Bleach', 12)]));
+  const loaded = firstOf(rooms);
+
+  assert.ok(room.match?.turn);
+  assert.deepEqual(loaded.match?.turn?.character, withoutCategory(room.match.turn.character), 'the current character stays');
+  assert.deepEqual([loaded.match?.poolTotals, loaded.match?.poolSize], [room.match?.poolTotals, 12]);
+  for (const session of sessions) assert.ok(service.reconnect(session).ok);
+  for (let picks = 0; picks < 5; picks += 1) {
+    pick(service, loaded);
+    assert.match(loaded.match?.turn?.character.slug ?? '', /^new-naruto-/);
+  }
+});
+
+test('a match with fewer than 10 characters left is logged and marked abandoned', async (t) => {
+  const { startServer, playMatch, logs } = setUp(t);
+  const { gameId, findSaved } = await playMatch(2, 1);
+  const naruto = { key: 'naruto', name: 'Naruto', characterCount: 9 };
+  const characters = makeCharacters('Naruto', 9).map((character) => ({ ...character, categoryKey: 'naruto' }));
+  const { rooms } = await startServer({ characters, categories: [naruto] });
+  assert.deepEqual(rooms, []);
+  assert.equal(findSaved()?.status, 'abandoned');
+  assert.deepEqual(logs, [`The saved match ${gameId} was not loaded: Only 9 characters are left in its categories.`]);
+});
+
+test('exactly 10 characters are enough', async (t) => {
+  const { startServer, playMatch } = setUp(t);
+  await playMatch(2, 1);
+  const { rooms } = await startServer(buildCatalogue(makeCharacters('Naruto', 10)));
+  assert.equal(firstOf(rooms).match?.pool.length, 10);
+});
+
+test('a finished match keeps its results, even if its characters are gone', async (t) => {
+  const { time, startServer, playMatch } = setUp(t);
+  const { room, sessions } = await playMatch(2, 2 * attributes.length);
+  time.now += roomTimes.endedMatchMs - 1;
+  const { service, rooms, clock } = await startServer(buildCatalogue(makeCharacters('Bleach', 12)));
+  const loaded = firstOf(rooms);
+  assert.deepEqual(loaded.match?.results, room.match?.results);
+  assert.ok(service.reconnect(firstOf(sessions)).ok);
+  assert.equal(buildRoomState(loaded, attributes, clock.now).status, 'finished');
+
+  // It still closes 10 minutes after the end, not 10 minutes after the restart.
+  service.closeExpiredRooms();
+  assert.ok(service.findRoom(loaded.roomCode));
+  clock.advance(1);
+  service.closeExpiredRooms();
+  assert.equal(service.findRoom(loaded.roomCode), undefined);
+});
+
+test('matches from more than 10 minutes ago stay closed', async (t) => {
+  const { time, startServer, playMatch } = setUp(t);
+  const live = await playMatch(2, 1);
+  const finished = await playMatch(2, 2 * attributes.length);
+  time.now += roomTimes.keepSavedMs + 1;
+  const { rooms } = await startServer();
+  assert.deepEqual(rooms, []);
+  assert.equal(live.findSaved()?.status, 'abandoned');
+  assert.equal(finished.findSaved()?.status, 'finished', 'a finished match keeps its record');
+});
+
+test("a match that can't be read is abandoned, and the others still load", async (t) => {
+  const { startServer, playMatch, documents, logs } = setUp(t);
+  const broken = await playMatch(2, 1);
+  const good = await playMatch(2, 1);
+  const document = documents.get(broken.gameId) as unknown as SavedMatch;
+  Object.assign(firstOf(document.selections), { rating: 'not a number' });
+
+  const { rooms } = await startServer();
+  assert.deepEqual(rooms.map(({ gameId }) => gameId), [good.gameId]);
+  assert.equal(broken.findSaved()?.status, 'abandoned');
+  const problem = 'The record has a problem at: selections.0.rating';
+  assert.deepEqual(logs.filter((line) => line.includes(broken.gameId)).slice(-1), [
+    `The saved match ${broken.gameId} was not loaded: ${problem}`,
+  ]);
+});
+
+test('a failed query is an error, never an empty list', async (t) => {
+  const { store } = setUp(t);
+  const broken = { ...store, load: () => Promise.reject(new Error('broken on purpose')) };
+  await assert.rejects(loadRooms({ store: broken, catalogue, now: 0 }), /broken on purpose/);
+});
+
+// --- After loading ------------------------------------------------------------
+
+test('if nobody returns within 60 seconds, the match is abandoned', async (t) => {
+  const { startServer, playMatch } = setUp(t);
+  const { findSaved } = await playMatch(3, 2);
+  const { rooms, clock } = await startServer();
+  const loaded = firstOf(rooms);
+  clock.advance(restartGraceMs - 1);
+  assert.equal(loaded.match?.status, 'in_progress');
+  clock.advance(1);
+  assert.equal(loaded.match?.status, 'abandoned');
+  await nextTick();
+  assert.equal(findSaved()?.status, 'abandoned');
+});
+
+test('if one player returns, they win when the 60 seconds are over', async (t) => {
+  const { startServer, playMatch } = setUp(t);
+  const { sessions } = await playMatch(2, 2);
+  const { service, rooms, clock } = await startServer();
+  const second = sessions[1];
+  assert.ok(second && service.reconnect(second).ok);
+  clock.advance(restartGraceMs);
+  const results = firstOf(rooms).match?.results;
+  assert.deepEqual([results?.endReason, results?.winnerIds], ['walkover', [second.playerId]]);
+});
+
+test('a player with a full profile has no countdown after a restart', async (t) => {
+  const { startServer, playMatch } = setUp(t);
+  await playMatch(2, 2 * attributes.length - 1); // the first player is full, the second has one left
+  const { rooms } = await startServer();
+  const players = firstOf(rooms).match?.players.map(({ connection, graceEndsAt }) => [connection, graceEndsAt !== null]);
+  assert.deepEqual(players, [
+    ['offline', false],
+    ['reconnecting', true],
+  ]);
+});
+
+test('a server that keeps crashing gives up on a match that nobody returns to', async (t) => {
+  const { time, startServer, playMatch } = setUp(t);
+  const { findSaved } = await playMatch(2, 1);
+  for (let restarts = 0; restarts < 2; restarts += 1) {
+    time.now += roomTimes.keepSavedMs / 2;
+    assert.equal((await startServer()).rooms.length, 1);
+  }
+  time.now += 1;
+  assert.equal((await startServer()).rooms.length, 0);
+  assert.equal(findSaved()?.status, 'abandoned');
+});

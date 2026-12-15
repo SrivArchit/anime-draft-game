@@ -36,6 +36,8 @@ export const lobbyDefaults = { maxPlayers: 4, turnSeconds: 15 };
 export const roomTimes = {
   idleLobbyMs: 30 * 60_000,
   endedMatchMs: 10 * 60_000,
+  /** After a restart, the server brings back matches saved within this time. */
+  keepSavedMs: 10 * 60_000,
   /** How often the server looks for rooms to close. */
   checkEveryMs: 60_000,
 };
@@ -43,6 +45,8 @@ export const roomTimes = {
 export const timing = {
   /** How long a disconnected player has to return before they forfeit. */
   graceMs: 10_000,
+  /** The same, after the server restarts. */
+  restartGraceMs: 60_000,
   /** Added to every turn for network delay and the character reveal. Players never see it. */
   turnBufferMs: 1_500,
 };
@@ -53,6 +57,13 @@ export const saving = {
   /** The wait after a failed save. It doubles each time, up to the longest one. */
   firstRetryMs: 1_000,
   longestRetryMs: 30_000,
+  /** How long a server that is shutting down waits for its last saves. */
+  shutdownLimitMs: 10_000,
+};
+
+export const startup = {
+  /** The wait before trying again when the database can't be reached. */
+  retryMs: 5_000,
 };
 
 /** An anime with fewer characters than this goes into Special Mentions. */

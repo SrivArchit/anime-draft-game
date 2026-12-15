@@ -50,6 +50,24 @@ export function reconnectPlayer(match: Match, playerId: string, now: number): Ac
   return changed;
 }
 
+/**
+ * The server restarted, so nobody is connected. Everyone with attributes left to
+ * fill has 60 seconds to return. The turn waits, then starts again with full time.
+ */
+export function resumeAfterRestart(match: Match, now: number): ActionResult {
+  for (const player of match.players) {
+    const isPlaying = hasTurnsLeft(match, player);
+    player.connection = isPlaying ? 'reconnecting' : 'offline';
+    player.graceEndsAt = isPlaying ? now + timing.restartGraceMs : null;
+  }
+  if (match.turn) {
+    match.turn.deadlineAt = null;
+    match.turn.pausedRemainingMs = match.turnMs;
+    match.turn.pauseUsed = true;
+  }
+  return changed;
+}
+
 /** The 10 seconds ran out. Safe to call late, or for a player who has already returned. */
 export function expireGrace(match: Match, playerId: string, now: number, randomInt: RandomInt): ActionResult {
   const player = findPlayer(match, playerId);

@@ -4,11 +4,16 @@
 // during a save are covered by one more save after it.
 
 import { saving } from '../config/game.ts';
-import { buildSavedMatch, SavedMatchError, type SavedMatch } from '../persistence/savedMatch.ts';
+import { buildSavedMatch, describeError, type SavedMatch } from '../persistence/savedMatch.ts';
 import type { Room } from './room.ts';
 import type { Schedule } from './roomService.ts';
 
+/** A match as the database returned it, before any check. */
+export type StoredDocument = { _id: string; version?: unknown };
+
 export type MatchStore = {
+  /** Every live match, and those that finished after the given time. Throws if the database can't be read. */
+  load: (finishedAfter: Date) => Promise<StoredDocument[]>;
   /** Does nothing if the stored match has the same version or a newer one. */
   save: (record: SavedMatch) => Promise<void>;
   /** Ends a match that can't go on. Does nothing if it has already ended. */
@@ -24,6 +29,8 @@ type Queue = {
   hasChanges: boolean;
   failures: number;
   cancelRetry: (() => void) | null;
+  /** Tells a server that is shutting down that everything is saved. */
+  onDone: () => void;
 };
 
 type Options = { store: MatchStore; now: () => number; schedule: Schedule };
@@ -37,7 +44,7 @@ export function createMatchSaver({ store, now, schedule }: Options) {
 
   /** Call this after every change to a match. It never throws. */
   function save(room: Room): void {
-    const queue = queues.get(room) ?? { current: null, hasChanges: false, failures: 0, cancelRetry: null };
+    const queue = queues.get(room) ?? { current: null, hasChanges: false, failures: 0, cancelRetry: null, onDone: () => {} };
     queues.set(room, queue);
     queue.hasChanges = true;
     startNext(room, queue);
@@ -46,7 +53,8 @@ export function createMatchSaver({ store, now, schedule }: Options) {
   function startNext(room: Room, queue: Queue): void {
     // A room that was closed has no queue any more, so its saves stop here.
     if (queues.get(room) !== queue) return;
-    if (queue.current || queue.cancelRetry || !queue.hasChanges) return;
+    if (queue.current || queue.cancelRetry) return;
+    if (!queue.hasChanges) return queue.onDone();
     queue.hasChanges = false;
     queue.current = write(room, queue).then(() => {
       queue.current = null;
@@ -58,7 +66,7 @@ export function createMatchSaver({ store, now, schedule }: Options) {
     try {
       // Built before the first await, so no change can land halfway through it.
       const record = buildSavedMatch(room, now());
-      await withTimeLimit(store.save(record));
+      await withTimeLimit(store.save(record), saving.timeLimitMs);
       queue.failures = 0;
     } catch (error) {
       logFailure(room, 'save the match', error);
@@ -94,37 +102,54 @@ export function createMatchSaver({ store, now, schedule }: Options) {
     void (async () => {
       try {
         await current; // the match may not be stored yet
-        await withTimeLimit(store.markAbandoned({ gameId, version, time: now() }));
+        await withTimeLimit(store.markAbandoned({ gameId, version, time: now() }), saving.timeLimitMs);
       } catch (error) {
         logFailure(room, 'mark the match abandoned', error);
       }
     })();
   }
 
-  /** Cancels every retry, for when the server shuts down. */
-  function stop(): void {
+  /**
+   * For a server that is shutting down. Finishes every save, but gives up after 10
+   * seconds. Nothing may change a match after this is called.
+   */
+  async function saveAll(): Promise<void> {
+    const unsaved = new Set<Room>();
+    const saves = [...queues].map(
+      ([room, queue]) =>
+        new Promise<void>((resolve) => {
+          unsaved.add(room);
+          queue.onDone = () => {
+            unsaved.delete(room);
+            resolve();
+          };
+          // Try now, instead of waiting for the next retry.
+          queue.cancelRetry?.();
+          queue.cancelRetry = null;
+          startNext(room, queue);
+        }),
+    );
+
+    try {
+      await withTimeLimit(Promise.all(saves), saving.shutdownLimitMs);
+    } catch {
+      const codes = [...unsaved].map(({ roomCode }) => roomCode);
+      console.error(`Not every match was saved before the server stopped: ${codes.join(', ')}`);
+    }
     for (const room of [...queues.keys()]) forget(room);
   }
 
   /** Stops waiting after a while. The work may still finish later, so the store checks versions. */
-  function withTimeLimit(work: Promise<void>): Promise<void> {
+  function withTimeLimit(work: Promise<unknown>, limitMs: number): Promise<unknown> {
     return new Promise((resolve, reject) => {
-      const cancel = schedule(() => reject(new SaveTimeoutError()), saving.timeLimitMs);
+      const cancel = schedule(() => reject(new SaveTimeoutError()), limitMs);
       void work.then(resolve, reject).finally(cancel);
     });
   }
 
-  return { save, forget, abandon, stop };
+  return { save, forget, abandon, saveAll };
 }
 
-/** MongoDB's error messages can contain the whole match, so only the name and the code are logged. */
 function logFailure({ roomCode }: Room, action: string, error: unknown): void {
-  console.error(`Room ${roomCode} could not ${action}: ${describe(error)}`);
-}
-
-function describe(error: unknown): string {
-  if (error instanceof SavedMatchError) return error.message;
-  if (!(error instanceof Error)) return 'Something that is not an Error was thrown.';
-  const { code } = error as { code?: unknown };
-  return typeof code === 'number' ? `${error.name} (code ${code})` : error.name;
+  console.error(`Room ${roomCode} could not ${action}: ${describeError(error)}`);
 }
