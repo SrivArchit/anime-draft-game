@@ -1,0 +1,128 @@
+import { z } from 'zod';
+import { errorCodeSchema } from './errors.ts';
+import { playerIdSchema, roomCodeSchema, roomStateSchema, type RoomState } from './room.ts';
+import { usernameSchema } from './username.ts';
+
+// --- Client to server -------------------------------------------------------
+//
+// These check only the shape of a request. The server then checks it against the
+// room, such as whether a turn timer of 12 seconds is one of the options.
+
+const emptySchema = z.strictObject({});
+
+/** Accepts " k7mpq2 " as "K7MPQ2". */
+const typedRoomCodeSchema = z.string().trim().toUpperCase().pipe(roomCodeSchema);
+
+export const createRoomSchema = z.strictObject({ username: usernameSchema });
+
+export const joinRoomSchema = z.strictObject({ roomCode: typedRoomCodeSchema, username: usernameSchema });
+
+export const updateLobbySettingsSchema = z
+  .strictObject({
+    maxPlayers: z.number().int().optional(),
+    turnSeconds: z.number().int().optional(),
+    animeCategories: z.array(z.string().min(1).max(100)).max(500).optional(),
+  })
+  .refine((settings) => Object.values(settings).some((value) => value !== undefined), 'must change something');
+
+export const startGameSchema = emptySchema;
+
+export const selectAttributeSchema = z.strictObject({
+  turnId: z.number().int().min(1),
+  attributeKey: z.string().min(1).max(100),
+});
+
+export const leaveRoomSchema = emptySchema;
+export const requestSyncSchema = emptySchema;
+
+/**
+ * Proves who a player is. The server sends it once, in the reply to create_room
+ * or join_room, and the browser sends it back each time it connects.
+ * The token is 32 random bytes as base64url text. It must never be in room_state.
+ */
+export const sessionSchema = z.strictObject({
+  roomCode: roomCodeSchema,
+  playerId: playerIdSchema,
+  token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+});
+
+// --- Replies ----------------------------------------------------------------
+
+const failedReplySchema = z.strictObject({
+  ok: z.literal(false),
+  error: z.strictObject({ code: errorCodeSchema, message: z.string() }),
+});
+
+/** The reply to create_room and join_room. */
+export const roomReplySchema = z.discriminatedUnion('ok', [
+  z.strictObject({
+    ok: z.literal(true),
+    data: z.strictObject({ session: sessionSchema, state: roomStateSchema }),
+  }),
+  failedReplySchema,
+]);
+
+/** The reply to every other event. The new state arrives as room_state. */
+export const emptyReplySchema = z.discriminatedUnion('ok', [
+  z.strictObject({ ok: z.literal(true), data: emptySchema }),
+  failedReplySchema,
+]);
+
+// --- Server to client -------------------------------------------------------
+
+export const roomNoticeSchema = z.discriminatedUnion('type', [
+  z.strictObject({
+    type: z.enum([
+      'player_joined',
+      'player_left',
+      'player_reconnecting',
+      'player_reconnected',
+      'player_forfeited',
+      'host_changed',
+    ]),
+    playerId: playerIdSchema,
+  }),
+  z.strictObject({
+    type: z.literal('auto_picked'),
+    playerId: playerIdSchema,
+    attributeKey: z.string().min(1).max(100),
+  }),
+]);
+
+export const sessionEndedSchema = z.strictObject({
+  reason: z.enum(['FORFEITED', 'ROOM_CLOSED', 'INVALID_SESSION', 'REPLACED']),
+});
+
+// --- Types ------------------------------------------------------------------
+
+export type CreateRoom = z.infer<typeof createRoomSchema>;
+export type JoinRoom = z.infer<typeof joinRoomSchema>;
+export type UpdateLobbySettings = z.infer<typeof updateLobbySettingsSchema>;
+export type SelectAttribute = z.infer<typeof selectAttributeSchema>;
+export type EmptyPayload = z.infer<typeof emptySchema>;
+export type Session = z.infer<typeof sessionSchema>;
+export type RoomReply = z.infer<typeof roomReplySchema>;
+export type EmptyReply = z.infer<typeof emptyReplySchema>;
+export type RoomNotice = z.infer<typeof roomNoticeSchema>;
+export type SessionEnded = z.infer<typeof sessionEndedSchema>;
+
+/**
+ * Socket.IO uses these two types to check event names and payloads in our code.
+ * They promise nothing about what really arrives, so the server must still parse
+ * every payload with its schema.
+ */
+export type ClientToServerEvents = {
+  create_room: (payload: CreateRoom, reply: (result: RoomReply) => void) => void;
+  join_room: (payload: JoinRoom, reply: (result: RoomReply) => void) => void;
+  update_lobby_settings: (payload: UpdateLobbySettings, reply: (result: EmptyReply) => void) => void;
+  start_game: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
+  select_attribute: (payload: SelectAttribute, reply: (result: EmptyReply) => void) => void;
+  leave_room: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
+  request_sync: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
+};
+
+export type ServerToClientEvents = {
+  room_state: (state: RoomState) => void;
+  room_notice: (notice: RoomNotice) => void;
+  session_ended: (ended: SessionEnded) => void;
+};

@@ -18,7 +18,7 @@ Read `docs/design.md` before changing game behaviour. It holds the approved rule
 1. Requirements: done
 2. Architecture: done
 3. Project setup: works with the real MongoDB Atlas. Cloudinary is set up in `.env` but not tested yet
-4. Backend game: **in progress**. Steps 1 and 2 are done, step 3 is next
+4. Backend game: **in progress**. Steps 1 to 3 are done, step 4 is next
 5. Frontend screens
 6. Testing
 7. Deployment

@@ -3,7 +3,11 @@
 // A match holds private ratings, weights and pool totals. Never send one to a
 // client: build the public view by copying named fields.
 
+import type { ErrorCode, MatchResults } from '@anime-draft/shared';
 import type { Attribute } from '../config/game.ts';
+
+// Players see the results, so their types are defined once, in shared/.
+export type { EndReason, MatchResults, RankingEntry } from '@anime-draft/shared';
 
 /** Returns a random whole number from 0 up to, but not including, max. */
 export type RandomInt = (max: number) => number;
@@ -51,25 +55,6 @@ export type Selection = {
   pickedAt: number;
 };
 
-export type EndReason = 'completed' | 'walkover' | 'abandoned';
-
-export type RankingEntry = {
-  playerId: string;
-  /** Null for forfeited players. */
-  rank: number | null;
-  /** Null for forfeited players and for a walkover, as are the two attributes. */
-  score: number | null;
-  bestAttribute: string | null;
-  weakestAttribute: string | null;
-};
-
-export type MatchResults = {
-  endReason: EndReason;
-  /** Two or more IDs mean a draw. */
-  winnerIds: string[];
-  ranking: RankingEntry[];
-};
-
 export type Match = {
   status: 'in_progress' | 'finished' | 'abandoned';
   turnMs: number;
@@ -87,11 +72,9 @@ export type Match = {
 };
 
 export type RuleErrorCode =
-  | 'GAME_NOT_ACTIVE'
-  | 'TURN_ENDED'
-  | 'NOT_YOUR_TURN'
-  | 'UNKNOWN_ATTRIBUTE'
-  | 'ATTRIBUTE_FILLED'
+  // Extract keeps only the codes that also exist in the public list.
+  | Extract<ErrorCode, 'GAME_NOT_ACTIVE' | 'TURN_ENDED' | 'NOT_YOUR_TURN' | 'UNKNOWN_ATTRIBUTE' | 'ATTRIBUTE_FILLED'>
+  // Not a public error code. The player gets session_ended with this reason instead.
   | 'FORFEITED'
   // These two only ever answer the server's own timers, never a player.
   | 'TURN_NOT_DUE'

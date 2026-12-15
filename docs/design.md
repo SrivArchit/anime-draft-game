@@ -81,7 +81,7 @@ The game rules are plain functions with no sockets, database or clock inside the
 - **Routes:** `/` for landing, create and join, and `/room/:code` for everything else. The room page shows the lobby, draft or results based on `status`.
 - **State:** one room store holds the latest `room_state` and the connection status. No Redux is needed.
 - **Rules:** none. The server sends the list of available attributes, so the client never works it out.
-- **Countdown:** starts from the `remainingMs` in each update and is only a display.
+- **Countdown:** starts from the `remainingMs` in each update and is only a display. When it shows 0, the pick buttons stay active until the next `room_state` arrives, because the server still accepts picks during the hidden 1.5-second buffer.
 - **Images:** each one loads when its character appears, then stays cached. At 40 KB per image, a match downloads 1.25 MB at most. Preloading a 300-character pool would cost every player about 12 MB.
 
 ## Game lifecycle
@@ -160,7 +160,7 @@ These rules were run as a throwaway model through 60,000 random matches with rep
 ### Timer rules
 
 - The server sets the deadline to the chosen 10, 15 or 20 seconds plus 1.5 seconds. The extra time covers network delay and the character reveal, and players never see it.
-- The server sends `remainingMs` once per update, not every second.
+- The server sends `remainingMs` once per update, not every second. It leaves out the 1.5-second buffer and never goes below 0, so a 15-second turn starts at 15,000.
 - When the active player disconnects, the server stores the remaining time and stops the timer. It continues from there when they return.
 - A turn can pause once. After a second disconnect in the same turn, the timer keeps running. A turn that starts paused has used its one pause.
 - The longest match is 11.5 minutes: 4 players, 8 attributes, 20-second turns. One full pause in every turn would stretch that to 16.8 minutes.
@@ -395,8 +395,8 @@ After connecting, the server takes the player and room from the verified socket.
 
 | Event | Who may send it | Payload | Server checks | Errors |
 | --- | --- | --- | --- | --- |
-| `create_room` | Anyone not in a room | `{ username }` | Name is 2 to 16 characters after trimming | `ALREADY_IN_ROOM` |
-| `join_room` | Anyone not in a room | `{ roomCode, username }` | Room exists, is in the lobby and has a free seat. Name is not taken, ignoring case. | `ALREADY_IN_ROOM`, `ROOM_NOT_FOUND`, `GAME_ALREADY_STARTED`, `ROOM_FULL`, `USERNAME_TAKEN` |
+| `create_room` | Anyone not in a room | `{ username }` | Name follows the username rules below | `ALREADY_IN_ROOM` |
+| `join_room` | Anyone not in a room | `{ roomCode, username }` | Room exists, is in the lobby and has a free seat. Name follows the username rules below and is not taken. | `ALREADY_IN_ROOM`, `ROOM_NOT_FOUND`, `GAME_ALREADY_STARTED`, `ROOM_FULL`, `USERNAME_TAKEN` |
 | `update_lobby_settings` | Host, in the lobby | `{ maxPlayers?, turnSeconds?, animeCategories? }` | Seats are 2, 3 or 4 and not below the current player count. Timer is 10, 15 or 20. At least one known category. | `NOT_HOST`, `GAME_ALREADY_STARTED`, `INVALID_SETTINGS` |
 | `start_game` | Host, in the lobby | `{}` | At least two connected players and 10 eligible characters | `NOT_HOST`, `GAME_ALREADY_STARTED`, `NOT_ENOUGH_PLAYERS`, `POOL_TOO_SMALL` |
 | `select_attribute` | Active player | `{ turnId, attributeKey }` | The `completeTurn` checks | `GAME_NOT_ACTIVE`, `TURN_ENDED`, `NOT_YOUR_TURN`, `UNKNOWN_ATTRIBUTE`, `ATTRIBUTE_FILLED` |
@@ -404,6 +404,17 @@ After connecting, the server takes the player and room from the verified socket.
 | `request_sync` | Any player | `{}` | Player is in a room | None |
 
 Any event can also return `INVALID_PAYLOAD`, `RATE_LIMITED`, `NOT_IN_ROOM` or `SERVER_ERROR`.
+
+A payload with the wrong shape or an extra field returns `INVALID_PAYLOAD`. A setting with the right shape that isn't one of the options returns `INVALID_SETTINGS`.
+
+`FORFEITED` is not an error code. A forfeited player who tries to return gets `session_ended` with that reason.
+
+**Username rules**
+
+- 2 to 16 characters after trimming, with at least one letter or number in any language.
+- No control characters, line breaks or direction-control characters (U+202A to U+202E and U+2066 to U+2069).
+- Other invisible characters are allowed, because some Indian-language names need them.
+- To decide whether a name is taken, the server compares a simplified form: trim, NFKC, remove `\p{Cf}`, lowercase, then trim again. "Archit" and "Archit" followed by an invisible character therefore count as the same name.
 
 Every event gets one reply through Socket.IO's acknowledgement callback:
 
@@ -443,7 +454,7 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
     playerId, username, seat,
     status,                          // active | forfeited
     connection,                      // connected | reconnecting | offline
-    graceRemainingMs                 // number while reconnecting, otherwise null
+    graceRemainingMs                 // up to 60,000 while reconnecting, otherwise null
   }],
 
   turn: {                            // null outside a live turn
@@ -466,6 +477,10 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
   }
 }
 ```
+
+The server checks every `room_state` with the strict schema before sending it. An unexpected field, such as a rating, weight or token, is an error there and never leaves the server. The browser doesn't repeat the check. It only uses the types.
+
+The schema also checks that there is a turn only while the match is in progress, results only after it ends, and a `graceRemainingMs` only for a reconnecting player. The limit is 60 seconds because of the window after a server restart.
 
 ### HTTP endpoints
 
@@ -533,7 +548,7 @@ A wide spread also makes an attribute count for more. In the same simulation, Au
 
 1. **Database:** `ratings` is excluded from queries unless code asks for it by name.
 2. **Public view:** one function builds `room_state` by copying named fields. It never sends a database document. In a test, Mongoose still printed `ratings` from a loaded document despite `select: false`.
-3. **Outgoing check:** a strict Zod schema rejects any `room_state` with an unexpected field.
+3. **Outgoing check:** on the server, before sending, a strict Zod schema rejects any `room_state` with an unexpected field.
 4. **Automated test:** play a full match, capture every socket message and HTTP reply, and fail if a private field appears.
 5. **Repository:** keep the real ratings file out of git and commit a small sample instead. The rating sheet must not be open to anyone with the link.
 
