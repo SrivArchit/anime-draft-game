@@ -183,6 +183,7 @@ test('a page that sleeps for 12 seconds, as on a locked phone, gets its seat bac
   await rin.goto(await archit.getByLabel('Invite link', { exact: true }).inputValue());
   await enterName(rin, 'Rin');
   await button(rin, 'Join room').click();
+  await sees(archit, 'Rin joined.'); // otherwise Start can reach the server first
   await button(archit, 'Start match').click();
   await heading(rin, 'Draft').waitFor();
 
@@ -256,6 +257,51 @@ test('nine quick clicks on anime are one request, and the lobby shows them every
   await host.getByLabel('Monster (10)').click();
   await button(host, 'Start match').click();
   await sees(guest, 'From Monster');
+  await window.close();
+});
+
+test("another room's link in a tab that is in a room: stay, or leave and join", limit, async () => {
+  const window = await openWindow();
+  const [host] = (await openLobby(window, ['Kai'])) as [Page];
+  const link = await host.getByLabel('Invite link', { exact: true }).inputValue();
+  const newCode = link.slice(-6);
+  const pages = await openMatch(window, ['Archit', 'Rin']);
+  const [archit, rin] = pages as [Page, Page];
+  const oldCode = archit.url().slice(-6);
+  const message = `You're still in room ${oldCode}. Leave it to join ${newCode}.`;
+
+  // Staying: the match goes on as if nothing had happened.
+  await archit.goto(link);
+  await sees(archit, message);
+  await heading(archit, 'Draft').waitFor();
+  assert.equal(archit.url().slice(-6), oldCode);
+  await button(archit, `Stay in room ${oldCode}`).click();
+  assert.equal(await archit.getByText(message).count(), 0);
+  await pick(pages);
+
+  // Leaving: the normal warning first, and then the start page with the new code.
+  await archit.goto(link);
+  await sees(archit, message);
+  await noSidewaysScroll(archit);
+  await button(archit, `Leave room ${oldCode}`).click();
+  await archit.getByRole('dialog').getByText("You'll forfeit and can't come back.", { exact: true }).waitFor();
+  await button(archit, 'Leave').click();
+  await heading(archit, 'Anime Attribute Draft').waitFor();
+  assert.equal(await archit.getByLabel('Room code').inputValue(), newCode);
+  await heading(rin, 'Rin wins, because everyone else left. There are no scores.').waitFor();
+
+  await archit.reload(); // the address keeps the code
+  assert.equal(await archit.getByLabel('Room code').inputValue(), newCode);
+  await enterName(archit, 'Archit');
+  await button(archit, 'Join room').click();
+  await sees(host, 'Archit joined.');
+  assert.equal(await archit.getByText("You're still in room").count(), 0);
+
+  // After a match there is nothing to lose, so it leaves without a question.
+  await rin.goto(link);
+  await button(rin, `Leave room ${oldCode}`).click();
+  await heading(rin, 'Anime Attribute Draft').waitFor();
+  assert.equal(await rin.getByLabel('Room code').inputValue(), newCode);
   await window.close();
 });
 

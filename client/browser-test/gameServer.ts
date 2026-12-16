@@ -26,5 +26,5 @@ const catalogue = {
 };
 
 const database = { ...makeFileDatabase(folder), loadCatalogue: async () => catalogue };
-const server = await startServer({ port: Number(port), database, trustedProxies: null });
+const server = await startServer({ host: '127.0.0.1', port: Number(port), database, trustedProxies: null });
 console.log(`ready ${server.port}`);

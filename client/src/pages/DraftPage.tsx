@@ -1,6 +1,6 @@
 import type { RoomState } from '@anime-draft/shared';
 import { useLayoutEffect, useRef, type RefObject } from 'react';
-import { LeaveButton } from '../components/LeaveButton.tsx';
+import { findLeaveWarning, LeaveButton } from '../components/LeaveButton.tsx';
 import { NoticeText } from '../components/NoticeText.tsx';
 import { PageHeading } from '../components/PageHeading.tsx';
 import { Problem } from '../components/Problem.tsx';
@@ -9,11 +9,6 @@ import { useAction } from '../components/useAction.ts';
 import { useRoom, useSecondsLeft } from '../room/useRoom.ts';
 
 type Turn = NonNullable<RoomState['turn']>;
-
-const leaveWarnings = {
-  stillPicking: "You'll forfeit and can't come back.",
-  allPicked: "You'll still be ranked, but you can't come back to see the results.",
-};
 
 export function DraftPage({ state, turn, myId }: { state: RoomState; turn: Turn; myId: string }) {
   const { isConnected } = useRoom();
@@ -44,7 +39,7 @@ export function DraftPage({ state, turn, myId }: { state: RoomState; turn: Turn;
 
       <h2>Profiles</h2>
       <Profiles state={state} myId={myId} />
-      <LeaveButton label="Leave match" warning={hasAllPicks ? leaveWarnings.allPicked : leaveWarnings.stillPicking} />
+      <LeaveButton label="Leave match" warning={findLeaveWarning(state, myId)} />
     </>
   );
 }

@@ -1,4 +1,5 @@
 import { ConnectionStatus } from './components/ConnectionStatus.tsx';
+import { OtherRoom } from './components/OtherRoom.tsx';
 import { DraftPage } from './pages/DraftPage.tsx';
 import { LobbyPage } from './pages/LobbyPage.tsx';
 import { ResultsPage } from './pages/ResultsPage.tsx';
@@ -11,6 +12,7 @@ export function App() {
   return (
     <>
       <ConnectionStatus />
+      <OtherRoom />
       <main>
         <CurrentPage />
       </main>

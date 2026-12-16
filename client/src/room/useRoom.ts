@@ -38,7 +38,8 @@ const store = createRoomStore({
   showPath,
   now: () => performance.now(),
 });
-// A tab that is already in a room stays there, whatever link was opened in it.
+// A tab that is already in a room stays there. If another room's link was opened
+// in it, OtherRoom.tsx asks what to do.
 const savedSession = store.read().session;
 if (savedSession) showPath(pathTo(savedSession.roomCode));
 document.addEventListener('visibilitychange', () => {

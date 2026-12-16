@@ -80,7 +80,7 @@ The game rules are plain functions with no sockets, database or clock inside the
 
 - **Routes:** `/` for landing, create and join, and `/room/:code` for everything else. The room page shows the lobby, draft or results based on `status`.
 - **State:** one room store in `client/src/room/` holds the latest `room_state`, the session and the connection status. No Redux is needed. Pages and components use only `useRoom.ts` from that folder, so their look can change without touching the connection. A test checks this.
-- **Addresses:** the store's data decides which page shows, not the address. An invite link only fills in the room code. A tab that is already in a room stays there, whatever link is opened in it.
+- **Addresses:** the store's data decides which page shows, not the address. An invite link only fills in the room code. A tab that is already in a room stays there, and the page offers to leave it for the other one.
 - **Rules:** none. The server sends the list of available attributes, so the client never works it out.
 - **Countdown:** starts from the `remainingMs` in each update and is only a display. When it shows 0, the pick buttons stay active until the next `room_state` arrives, because the server still accepts picks during the hidden 1.5-second buffer.
 - **Images:** each one loads when its character appears, then stays cached. At 40 KB per image, a match downloads 1.25 MB at most. Preloading a 300-character pool would cost every player about 12 MB.
@@ -677,6 +677,7 @@ Showing:
 
 - Development and the live site use separate databases.
 - The host must stop the old server before it starts the new one. Otherwise the new one loads matches that are still being played on the old one.
+- The live site probably needs `HOST=0.0.0.0`. By default, the server takes connections only from its own computer.
 - Set `TRUSTED_PROXY` to the host's proxies. Without it, all players share one limit.
 - Check whether the host sends addresses with a port, such as `203.0.113.5:8080`. The server can't read those, so it logs a warning and those players share one limit.
 - The host must answer `/room/CODE` with the page itself (`index.html`). Otherwise invite links, and a refresh during a match, give a 404.
@@ -724,6 +725,7 @@ The `shared` folder is the reason for using one repository. Both apps import the
 | `MONGODB_URI` | Atlas connection |
 | `CLOUDINARY_URL` | Image uploads by the import script |
 | `PORT` | Server port |
+| `HOST` | Optional. The address that takes connections. The default, `127.0.0.1`, is only this computer. |
 | `TRUSTED_PROXY` | Optional. The hosting proxies whose forwarded addresses count |
 
 The page and the server share one address during development, so no cross-site setting is needed.

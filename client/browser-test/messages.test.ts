@@ -20,7 +20,7 @@ io.on('connection', (socket) => {
     if (nextCode) reply({ ok: false, error: { code: nextCode, message: errorMessages[nextCode] } });
   });
 });
-await new Promise<void>((resolve) => http.listen(0, resolve));
+await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
 after(() => io.close());
 
 const pagePort = await startPage((http.address() as AddressInfo).port);

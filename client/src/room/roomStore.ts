@@ -36,7 +36,7 @@ export type RoomView = {
   /** Why the server ended this tab's session. */
   ended: SessionEnded['reason'] | null;
   notice: Notice | null;
-  /** The code from an invite link. */
+  /** The code from an invite link, until this tab enters a room or the player chooses to stay in theirs. */
   inviteCode: string;
   /** The lobby's options. Null until they have loaded. */
   config: PublicConfig | null;
@@ -145,6 +145,9 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     change({ ...empty, inviteCode, ...changes });
   }
 
+  /** The start page. With an invite, its address keeps the code, so a refresh does too. */
+  const showStart = (): void => showPath(pathTo(view.inviteCode || null));
+
   // --- What the player asks for ---------------------------------------------------
 
   /**
@@ -186,7 +189,7 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     // NOT_IN_ROOM means that an earlier Leave worked, but its reply got lost.
     if (!result.ok && result.code !== 'NOT_IN_ROOM') return result;
     forgetRoom({ ended: null });
-    showPath(pathTo(null));
+    showStart();
     return done;
   }
 
@@ -226,8 +229,10 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     /** From "session ended" to the start page. */
     goToStart(): void {
       change({ ended: null });
-      showPath(pathTo(null));
+      showStart();
     },
+    /** The player doesn't want to go to the room they were invited to. */
+    ignoreInvite: () => change({ inviteCode: '' }),
   };
 
   return {

@@ -23,6 +23,8 @@ export type Database = {
 };
 
 type Options = {
+  /** Which of this computer's addresses takes connections. 127.0.0.1 is only itself, and 0.0.0.0 is all of them. */
+  host: string;
   port: number;
   database: Database;
   /** The proxies whose word about a player's address counts. Null means none. */
@@ -32,7 +34,7 @@ type Options = {
   limits?: Limits;
 };
 
-export async function startServer({ port, database, trustedProxies, retryMs = startup.retryMs, limits }: Options) {
+export async function startServer({ host, port, database, trustedProxies, retryMs = startup.retryMs, limits }: Options) {
   // The port stays closed until the matches are loaded. Until then pages can't
   // connect, so they keep trying. If they could, the server would not know their
   // room, and the session_ended it sends would make them delete their session.
@@ -42,7 +44,7 @@ export async function startServer({ port, database, trustedProxies, retryMs = st
   const saver = createMatchSaver({ store: database.store, now: Date.now, schedule: scheduleWithTimeout });
   const { io, rooms } = createSocketServer(httpServer, { catalogue, saver, trustedProxies, limits });
   rooms.restore(savedRooms);
-  await listen(httpServer, port);
+  await listen(httpServer, port, host);
 
   /** Saves every match before it returns. Pages then keep trying until the server is back. */
   async function shutDown(): Promise<void> {
@@ -78,12 +80,17 @@ async function loadUntilReady(
   }
 }
 
-function listen(httpServer: HttpServer, port: number): Promise<void> {
+function listen(httpServer: HttpServer, port: number, host: string): Promise<void> {
   return new Promise((resolve, reject) => {
     httpServer.once('error', (error: NodeJS.ErrnoException) => {
-      const inUse = error.code === 'EADDRINUSE';
-      reject(inUse ? new SetupError(`Port ${port} is already in use. Close the other program or change PORT in .env.`) : error);
+      if (error.code === 'EADDRINUSE') {
+        reject(new SetupError(`Port ${port} is already in use. Close the other program or change PORT in .env.`));
+      } else if (error.code === 'EADDRNOTAVAIL') {
+        reject(new SetupError(`This computer doesn't have the address ${host}. Change HOST in .env.`));
+      } else {
+        reject(error);
+      }
     });
-    httpServer.listen(port, resolve);
+    httpServer.listen(port, host, resolve);
   });
 }

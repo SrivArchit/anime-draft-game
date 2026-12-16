@@ -13,7 +13,7 @@ test('a hostel of 60 players on one address returns after a restart and can stil
 
   // Opening 20 rooms at once would itself be limited, so only the second server has the real limits.
   const unlimited = { eventsPerConnection: none, roomsPerAddress: none, joinsPerAddress: none };
-  const first = await startServer({ port: 0, database, trustedProxies: null, limits: unlimited });
+  const first = await startServer({ host: '127.0.0.1', port: 0, database, trustedProxies: null, limits: unlimited });
   const rooms = await Promise.all(Array.from({ length: 20 }, () => makeMatch(first.port, 'Archit', 'Rin', 'Sora')));
   const everyone = rooms.flat();
   assert.equal(everyone.length, 60);
@@ -21,7 +21,7 @@ test('a hostel of 60 players on one address returns after a restart and can stil
   await first.shutDown();
   await everyoneLeft(everyone);
 
-  const second = await startServer({ port: first.port, database, trustedProxies: null });
+  const second = await startServer({ host: '127.0.0.1', port: first.port, database, trustedProxies: null });
   t.after(second.shutDown);
   assert.equal(second.matchCount, 20);
   await waitFor('all 60 to return', () =>

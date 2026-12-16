@@ -41,7 +41,7 @@ function openPage(port: number, savedSession: Session | null = null) {
   const endings: SessionEnded[] = [];
   let failedTries = 0;
 
-  const socket = connectClient(`http://localhost:${port}`, {
+  const socket = connectClient(`http://127.0.0.1:${port}`, {
     forceNew: true,
     reconnectionDelay: 50,
     reconnectionDelayMax: 200,

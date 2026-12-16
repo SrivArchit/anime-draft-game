@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { isIP } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { readProxyList } from '../sockets/clientAddress.ts';
@@ -15,6 +16,12 @@ const cloudinaryUrl = z
   .string({ error: 'is missing' })
   .regex(/^cloudinary:\/\/[^:]+:[^@]+@.+$/, 'must look like cloudinary://API_KEY:API_SECRET@CLOUD_NAME')
   .refine((url) => !url.includes('API_KEY:API_SECRET'), 'still has the example values from .env.example');
+
+// 127.0.0.1 means that only this computer can connect. vite.config.ts uses it too.
+const host = z
+  .string()
+  .refine((address) => isIP(address) !== 0, 'must be an IP address, such as 127.0.0.1 or 0.0.0.0')
+  .default('127.0.0.1');
 
 const port = z.coerce.number().int().min(1).max(65535).default(4000);
 
@@ -34,6 +41,7 @@ const trustedProxies = z
 // without a Cloudinary account, because only the character import uses it.
 export const readMongoUri = () => read('MONGODB_URI', mongoUri);
 export const readCloudinaryUrl = () => read('CLOUDINARY_URL', cloudinaryUrl);
+export const readHost = () => read('HOST', host);
 export const readPort = () => read('PORT', port);
 /** Returns null if the setting is not there. */
 export const readTrustedProxies = () => read('TRUSTED_PROXY', trustedProxies);

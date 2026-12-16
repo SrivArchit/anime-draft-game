@@ -201,6 +201,22 @@ test('an invite to another room is kept for after this one', () => {
   }
 });
 
+test("leaving for another room keeps that room's code in the address", async () => {
+  const { server, store, paths } = setUp({ saved: true, inviteCode: 'ZZZZZZ' });
+  server.connect();
+  const leaving = store.actions.leave();
+  server.answer(ok);
+  await leaving;
+  assert.equal(store.read().inviteCode, 'ZZZZZZ');
+  assert.deepEqual(paths, ['/room/ZZZZZZ']);
+});
+
+test('a player who stays forgets the invite', () => {
+  const { store } = setUp({ saved: true, inviteCode: 'ZZZZZZ' });
+  store.actions.ignoreInvite();
+  assert.equal(store.read().inviteCode, '');
+});
+
 test('a notice keeps the name of a player who has left, and goes away after the next change', () => {
   const { server, store } = setUp({ saved: true });
   server.connect();

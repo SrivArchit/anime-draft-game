@@ -1,4 +1,4 @@
-import { readMongoUri, readPort, readTrustedProxies, SetupError } from './config/env.ts';
+import { readHost, readMongoUri, readPort, readTrustedProxies, SetupError } from './config/env.ts';
 import { assertValidAttributes, attributes } from './config/game.ts';
 import { errorText } from './errorText.ts';
 import { loadCatalogue } from './persistence/characterCatalogue.ts';
@@ -22,6 +22,7 @@ try {
 async function start() {
   // A wrong setting stops the server here. Trying again would not fix it.
   assertValidAttributes(attributes);
+  const host = readHost();
   const port = readPort();
   const mongoUri = readMongoUri();
   const trustedProxies = readTrustedProxies();
@@ -37,12 +38,12 @@ async function start() {
     store: createMongoMatchStore(),
   };
 
-  const server = await startServer({ port, database: mongo, trustedProxies });
+  const server = await startServer({ host, port, database: mongo, trustedProxies });
   if (server.characterCount === 0) {
     console.warn('There are no characters yet. Run "npm run characters:sample" to load the sample.');
   }
   if (server.matchCount > 0) console.log(`Saved matches loaded: ${server.matchCount}.`);
-  console.log(`Server ready on http://localhost:${server.port} with ${server.characterCount} characters.`);
+  console.log(`Server ready on ${host}, port ${server.port}, with ${server.characterCount} characters.`);
 
   const stop = async () => {
     await server.shutDown();

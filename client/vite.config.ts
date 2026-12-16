@@ -22,7 +22,9 @@ export default defineConfig(({ mode }) => {
   // Only PORT is read here. None of these settings reach the browser.
   const projectFolder = fileURLToPath(new URL('..', import.meta.url));
   const { PORT = '4000' } = loadEnv(mode, projectFolder, 'PORT');
-  const server = `http://localhost:${PORT}`;
+  // The game server's own address. Windows can turn localhost into an IPv6
+  // address, and nothing listens there.
+  const server = `http://127.0.0.1:${PORT}`;
 
   return {
     // Tailwind comes back in Phase 5b. It removes the browser's normal styles.
