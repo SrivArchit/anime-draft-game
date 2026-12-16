@@ -79,7 +79,8 @@ The game rules are plain functions with no sockets, database or clock inside the
 ### Frontend
 
 - **Routes:** `/` for landing, create and join, and `/room/:code` for everything else. The room page shows the lobby, draft or results based on `status`.
-- **State:** one room store holds the latest `room_state` and the connection status. No Redux is needed.
+- **State:** one room store in `client/src/room/` holds the latest `room_state`, the session and the connection status. No Redux is needed. Pages and components use only `useRoom.ts` from that folder, so their look can change without touching the connection. A test checks this.
+- **Addresses:** the store's data decides which page shows, not the address. An invite link only fills in the room code. A tab that is already in a room stays there, whatever link is opened in it.
 - **Rules:** none. The server sends the list of available attributes, so the client never works it out.
 - **Countdown:** starts from the `remainingMs` in each update and is only a display. When it shows 0, the pick buttons stay active until the next `room_state` arrives, because the server still accepts picks during the hidden 1.5-second buffer.
 - **Images:** each one loads when its character appears, then stays cached. At 40 KB per image, a match downloads 1.25 MB at most. Preloading a 300-character pool would cost every player about 12 MB.
@@ -266,7 +267,7 @@ The connection stays open, so the player can create or join a room on it.
 
 The page deletes its saved session after any `session_ended`, and after `leave_room` succeeds. Otherwise two tabs could keep replacing each other, or a player who left could be put back in the room.
 
-The server would still let a player with a full profile return after clicking Leave, because they kept their place. In practice they can't, because their page has deleted the token. So in Phase 5, Leave asks for confirmation and says that you can't come back.
+The server would still let a player with a full profile return after clicking Leave, because they kept their place. In practice they can't, because their page has deleted the token. So during a match, Leave asks for confirmation and says that you can't come back.
 
 Three details are easy to miss:
 
@@ -653,13 +654,19 @@ Connecting:
 Sending:
 
 - A connection may send 10 events a second. Wait about 300 ms after the last click on an anime category, then send the whole list once.
+- Send nothing while disconnected. Socket.IO would keep the request and send it after reconnecting, so an old click on Leave could arrive late.
 - Every request can fail. Show the `message` from the reply, and use the `code` for anything the page does about it.
 - The countdown can show 0 for 1.5 seconds before the server picks. Keep the pick buttons active during that time, because a click still counts.
 - If a pick gets `TURN_ENDED`, the server was faster. The new `room_state` already shows what happened, so it needs no error message.
 
 Showing:
 
-- Leave asks for confirmation and says that you can't come back.
+- Leave asks for confirmation only during a match:
+  - With attributes still to pick: "You'll forfeit and can't come back."
+  - With all eight picked: "You'll still be ranked, but you can't come back to see the results."
+- Copying needs `https` or `localhost`. Anywhere else the Copy button selects the text instead.
+- At `localhost`, the lobby says that the invite link only works on this computer.
+- The lobby warns players to keep the page open, because a locked phone forfeits after about 20 seconds.
 - For `INVALID_SESSION`: "We couldn't find your seat. The room may have closed."
 - Divide a score by 100. In a walkover, and for players who forfeited, the score and both pick labels are null.
 - A paused turn has `paused: true`, and its time left stands still.
@@ -672,6 +679,8 @@ Showing:
 - The host must stop the old server before it starts the new one. Otherwise the new one loads matches that are still being played on the old one.
 - Set `TRUSTED_PROXY` to the host's proxies. Without it, all players share one limit.
 - Check whether the host sends addresses with a port, such as `203.0.113.5:8080`. The server can't read those, so it logs a warning and those players share one limit.
+- The host must answer `/room/CODE` with the page itself (`index.html`). Otherwise invite links, and a refresh during a match, give a 404.
+- Once the site has HTTPS, the page can keep phone screens awake during a match (Screen Wake Lock). Browsers don't allow that on plain http.
 - The game doesn't limit how many connections one address opens, or requests to the two HTTP endpoints. Use the host's own limits for those.
 
 ## Before Phase 3

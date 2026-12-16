@@ -2,7 +2,7 @@
 
 A real-time multiplayer game where 2 to 4 players draft single attributes from random anime characters.
 
-**Status:** the server plays whole matches (Phase 4). The pages come next (Phase 5), so there is nothing to play in the browser yet.
+**Status:** you can play whole matches in the browser (Phase 5a). The pages are plain on purpose, because the visual design comes next (Phase 5b).
 
 ## Set up
 
@@ -13,7 +13,15 @@ You need [Node.js](https://nodejs.org) 22.18 or newer. Run every command in this
 3. **MongoDB Atlas:** create a free cluster and a database user. Under Network Access, add your current IP address. Choose Connect > Drivers, copy the connection string into `MONGODB_URI`, and replace the username and password. Keep `/anime-draft` before the question mark.
 4. Load the sample characters: `npm run characters:sample`
 5. Start both apps: `npm run dev`
-6. Open http://localhost:5173. All three checks should be green.
+6. Open http://localhost:5173 in two tabs. Each tab is its own player.
+
+## Play with a phone
+
+1. Connect the phone to the same Wi-Fi as the PC.
+2. Run `npm run dev:phone` instead of `npm run dev`.
+3. Open the address it prints, such as `http://192.168.1.5:5173`, on the PC **and** on the phone. Don't use `localhost` on the PC, because its invite links don't work on the phone.
+
+If the phone can't open it, Windows Firewall is probably blocking Node. Use this only on a network you trust, because everyone on it can open the page.
 
 The sample doesn't need Cloudinary. Your own sheet does: copy the API environment variable from the Cloudinary dashboard into `CLOUDINARY_URL`.
 

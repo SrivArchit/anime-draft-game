@@ -20,7 +20,7 @@ Read `docs/design.md` before changing game behaviour. It holds the approved rule
 3. Project setup: works with the real MongoDB Atlas. Cloudinary is set up in `.env` but not tested yet
 4. Backend game: done
 5. Frontend screens. Read the notes for Phase 5 in `docs/design.md` first
-   - 5a: **next**. Every page working, but plain and unstyled
+   - 5a: done. Every page works, but plain and unstyled
    - 5b: the visual design, once I have chosen it
 6. Testing
 7. Deployment
@@ -28,6 +28,8 @@ Read `docs/design.md` before changing game behaviour. It holds the approved rule
 ## Commands
 
 - `npm run dev` starts the server on port 4000 and the page on http://localhost:5173
+- `npm run dev:phone` does the same, but phones on the same Wi-Fi can open the page too
+- `npm run test:browser` plays the game in real Chrome, with files instead of Atlas. It takes about 2 minutes. Run it after every change to the page
 - `npm test` runs the tests with Node's built-in test runner. It may take up to 30 seconds
 - `npm run typecheck` checks all three folders
 - `npm run characters:check`, `characters:import` and `characters:sample` handle the character sheet
@@ -41,6 +43,7 @@ Run `npm test` and `npm run typecheck` before saying something is finished.
 - `server/src/domain/` holds game rules as plain functions, with no sockets, database, clock or direct randomness. Pass the time and the random function in.
 - `server/src/rooms/` holds live matches and timers. Socket handlers only check the request and call the room service.
 - The client has no game rules. It draws `room_state` and sends requests.
+- `client/src/room/` holds the connection, the session and the state. Pages and components import only `useRoom.ts` from it.
 - Attributes, weights and lobby options live only in `server/src/config/game.ts`.
 
 ## UI design

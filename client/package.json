@@ -5,6 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:phone": "vite --host",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "test:browser": "node --test \"browser-test/**/*.test.ts\"",
     "build": "vite build",
     "typecheck": "tsc -p ."
   },
@@ -19,6 +22,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "playwright-core": "^1.66.0",
     "tailwindcss": "^4.3.5",
     "vite": "^8.4.3"
   }

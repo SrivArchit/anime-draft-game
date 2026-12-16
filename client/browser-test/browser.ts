@@ -1,0 +1,131 @@
+// Starts the game server, Vite and Chrome once for every test in a file.
+//
+// The helpers find things by role and name, as a player or a screen reader does.
+// So the same tests still work after Phase 5b changes how the pages look.
+
+import assert from 'node:assert/strict';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { chromium, type BrowserContext, type Page } from 'playwright-core';
+import { createServer } from 'vite';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const serverFile = fileURLToPath(new URL('./gameServer.ts', import.meta.url));
+const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+
+/** Chrome opens this name on this computer, but treats it like any plain http address, as it would 192.168.x.x. */
+export const phoneHost = 'phone.test';
+
+/** Serves the page, and passes requests on to a game server at this port. */
+export async function startPage(gamePort: number): Promise<number> {
+  process.env.PORT = String(gamePort); // vite.config.ts reads it
+  const vite = await createServer({
+    root,
+    configFile: join(root, 'vite.config.ts'),
+    logLevel: 'silent',
+    server: { host: '127.0.0.1', port: 5_300, allowedHosts: [phoneHost], hmr: false },
+  });
+  await vite.listen();
+  after(() => vite.close());
+  const { port } = vite.httpServer?.address() as { port: number };
+  return port;
+}
+
+export async function startGameServer() {
+  const folder = await mkdtemp(join(tmpdir(), 'anime-draft-browser-'));
+  let child: ChildProcess | null = null;
+
+  async function start(port = 0): Promise<number> {
+    const started = spawn(process.execPath, [serverFile, folder, String(port)]);
+    child = started;
+    let output = '';
+    started.stderr.on('data', (data: Buffer) => void (output += data.toString()));
+    return new Promise((resolve, reject) => {
+      started.stdout.on('data', (data: Buffer) => {
+        output += data.toString();
+        const ready = /ready (\d+)/.exec(output);
+        if (ready) resolve(Number(ready[1]));
+      });
+      started.once('exit', () => reject(new Error(`the game server stopped: ${output}`)));
+    });
+  }
+
+  /** Ends the process at once, as a crash would. */
+  async function kill(): Promise<void> {
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
+    const exited = new Promise((resolve) => child?.once('exit', resolve));
+    child.kill('SIGKILL');
+    await exited;
+  }
+
+  after(async () => {
+    await kill();
+    await rm(folder, { recursive: true, force: true, maxRetries: 5 });
+  });
+  return { start, kill };
+}
+
+export async function startChrome() {
+  const browser = await chromium.launch({ channel: 'chrome', args: [`--host-resolver-rules=MAP ${phoneHost} 127.0.0.1`] });
+  after(() => browser.close());
+  const problems: string[] = [];
+
+  /** One browser window. Its tabs each have their own sessionStorage, so each can be a player. */
+  async function openWindow(): Promise<BrowserContext> {
+    const context = await browser.newContext({ viewport: { width: 360, height: 740 } });
+    context.setDefaultTimeout(15_000);
+    await context.route('https://example.com/**', (route) => route.fulfill({ contentType: 'image/png', body: pixel }));
+    context.on('page', (page) => {
+      page.on('pageerror', (error) => void problems.push(String(error)));
+      page.on('console', (message) => {
+        // A server that is down is part of some tests. React's own warnings are not.
+        if (message.type() === 'error' && !message.location().url.includes('/socket.io')) {
+          if (!/WebSocket|Failed to load resource/.test(message.text())) problems.push(message.text());
+        }
+      });
+    });
+    return context;
+  }
+  return { openWindow, problems };
+}
+
+// --- Finding things on a page -------------------------------------------------------
+
+export const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+export const heading = (page: Page, name: string | RegExp) =>
+  page.getByRole('heading', typeof name === 'string' ? { name, exact: true } : { name });
+
+/** Waits until the text is on the page. */
+export const sees = (page: Page, text: string | RegExp) => page.getByText(text).first().waitFor();
+
+export const pickSection = (page: Page) => page.getByRole('region', { name: 'Pick one attribute' });
+
+/** The one tab that has buttons to pick with. */
+export async function findActive(pages: Page[]): Promise<Page> {
+  return Promise.any(pages.map((page) => pickSection(page).waitFor().then(() => page)));
+}
+
+/** Waits until every page shows this many picks, counted from what is written on it. */
+export async function waitForPicks(pages: Page[], picks: number): Promise<void> {
+  for (const page of pages) await until(`${picks} picks`, async () => (await countPicks(page)) >= picks);
+}
+
+export const countPicks = (page: Page): Promise<number> =>
+  page.getByRole('listitem').filter({ hasText: /: Tony Tony Chopper/ }).count();
+
+export async function until(what: string, isReady: () => Promise<boolean>, limitMs = 20_000): Promise<void> {
+  const giveUpAt = Date.now() + limitMs;
+  while (!(await isReady())) {
+    assert.ok(Date.now() < giveUpAt, `waited too long for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+}
+
+export async function noSidewaysScroll(page: Page): Promise<void> {
+  const widths = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+  assert.ok((widths[0] ?? 0) <= (widths[1] ?? 0), `the page is ${widths[0]}px wide on a screen of ${widths[1]}px`);
+}

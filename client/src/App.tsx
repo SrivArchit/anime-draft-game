@@ -1,0 +1,30 @@
+import { ConnectionStatus } from './components/ConnectionStatus.tsx';
+import { DraftPage } from './pages/DraftPage.tsx';
+import { LobbyPage } from './pages/LobbyPage.tsx';
+import { ResultsPage } from './pages/ResultsPage.tsx';
+import { ReturningPage } from './pages/ReturningPage.tsx';
+import { SessionEndedPage } from './pages/SessionEndedPage.tsx';
+import { StartPage } from './pages/StartPage.tsx';
+import { useRoom } from './room/useRoom.ts';
+
+export function App() {
+  return (
+    <>
+      <ConnectionStatus />
+      <main>
+        <CurrentPage />
+      </main>
+    </>
+  );
+}
+
+/** The server's status decides which page a player sees. */
+function CurrentPage() {
+  const { ended, session, state } = useRoom();
+  if (ended) return <SessionEndedPage reason={ended} />;
+  if (!session) return <StartPage />;
+  if (!state) return <ReturningPage />;
+  if (state.status === 'lobby') return <LobbyPage state={state} myId={session.playerId} />;
+  if (state.turn) return <DraftPage state={state} turn={state.turn} myId={session.playerId} />;
+  return <ResultsPage state={state} />;
+}

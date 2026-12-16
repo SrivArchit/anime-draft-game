@@ -1,0 +1,214 @@
+// The page's connection and state, with a stand-in for the server.
+
+import type { PublicConfig, RoomState, Session } from '@anime-draft/shared';
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+import { createRoomStore, groupClicksMs, messages, type RoomStoreOptions } from '../src/room/roomStore.ts';
+import { loadSession, saveSession } from '../src/room/session.ts';
+
+const session: Session = { roomCode: 'K7MPQ2', playerId: 'p_aaaaaaaaaa', token: 'a'.repeat(43) };
+const stateOf = (version: number, changes: Partial<RoomState> = {}) =>
+  ({ version, roomCode: 'K7MPQ2', players: [], attributes: [], ...changes }) as unknown as RoomState;
+
+function makeStorage(): Storage {
+  const items = new Map<string, string>();
+  return {
+    getItem: (key: string) => items.get(key) ?? null,
+    setItem: (key: string, value: string) => void items.set(key, value),
+    removeItem: (key: string) => void items.delete(key),
+  } as Storage;
+}
+
+type Answer = (problem: Error | null, reply?: unknown) => void;
+
+/** The test plays the server: it decides when to connect, what to send and how to answer. */
+function makeServer() {
+  const handlers = new Map<string, (payload?: unknown) => void>();
+  const sent: { event: string; payload: unknown; answer: Answer }[] = [];
+  const socket = {
+    connected: false,
+    on: (event: string, handler: () => void) => void handlers.set(event, handler),
+    timeout: () => ({
+      emit: (event: string, payload: unknown, answer: Answer) => void sent.push({ event, payload, answer }),
+    }),
+  };
+  const send = (event: string, payload?: unknown) => handlers.get(event)?.(payload);
+  return {
+    socket: socket as unknown as RoomStoreOptions['socket'],
+    sent,
+    send,
+    connect: () => ((socket.connected = true), send('connect')),
+    disconnect: () => ((socket.connected = false), send('disconnect')),
+    /** Answers the newest request. */
+    answer: (reply: unknown, problem: Error | null = null) => sent.at(-1)?.answer(problem, reply),
+  };
+}
+
+function setUp({ saved = false, inviteCode = '' } = {}) {
+  const storage = makeStorage();
+  if (saved) saveSession(storage, session);
+  const server = makeServer();
+  const paths: string[] = [];
+  const store = createRoomStore({
+    socket: server.socket,
+    storage,
+    inviteCode,
+    loadConfig: async () => ({}) as PublicConfig,
+    showPath: (path) => void paths.push(path),
+    now: () => 0,
+  });
+  return { storage, server, store, paths };
+}
+
+const ok = { ok: true, data: {} };
+
+test('the saved session survives a refresh, and nothing else is accepted as one', () => {
+  const storage = makeStorage();
+  assert.equal(loadSession(storage), null);
+  saveSession(storage, session);
+  assert.deepEqual(loadSession(storage), session);
+  for (const broken of ['{', '{}', JSON.stringify({ ...session, token: 'short' })]) {
+    storage.setItem('anime-draft-session', broken);
+    assert.equal(loadSession(storage), null);
+  }
+});
+
+test('joining saves the session and shows the address of the room', async () => {
+  const { storage, server, store, paths } = setUp({ inviteCode: 'K7MPQ2' });
+  server.connect();
+  const joining = store.actions.joinRoom('K7MPQ2', 'Rin');
+  // The next state comes right behind the reply, before any promise has continued.
+  server.answer({ ok: true, data: { session, state: stateOf(2) } });
+  server.send('room_state', stateOf(3));
+  assert.deepEqual(await joining, { ok: true });
+  assert.equal(store.read().state?.version, 3);
+  assert.deepEqual(loadSession(storage), session);
+  assert.deepEqual(paths, ['/room/K7MPQ2']);
+});
+
+test('an older state is ignored, except for the first one after connecting', () => {
+  const { server, store } = setUp({ saved: true });
+  const version = () => store.read().state?.version;
+  server.connect();
+  server.send('room_state', stateOf(8));
+  server.send('room_state', stateOf(7));
+  assert.equal(version(), 8);
+  server.send('room_state', stateOf(9, { roomCode: 'ZZZZZZ' }));
+  assert.equal(version(), 8, 'a state of another room never counts');
+
+  server.disconnect();
+  assert.equal(version(), 8, 'the last state stays on the page');
+  server.connect(); // the server restarted, and lost the newest change
+  server.send('room_state', stateOf(7));
+  assert.equal(version(), 7);
+  server.send('room_state', stateOf(6));
+  assert.equal(version(), 7);
+});
+
+test('the session is deleted when the server ends it, and after leaving', async () => {
+  for (const reason of ['FORFEITED', 'ROOM_CLOSED', 'INVALID_SESSION', 'REPLACED']) {
+    const { storage, server, store } = setUp({ saved: true });
+    server.connect();
+    server.send('session_ended', { reason });
+    assert.deepEqual([store.read().ended, store.read().session, loadSession(storage)], [reason, null, null]);
+  }
+
+  // NOT_IN_ROOM means that an earlier Leave worked, but its reply got lost.
+  for (const reply of [ok, { ok: false, error: { code: 'NOT_IN_ROOM', message: 'You are not in a room.' } }]) {
+    const { storage, server, store, paths } = setUp({ saved: true });
+    server.connect();
+    const leaving = store.actions.leave();
+    server.answer(reply);
+    assert.deepEqual(await leaving, { ok: true });
+    assert.equal(loadSession(storage), null);
+    assert.deepEqual(paths, ['/']);
+  }
+});
+
+test('a Leave that fails keeps the seat', async () => {
+  const { storage, server, store } = setUp({ saved: true });
+  server.connect();
+  const leaving = store.actions.leave();
+  server.answer(undefined, new Error('timeout'));
+  assert.deepEqual(await leaving, { ok: false, code: null, message: messages.noReply });
+  assert.deepEqual(loadSession(storage), session);
+});
+
+test('nothing is sent while disconnected, not even later', async () => {
+  const { server, store } = setUp({ saved: true });
+  server.connect();
+  server.disconnect();
+  const results = [await store.actions.leave(), await store.actions.pick(1, 'speed'), await store.actions.startGame()];
+  for (const result of results) assert.deepEqual(result, { ok: false, code: null, message: messages.notConnected });
+  server.connect();
+  assert.deepEqual(server.sent, []);
+});
+
+function inLobby(t: TestContext) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const all = setUp({ saved: true });
+  all.server.connect();
+  return { ...all, stopClicking: () => t.mock.timers.tick(groupClicksMs) };
+}
+
+test('nine quick clicks on anime are sent once, as one whole list', async (t) => {
+  const { server, store, stopClicking } = inLobby(t);
+  for (let click = 1; click <= 9; click += 1) {
+    store.actions.chooseCategories(Array.from({ length: click }, (_, index) => `anime-${index}`));
+    t.mock.timers.tick(groupClicksMs - 1);
+  }
+  assert.equal(server.sent.length, 0);
+  assert.equal(store.read().chosenCategories?.length, 9, 'the ticks show at once');
+  stopClicking();
+  assert.equal(server.sent.length, 1);
+  assert.equal((server.sent[0]?.payload as { animeCategories: string[] }).animeCategories.length, 9);
+});
+
+test('Start sends waiting ticks first, and does not start if they are refused', async (t) => {
+  const { server, store, stopClicking } = inLobby(t);
+  store.actions.chooseCategories(['bleach']);
+  const starting = store.actions.startGame();
+  assert.deepEqual(server.sent.map(({ event }) => event), ['update_lobby_settings']);
+  server.answer(ok);
+  await new Promise(setImmediate);
+  assert.deepEqual(server.sent.map(({ event }) => event), ['update_lobby_settings', 'start_game']);
+  server.answer(ok);
+  assert.deepEqual(await starting, { ok: true });
+  stopClicking();
+  assert.equal(server.sent.length, 2, 'the ticks must not be sent again');
+
+  store.actions.chooseCategories(['naruto']);
+  const refused = store.actions.startGame();
+  server.answer({ ok: false, error: { code: 'INVALID_SETTINGS', message: 'Those settings are not available.' } });
+  assert.equal((await refused).ok, false);
+  assert.equal(server.sent.length, 3);
+});
+
+test('no ticks at all are never sent', async (t) => {
+  const { server, store, stopClicking } = inLobby(t);
+  store.actions.chooseCategories([]);
+  stopClicking();
+  assert.deepEqual(await store.actions.startGame(), { ok: false, code: null, message: messages.noCategory });
+  assert.deepEqual(server.sent, []);
+});
+
+test('an invite to another room is kept for after this one', () => {
+  for (const [inviteCode, kept] of [['ZZZZZZ', 'ZZZZZZ'], ['K7MPQ2', '']] as const) {
+    const { server, store } = setUp({ saved: true, inviteCode });
+    server.connect();
+    server.send('session_ended', { reason: 'ROOM_CLOSED' });
+    assert.equal(store.read().inviteCode, kept);
+  }
+});
+
+test('a notice keeps the name of a player who has left, and goes away after the next change', () => {
+  const { server, store } = setUp({ saved: true });
+  server.connect();
+  const players = [{ playerId: 'p_bbbbbbbbbb', username: 'Rin' }] as RoomState['players'];
+  server.send('room_state', stateOf(1, { players }));
+  server.send('room_notice', { type: 'player_left', playerId: 'p_bbbbbbbbbb' });
+  server.send('room_state', stateOf(2));
+  assert.equal(store.read().notice?.username, 'Rin');
+  server.send('room_state', stateOf(3));
+  assert.equal(store.read().notice, null);
+});

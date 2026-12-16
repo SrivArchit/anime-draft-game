@@ -1,0 +1,243 @@
+// Everything the page knows: the connection, the saved session and the newest
+// room_state. Nothing here depends on React or on how the pages look.
+//
+// The server decides everything. This file sends requests and keeps the answers.
+
+import type {
+  ClientToServerEvents,
+  CreateRoom,
+  EmptyReply,
+  ErrorCode,
+  JoinRoom,
+  PublicConfig,
+  RoomNotice,
+  RoomReply,
+  RoomState,
+  ServerToClientEvents,
+  Session,
+  SessionEnded,
+  UpdateLobbySettings,
+} from '@anime-draft/shared';
+import type { Socket } from 'socket.io-client';
+import { pathTo } from './address.ts';
+import { deleteSession, loadSession, saveSession } from './session.ts';
+
+/** A notice with the names that were on the page when it arrived. A player who left is in no later state. */
+export type Notice = { type: RoomNotice['type']; username: string; attributeName: string; version: number };
+
+export type RoomView = {
+  isConnected: boolean;
+  /** Who this tab is. Null when it is in no room. */
+  session: Session | null;
+  /** The newest room_state. Null until the first one arrives. */
+  state: RoomState | null;
+  /** When it arrived, for countdowns. */
+  stateAt: number;
+  /** Why the server ended this tab's session. */
+  ended: SessionEnded['reason'] | null;
+  notice: Notice | null;
+  /** The code from an invite link. */
+  inviteCode: string;
+  /** The lobby's options. Null until they have loaded. */
+  config: PublicConfig | null;
+  /** The host's newest ticks, until the server has them. Otherwise null. */
+  chosenCategories: string[] | null;
+  categoryProblem: string | null;
+};
+
+/** The code is null when the server sent no answer. */
+export type ActionResult = { ok: true } | { ok: false; code: ErrorCode | null; message: string };
+
+export type RoomStoreOptions = {
+  socket: Socket<ServerToClientEvents, ClientToServerEvents>;
+  storage: Storage;
+  inviteCode: string;
+  loadConfig: () => Promise<PublicConfig>;
+  /** Changes the address bar. */
+  showPath: (path: string) => void;
+  now: () => number;
+};
+
+export type RoomStore = ReturnType<typeof createRoomStore>;
+
+export const replyLimitMs = 5_000;
+/** Ticking several anime quickly becomes one request, because the server allows 10 a second. */
+export const groupClicksMs = 300;
+const retryConfigMs = 3_000;
+
+const done: ActionResult = { ok: true };
+const failed = (message: string): ActionResult => ({ ok: false, code: null, message });
+
+export const messages = {
+  notConnected: "You're not connected. Try again in a moment.",
+  noReply: "The server didn't answer. Try again.",
+  noCategory: 'Choose at least one anime.',
+};
+
+export function createRoomStore({ socket, storage, inviteCode, loadConfig, showPath, now }: RoomStoreOptions) {
+  let view: RoomView = {
+    isConnected: false,
+    session: loadSession(storage),
+    state: null,
+    stateAt: 0,
+    ended: null,
+    notice: null,
+    inviteCode,
+    config: null,
+    chosenCategories: null,
+    categoryProblem: null,
+  };
+  const listeners = new Set<() => void>();
+  let acceptAnyVersion = true;
+  let categoryTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function change(changes: Partial<RoomView>): void {
+    view = { ...view, ...changes };
+    for (const listener of listeners) listener();
+  }
+
+  // --- What the server sends ----------------------------------------------------
+
+  socket.on('connect', () => {
+    // A server that restarted may be one version behind.
+    acceptAnyVersion = true;
+    change({ isConnected: true });
+    void refreshConfig();
+  });
+
+  socket.on('disconnect', () => change({ isConnected: false }));
+
+  socket.on('room_state', (state) => {
+    if (state.roomCode !== view.session?.roomCode) return;
+    if (!acceptAnyVersion && view.state && state.version < view.state.version) return;
+    acceptAnyVersion = false;
+    // Some notices come just before the state they belong to, so each one stays for one more.
+    const isOld = view.notice !== null && state.version > view.notice.version + 1;
+    change({ state, stateAt: now(), notice: isOld ? null : view.notice });
+  });
+
+  socket.on('room_notice', (notice) => {
+    const { state } = view;
+    const username = state?.players.find(({ playerId }) => playerId === notice.playerId)?.username;
+    if (username === undefined) return; // missing a notice breaks nothing
+    const attributeKey = notice.type === 'auto_picked' ? notice.attributeKey : '';
+    const attributeName = state?.attributes.find(({ key }) => key === attributeKey)?.name ?? attributeKey;
+    change({ notice: { type: notice.type, username, attributeName, version: state?.version ?? 0 } });
+  });
+
+  socket.on('session_ended', ({ reason }) => forgetRoom({ ended: reason }));
+
+  /** Loads again on every connect, so a restarted server shows its new characters. */
+  async function refreshConfig(): Promise<void> {
+    try {
+      change({ config: await loadConfig() });
+    } catch {
+      setTimeout(() => void (view.isConnected && refreshConfig()), retryConfigMs);
+    }
+  }
+
+  function forgetRoom(changes: Partial<RoomView>): void {
+    deleteSession(storage);
+    clearTimeout(categoryTimer);
+    // An invite to another room still counts. One to this room would lead back here.
+    const inviteCode = view.inviteCode === view.session?.roomCode ? '' : view.inviteCode;
+    const empty = { session: null, state: null, notice: null, chosenCategories: null, categoryProblem: null };
+    change({ ...empty, inviteCode, ...changes });
+  }
+
+  // --- What the player asks for ---------------------------------------------------
+
+  /**
+   * Sends a request and passes the reply to `receive` in the same moment it
+   * arrives. With a promise, a room_state right behind the reply could come first.
+   */
+  function ask<Reply extends RoomReply | EmptyReply>(
+    event: keyof ClientToServerEvents,
+    payload: object,
+    receive: (reply: Reply) => ActionResult,
+  ): Promise<ActionResult> {
+    // Socket.IO would keep the request and send it after reconnecting. By then an
+    // old click on Leave could be the last thing the player wants.
+    if (!socket.connected) return Promise.resolve(failed(messages.notConnected));
+    return new Promise((resolve) => {
+      const untyped = socket as unknown as Socket; // the two types above fix the names and payloads
+      untyped.timeout(replyLimitMs).emit(event, payload, (problem: Error | null, reply: Reply) => {
+        resolve(problem ? failed(messages.noReply) : receive(reply));
+      });
+    });
+  }
+
+  const request = (event: keyof ClientToServerEvents, payload: object = {}) =>
+    ask<EmptyReply>(event, payload, (reply) => (reply.ok ? done : { ok: false, ...reply.error }));
+
+  const enter = (event: 'create_room' | 'join_room', payload: CreateRoom | JoinRoom) =>
+    ask<RoomReply>(event, payload, (reply) => {
+      if (!reply.ok) return { ok: false, ...reply.error };
+      const { session, state } = reply.data;
+      saveSession(storage, session);
+      acceptAnyVersion = false;
+      change({ session, state, stateAt: now(), ended: null, notice: null, inviteCode: '' });
+      showPath(pathTo(session.roomCode));
+      return done;
+    });
+
+  async function leave(): Promise<ActionResult> {
+    const result = await request('leave_room');
+    // NOT_IN_ROOM means that an earlier Leave worked, but its reply got lost.
+    if (!result.ok && result.code !== 'NOT_IN_ROOM') return result;
+    forgetRoom({ ended: null });
+    showPath(pathTo(null));
+    return done;
+  }
+
+  /** Shows the ticks at once, and sends the whole list when the host stops clicking. */
+  function chooseCategories(keys: string[]): void {
+    clearTimeout(categoryTimer);
+    change({ chosenCategories: keys, categoryProblem: null });
+    if (keys.length === 0) return; // the server needs at least one, so this waits for the next click
+    categoryTimer = setTimeout(async () => {
+      const result = await sendCategories();
+      if (!result.ok) change({ categoryProblem: result.message });
+    }, groupClicksMs);
+  }
+
+  async function sendCategories(): Promise<ActionResult> {
+    clearTimeout(categoryTimer);
+    const chosen = view.chosenCategories;
+    if (!chosen) return done;
+    if (chosen.length === 0) return failed(messages.noCategory);
+    const result = await request('update_lobby_settings', { animeCategories: chosen });
+    if (view.chosenCategories === chosen) change({ chosenCategories: null }); // unless there was another click
+    return result;
+  }
+
+  const actions = {
+    createRoom: (username: string) => enter('create_room', { username }),
+    joinRoom: (roomCode: string, username: string) => enter('join_room', { roomCode, username }),
+    changeSettings: (settings: UpdateLobbySettings) => request('update_lobby_settings', settings),
+    chooseCategories,
+    /** Sends any waiting ticks first. Otherwise the match would start without them. */
+    async startGame(): Promise<ActionResult> {
+      const sent = await sendCategories();
+      return sent.ok ? request('start_game') : sent;
+    },
+    pick: (turnId: number, attributeKey: string) => request('select_attribute', { turnId, attributeKey }),
+    leave,
+    /** From "session ended" to the start page. */
+    goToStart(): void {
+      change({ ended: null });
+      showPath(pathTo(null));
+    },
+  };
+
+  return {
+    actions,
+    read: (): RoomView => view,
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    /** For when the player looks at the page again. If a phone slept, this also finds out that the connection is dead. */
+    wakeUp: () => void (view.session && request('request_sync')),
+  };
+}
