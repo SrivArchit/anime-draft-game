@@ -1,0 +1,113 @@
+// npm run screens. Takes a picture of every page at every size, with made-up rooms.
+//
+//   npm run screens                  every page
+//   npm run screens -- draft         only pages with "draft" in their name
+//
+// The pictures go to client/browser-test/screens, which git ignores. It also says
+// which pages scroll sideways, at these sizes and on a 360px phone.
+
+import { mkdir, readdir, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { fileURLToPath } from 'node:url';
+import type { BrowserContext, Page } from 'playwright-core';
+import { Server } from 'socket.io';
+import { startChrome, startPage } from './browser.ts';
+import { makeConfig, makeScreens, otherCode, roomCode, type Screen } from './madeUpRooms.ts';
+
+const wanted = process.argv[2] ?? '';
+const sizes = [
+  { width: 1528, height: 732 },
+  { width: 1280, height: 800 },
+  { width: 768, height: 1024 },
+  { width: 390, height: 844 },
+];
+const smallest = { width: 360, height: 740 };
+const folder = fileURLToPath(new URL('./screens/', import.meta.url));
+
+// --- A stand-in for the game server. It shows one screen at a time -------------------
+
+let current: Screen | null = null;
+let isDown = false;
+const http = createServer((_request, response) => response.writeHead(503).end());
+const io = new Server(http);
+io.use((_socket, next) => (isDown ? next(new Error('down')) : next()));
+io.on('connection', (socket) => {
+  if (current?.ending) socket.emit('session_ended', { reason: current.ending });
+  else if (current?.state) socket.emit('room_state', current.state);
+});
+await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+
+const home = `http://localhost:${await startPage((http.address() as AddressInfo).port)}`;
+const { openWindow, problems } = await startChrome();
+
+/** A plain figure in the size that the link asks for, so a wrong crop is easy to see. */
+function drawPicture(url: string): string {
+  const [, width = '480', height = '640'] = /w_(\d+),h_(\d+)/.exec(url) ?? [];
+  const colours = ['#7b4fae', '#8b2635', '#5d5270', '#a96be4', '#4c4259'];
+  const colour = colours[Number(url.at(-1)) % colours.length];
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 100 ${(100 * Number(height)) / Number(width)}">
+    <rect width="100%" height="100%" fill="${colour}"/><circle cx="50" cy="42" r="20" fill="#e6d8ee"/><path d="M8 140c0-50 20-68 42-68s42 18 42 68z" fill="#15121b"/></svg>`;
+}
+
+async function prepare(window: BrowserContext, count: number): Promise<void> {
+  await window.route('**/api/config', (route) => route.fulfill({ json: makeConfig(count) }));
+  await window.route('https://res.cloudinary.com/**', (route) => {
+    const url = route.request().url();
+    if (url.endsWith('/missing')) return route.fulfill({ status: 404 });
+    return route.fulfill({ contentType: 'image/svg+xml', body: drawPicture(url) });
+  });
+}
+
+async function open(window: BrowserContext, screen: Screen): Promise<Page> {
+  current = screen;
+  isDown = false;
+  const page = await window.newPage();
+  if (screen.myId) {
+    const session = JSON.stringify({ roomCode, playerId: screen.myId, token: 'a'.repeat(43) });
+    await page.addInitScript((saved) => sessionStorage.setItem('anime-draft-session', saved), session);
+  }
+  await page.goto(screen.then === 'open another invite' ? `${home}/room/${otherCode}` : home);
+  await page.getByRole('heading', { level: 1 }).waitFor();
+  if (screen.then === 'ask to leave') await page.getByRole('button', { name: 'Leave match' }).click();
+  if (screen.then === 'lose connection') {
+    isDown = true;
+    io.disconnectSockets(true);
+    await page.getByText(/Reconnecting/).first().waitFor();
+  }
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(400); // pictures fade in
+  return page;
+}
+
+const overflow = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+await mkdir(folder, { recursive: true });
+for (const file of await readdir(folder)) if (file.includes(wanted)) await rm(folder + file);
+
+let pictures = 0;
+for (const count of [8, 9, 10]) {
+  const window = await openWindow();
+  await prepare(window, count);
+  for (const screen of makeScreens(count)) {
+    if (!screen.name.includes(wanted) || (count > 8 && !screen.everyCount)) continue;
+    const name = screen.everyCount ? `${screen.name}-${count}` : screen.name;
+    for (const size of [...sizes, smallest]) {
+      const page = await open(window, screen); // a new page each time, so every countdown starts again
+      await page.setViewportSize(size);
+      await page.waitForTimeout(100);
+      const tooWide = await overflow(page);
+      if (tooWide > 0) console.log(`${name} is ${tooWide}px too wide at ${size.width}px`);
+      if (size !== smallest) {
+        await page.screenshot({ path: `${folder}${name}-${size.width}x${size.height}.png`, fullPage: true });
+        pictures += 1;
+      }
+      await page.close();
+    }
+  }
+  await window.close();
+}
+for (const problem of new Set(problems)) console.log(`Error in the browser: ${problem}`);
+console.log(`Saved ${pictures} pictures in client/browser-test/screens.`);
+process.exit(pictures === 0 || problems.length > 0 ? 1 : 0);

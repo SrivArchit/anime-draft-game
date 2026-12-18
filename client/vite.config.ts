@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 
@@ -27,8 +28,7 @@ export default defineConfig(({ mode }) => {
   const server = `http://127.0.0.1:${PORT}`;
 
   return {
-    // Tailwind comes back in Phase 5b. It removes the browser's normal styles.
-    plugins: [react(), explainPhoneAddress],
+    plugins: [react(), tailwindcss(), explainPhoneAddress],
     server: {
       // The browser talks only to Vite, which passes these paths to our server.
       // Both apps then share one address, so no cross-site (CORS) setup is needed.

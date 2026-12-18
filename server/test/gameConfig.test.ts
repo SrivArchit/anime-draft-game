@@ -6,6 +6,14 @@ test('the configured attributes are valid', () => {
   assert.doesNotThrow(() => assertValidAttributes(attributes));
 });
 
+test('every attribute has its own kanji, and a description that fits on a small card', () => {
+  for (const { name, kanji, description } of attributes) {
+    assert.match(kanji, /^\p{Script=Han}$/u, name);
+    assert.ok(description.length <= 25, `${name}: ${description}`);
+  }
+  assert.equal(new Set(attributes.map(({ kanji }) => kanji)).size, attributes.length);
+});
+
 test('weights that do not add up to 100 are rejected', () => {
   const [first, ...rest] = attributes;
   assert.ok(first);

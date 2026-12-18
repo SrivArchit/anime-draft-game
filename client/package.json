@@ -8,6 +8,8 @@
     "dev:phone": "vite --host",
     "test": "node --test \"test/**/*.test.ts\"",
     "test:browser": "node --test \"browser-test/**/*.test.ts\"",
+    "fonts:kanji": "node scripts/build-kanji-font.ts",
+    "screens": "node browser-test/screens.ts",
     "build": "vite build",
     "typecheck": "tsc -p ."
   },
@@ -23,6 +25,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "playwright-core": "^1.66.0",
+    "subset-font": "2.10.0",
     "tailwindcss": "^4.3.5",
     "vite": "^8.4.3"
   }

@@ -1,5 +1,6 @@
 import type { RoomState } from '@anime-draft/shared';
 import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { CharacterPicture } from '../components/CharacterPicture.tsx';
 import { findLeaveWarning, LeaveButton } from '../components/LeaveButton.tsx';
 import { NoticeText } from '../components/NoticeText.tsx';
 import { PageHeading } from '../components/PageHeading.tsx';
@@ -30,7 +31,9 @@ export function DraftPage({ state, turn, myId }: { state: RoomState; turn: Turn;
       </div>
       <p>From {character.anime}</p>
       {isConnected && <TimeLeft turn={turn} username={player?.username ?? ''} />}
-      <img key={character.imageUrl} src={character.imageUrl} alt={character.name} width="180" height="240" />
+      <div className="h-60 w-45 border-[1.5px] border-line-2">
+        <CharacterPicture character={character} shape="card" />
+      </div>
 
       {/* The key gives every turn new buttons, without the last turn's error. */}
       {isMyTurn && <PickButtons key={turn.turnId} state={state} turn={turn} nextFocus={turnHeading} />}

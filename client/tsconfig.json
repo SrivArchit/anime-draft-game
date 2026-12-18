@@ -7,5 +7,5 @@
     "jsx": "react-jsx",
     "types": ["vite/client", "node"]
   },
-  "include": ["src", "test", "browser-test", "vite.config.ts"]
+  "include": ["src", "test", "browser-test", "scripts", "vite.config.ts"]
 }

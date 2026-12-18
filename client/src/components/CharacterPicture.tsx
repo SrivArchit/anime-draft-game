@@ -1,0 +1,36 @@
+import type { RoomState } from '@anime-draft/shared';
+import { useState } from 'react';
+import { initialsOf, pictureUrl, type PictureShape } from './pictureUrl.ts';
+
+type Character = RoomState['selections'][number]['character'];
+
+/**
+ * Fills the box it is in. The initials are always there, and the picture covers
+ * them when it has loaded. So a slow or missing picture never leaves a hole.
+ * The character's name must stand next to it, because a screen reader skips this.
+ */
+export function CharacterPicture({ character, shape }: { character: Character; shape: PictureShape }) {
+  const url = pictureUrl(character.imageUrl, shape);
+  return (
+    <div className="@container-[size] relative size-full overflow-hidden bg-bg-2" aria-hidden="true">
+      <div className="absolute inset-0 grid place-items-center font-display text-[max(13px,32cqmin)] leading-none text-line-2">
+        {initialsOf(character.name)}
+      </div>
+      {/* The key starts again for every picture, so an old one never stands in for a new one. */}
+      <Picture key={url} url={url} />
+    </div>
+  );
+}
+
+function Picture({ url }: { url: string }) {
+  const [hasLoaded, setHasLoaded] = useState(false);
+  return (
+    <img
+      src={url}
+      alt=""
+      draggable={false}
+      onLoad={() => setHasLoaded(true)}
+      className={`absolute inset-0 size-full object-cover transition-opacity duration-200 ${hasLoaded ? '' : 'opacity-0'}`}
+    />
+  );
+}

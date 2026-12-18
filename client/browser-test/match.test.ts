@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import type { BrowserContext, Page } from 'playwright-core';
+import { attributes } from '../../server/src/config/game.ts';
 import {
   button,
   countPicks,
@@ -25,6 +26,7 @@ const pagePort = await startPage(gamePort);
 const { openWindow, problems } = await startChrome();
 const home = `http://localhost:${pagePort}`;
 const limit = { timeout: 120_000 };
+const slots = attributes.length; // each player fills this many
 
 afterEach(() => assert.deepEqual(problems.splice(0), [], 'the browser console has errors'));
 
@@ -106,7 +108,7 @@ test('a full match in three tabs, with a click at 0 seconds and a pick by the se
   const focused = await rin.evaluate(() => document.activeElement?.tagName);
   assert.equal(focused, 'H2', 'the focus must not be lost with the buttons');
 
-  for (let picks = 2; picks < 22; picks += 1) await pick(pages);
+  for (let picks = 2; picks < 3 * slots - 2; picks += 1) await pick(pages);
 
   // Archit has picked everything and the others have not, so the warnings differ.
   const [archit, second] = pages as [Page, Page, Page];
@@ -221,7 +223,7 @@ test('a server restart in the middle of a match', limit, async () => {
     await until('everyone to return', async () => (await page.getByText(/Reconnecting|Paused/).count()) === 0);
   }
   assert.deepEqual(await Promise.all(pages.map(turnOn)), turns);
-  for (let picks = 4; picks < 24; picks += 1) await pick(pages);
+  for (let picks = 4; picks < 3 * slots; picks += 1) await pick(pages);
   for (const page of pages) await heading(page, 'Results').waitFor();
   await window.close();
 });
@@ -362,14 +364,14 @@ test('a whole match with only the keyboard', limit, async () => {
   assert.equal(await archit.evaluate(() => document.activeElement?.textContent), 'Leave match');
   await archit.keyboard.press('Control+Home');
 
-  for (let picks = 0; picks < 16; picks += 1) {
+  for (let picks = 0; picks < 2 * slots; picks += 1) {
     const active = await findActive(pages);
     await active.bringToFront();
     const name = await freeButtons(active).first().innerText();
     await tabTo(active, name);
     await active.keyboard.press('Enter');
-    if (picks < 15) await waitForPicks(pages, picks + 1);
-    if (picks < 14) assert.equal(await focusedTag(active), 'H2', 'the focus moves on with the turn');
+    if (picks < 2 * slots - 1) await waitForPicks(pages, picks + 1);
+    if (picks < 2 * slots - 2) assert.equal(await focusedTag(active), 'H2', 'the focus moves on with the turn');
   }
   for (const page of pages) await heading(page, 'Results').waitFor();
   assert.equal(await focusedTag(archit), 'H1');

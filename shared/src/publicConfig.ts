@@ -10,6 +10,8 @@ export const publicConfigSchema = z.strictObject({
       key: z.string(),
       name: z.string(),
       description: z.string(),
+      /** One kanji, as decoration. The English name is always shown too. */
+      kanji: z.string().regex(/^\p{Script=Han}$/u),
     }),
   ),
   animeCategories: z.array(
@@ -24,6 +26,8 @@ export const publicConfigSchema = z.strictObject({
     turnSeconds: z.array(z.number().int()),
     minPoolSize: z.number().int(),
   }),
+  /** How long a lost player's seat is held. After a server restart it is longer. */
+  reconnectSeconds: z.number().int(),
 });
 
 // z.infer builds the TypeScript type from the schema, so the two never disagree.

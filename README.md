@@ -2,7 +2,7 @@
 
 A real-time multiplayer game where 2 to 4 players draft single attributes from random anime characters.
 
-**Status:** you can play whole matches in the browser (Phase 5a). The pages are plain on purpose, because the visual design comes next (Phase 5b).
+**Status:** you can play whole matches in the browser. The visual design is being added now (Phase 5b), so most pages still look plain.
 
 ## Set up
 
@@ -46,6 +46,9 @@ Columns: `Id`, `Anime Name`, `Name`, `Strength`, `Speed`, `Durability`, `Abiliti
 | --- | --- |
 | `npm run dev` | Starts the server and the page, and restarts them when you edit code |
 | `npm test` | Runs the tests |
+| `npm run test:browser` | Plays the game in real Chrome. Takes about 2 minutes |
+| `npm run screens` | Takes a picture of every page at four sizes |
+| `npm run fonts:kanji` | Makes the small kanji font again, after a kanji changed |
 | `npm run typecheck` | Finds type mistakes in all three folders |
 | `npm run build` | Builds the page for production |
 | `npm run characters:check` | Checks your sheet and changes nothing |
@@ -65,6 +68,7 @@ Columns: `Id`, `Anime Name`, `Name`, `Strength`, `Speed`, `Durability`, `Abiliti
 | `server/src/sockets/` | Socket.IO setup |
 | `server/scripts/` | Character import |
 | `client/src/` | The React page |
+| `client/fonts/` | The full display font, which the kanji font is made from. Players never download it |
 
 ## Keep private
 

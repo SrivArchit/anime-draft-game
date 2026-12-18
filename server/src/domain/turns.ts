@@ -50,7 +50,8 @@ export function startMatch(setup: MatchSetup, now: number, randomInt: RandomInt)
   const match: Match = {
     status: 'in_progress',
     turnMs: setup.turnSeconds * 1_000 + timing.turnBufferMs,
-    attributes: structuredClone(setup.attributes), // a copy, so later edits can't change this match
+    // A copy, so later edits can't change this match. The kanji stays behind.
+    attributes: setup.attributes.map(({ key, name, description, weight }) => ({ key, name, description, weight })),
     pool: [...setup.pool],
     poolTotals,
     poolSize: setup.pool.length,

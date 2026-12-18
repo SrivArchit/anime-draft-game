@@ -1,6 +1,6 @@
 import { healthSchema, publicConfigSchema, type Health, type PublicConfig } from '@anime-draft/shared';
 import express, { type ErrorRequestHandler } from 'express';
-import { attributes, lobbyOptions } from '../config/game.ts';
+import { attributes, lobbyOptions, timing } from '../config/game.ts';
 import { errorText } from '../errorText.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
 
@@ -26,9 +26,10 @@ export function createApp({ catalogue, isDatabaseConnected }: AppOptions) {
   app.get('/api/config', (_request, response) => {
     const config: PublicConfig = {
       // Copy fields by name. Spreading the whole attribute would leak its weight.
-      attributes: attributes.map(({ key, name, description }) => ({ key, name, description })),
+      attributes: attributes.map(({ key, name, description, kanji }) => ({ key, name, description, kanji })),
       animeCategories: catalogue.categories,
       lobbyOptions,
+      reconnectSeconds: timing.graceMs / 1_000,
     };
     response.json(publicConfigSchema.parse(config));
   });

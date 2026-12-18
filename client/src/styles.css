@@ -1,0 +1,107 @@
+@import 'tailwindcss';
+@import './fonts/fonts.css';
+
+/* The colours and fonts from DESIGN.md. Nothing else in the app names a colour. */
+:root {
+  --bg: #09080d;
+  --bg-2: #15121b;
+  --card: #1c1823;
+  --purple: #a96be4;
+  --crimson: #8b2635;
+  --highlight: #c69aff;
+  --text: #f4edf9;
+  --text-2: #9b91a4;
+  --line: #4a4057;
+  --line-2: #80699a;
+  --mute: #2f2839;
+
+  color-scheme: dark;
+}
+
+/* Turns them into Tailwind classes, such as bg-card and font-display. Tailwind's own
+   colours are removed, so a class can't bring in one that isn't in DESIGN.md. */
+@theme inline {
+  --color-*: initial;
+  --color-bg: var(--bg);
+  --color-bg-2: var(--bg-2);
+  --color-card: var(--card);
+  --color-purple: var(--purple);
+  --color-crimson: var(--crimson);
+  --color-highlight: var(--highlight);
+  --color-text: var(--text);
+  --color-text-2: var(--text-2);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --color-mute: var(--mute);
+
+  --font-display: 'Dela Gothic One', 'Arial Black', sans-serif;
+  --font-body: 'Zen Kaku Gothic New', system-ui, sans-serif;
+
+  /* Under 620px is a phone. */
+  --breakpoint-*: initial;
+  --breakpoint-tablet: 620px;
+  --breakpoint-desktop: 1024px;
+}
+
+@layer base {
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 500 16px / 1.45 var(--font-body);
+    font-synthesis: none;
+    overflow-wrap: break-word; /* a name can be 16 wide letters without a space */
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    line-height: 1.1;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--highlight);
+    outline-offset: 3px;
+  }
+
+  /* Headings take the focus so a screen reader starts there. Nobody can press them. */
+  :is(h1, h2):focus-visible {
+    outline: none;
+  }
+
+  dialog {
+    margin: auto;
+  }
+}
+
+/* Until its own step of Phase 5b, a page has only these. Remove each one with the last page that needs it. */
+@layer base {
+  #root {
+    padding: 16px;
+  }
+
+  h1 {
+    font-size: 32px;
+  }
+
+  h2 {
+    margin-top: 20px;
+    font-size: 22px;
+  }
+
+  button,
+  input,
+  select,
+  dialog {
+    margin: 4px 0;
+    border: 1.5px solid var(--line-2);
+    border-radius: 3px;
+    background: var(--card);
+    padding: 6px 12px;
+    color: var(--text);
+  }
+
+  :disabled {
+    opacity: 0.5;
+  }
+}

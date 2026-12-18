@@ -140,7 +140,8 @@ function setUp(seed: number, coverage: Coverage): Simulation {
 
   const sim: Simulation = {
     match: startMatch(setup, now, randomInt),
-    attributes: structuredClone(attributes),
+    // Everything that a match keeps. The config also has a kanji, which is only for the page.
+    attributes: attributes.map(({ key, name, description, weight }) => ({ key, name, description, weight })),
     pool: structuredClone(pool),
     randomInt,
     now,

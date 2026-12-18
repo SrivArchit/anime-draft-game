@@ -34,9 +34,10 @@ async function visitAll({ visit }: World): Promise<void> {
   const [health, config] = pages.map(({ body }) => body);
   assert.deepEqual(JSON.parse(health ?? ''), { status: 'ok', database: 'connected', characters: pool.length });
   assert.deepEqual(JSON.parse(config ?? ''), {
-    attributes: realAttributes.map(({ key, name, description }) => ({ key, name, description })),
+    attributes: realAttributes.map(({ key, name, description, kanji }) => ({ key, name, description, kanji })),
     animeCategories: catalogue.categories,
     lobbyOptions,
+    reconnectSeconds: timing.graceMs / 1_000,
   });
 }
 
@@ -207,7 +208,7 @@ socketTest('matches B and C: an auto-pick, a return, a closed tab, a forfeit and
     const isFull = b.picks.filter(({ playerId }) => playerId === archit.session.playerId).length === attributes.length;
     if (isFull && !hasArchitLeft) {
       await look(b);
-      assert.equal(b.picks.length, 22, 'two turns must be left');
+      assert.equal(b.picks.length, 3 * attributes.length - 2, 'two turns must be left');
       await drop(world, archit);
       hasArchitLeft = true;
     }

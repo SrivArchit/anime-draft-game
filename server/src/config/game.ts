@@ -9,17 +9,24 @@ export type Attribute = {
   weight: number;
 };
 
+/** The kanji is only decoration, so matches don't use or save it. */
+export type ConfiguredAttribute = Attribute & { kanji: string };
+
 // The weights are placeholders until the real ratings are filled in.
 // If this repository becomes public, move the final weights out of this file.
-export const attributes: Attribute[] = [
-  { key: 'strength', name: 'Strength', weight: 14, description: 'Raw physical power' },
-  { key: 'speed', name: 'Speed', weight: 13, description: 'How fast the character travels' },
-  { key: 'durability', name: 'Durability', weight: 13, description: 'How much damage they can take and keep going' },
-  { key: 'abilities', name: 'Abilities', weight: 16, description: 'Power and range of their special techniques' },
-  { key: 'support', name: 'Support', weight: 10, description: "Healing, emotional support, boosting allies' power, and teamwork" },
-  { key: 'iq', name: 'IQ', weight: 12, description: 'Knowledge, planning and deduction outside a fight' },
-  { key: 'battleIq', name: 'Battle IQ', weight: 14, description: 'Tactics and adapting during a fight' },
-  { key: 'aura', name: 'Aura', weight: 8, description: 'Charisma and presence' },
+//
+// The descriptions have to fit on a small card, so keep them to about 25 letters.
+// docs/design.md has the full guide for rating characters.
+// After changing a kanji, run "npm run fonts:kanji".
+export const attributes: ConfiguredAttribute[] = [
+  { key: 'strength', name: 'Strength', kanji: '力', weight: 14, description: 'Raw physical power' },
+  { key: 'speed', name: 'Speed', kanji: '速', weight: 13, description: 'How fast they travel' },
+  { key: 'durability', name: 'Durability', kanji: '耐', weight: 13, description: 'How much they can take' },
+  { key: 'abilities', name: 'Abilities', kanji: '技', weight: 16, description: 'Special techniques' },
+  { key: 'support', name: 'Support', kanji: '援', weight: 10, description: 'Healing and teamwork' },
+  { key: 'iq', name: 'IQ', kanji: '知', weight: 12, description: 'Knowledge and planning' },
+  { key: 'battleIq', name: 'Battle IQ', kanji: '戦', weight: 14, description: 'Tactics in a fight' },
+  { key: 'aura', name: 'Aura', kanji: '気', weight: 8, description: 'Charisma and presence' },
 ];
 
 export const lobbyOptions = {

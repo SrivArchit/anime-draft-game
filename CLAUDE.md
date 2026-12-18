@@ -21,7 +21,16 @@ Read `docs/design.md` before changing game behaviour. It holds the approved rule
 4. Backend game: done
 5. Frontend screens. Read the notes for Phase 5 in `docs/design.md` first
    - 5a: done. Every page works, but plain and unstyled
-   - 5b: the visual design, once I have chosen it
+   - 5b: the visual design, on the `phase-5b` branch. Step 1 of 9 is done. Stop for my review after each step:
+     1. Colours, fonts, kanji, pictures, screenshots
+     2. Sky and moon, and the version without WebGL
+     3. Landing
+     4. Lobby
+     5. Draft
+     6. Card arrival and flight
+     7. Lost connection, returning, session ended, Leave dialog, other-room notice
+     8. Results
+     9. Final pass: a real phone, and real pictures with `g_face`, `g_auto` and `g_north` compared
 6. Testing
 7. Deployment
 
@@ -30,6 +39,8 @@ Read `docs/design.md` before changing game behaviour. It holds the approved rule
 - `npm run dev` starts the server on port 4000 and the page on http://localhost:5173
 - `npm run dev:phone` does the same, but phones on the same Wi-Fi can open the page too
 - `npm run test:browser` plays the game in real Chrome, with files instead of Atlas. It takes about 2 minutes. Run it after every change to the page
+- `npm run screens` takes a picture of every page at four sizes, with 8, 9 and 10 attributes. It takes about 3 minutes. Add `-- draft` for only the pages with that word in their name
+- `npm run fonts:kanji` makes the small kanji font again. Run it after changing a kanji
 - `npm test` runs the tests with Node's built-in test runner. It may take up to 30 seconds
 - `npm run typecheck` checks all three folders
 - `npm run characters:check`, `characters:import` and `characters:sample` handle the character sheet
@@ -48,11 +59,12 @@ Run `npm test` and `npm run typecheck` before saying something is finished.
 
 ## UI design
 
-`DESIGN.md` is the visual design, which isn't final yet. `docs/design.md` is the game rules.
+`DESIGN.md` is the final visual design. `docs/design.md` is the game rules. Windows ignores letter case, so never put a `DESIGN.md` inside `docs/`: it would replace the rules.
 
-- Phase 5a has no visual design: plain HTML with no colours, animation or Three.js.
-- From 5b on, all UI work follows `DESIGN.md`, even if a design skill suggests something else.
+- All UI work follows `DESIGN.md`, even if a design skill suggests something else.
 - Use Hallmark only for audits.
+- Never assume eight attributes. Every layout works for 8 to 10.
+- Colours come only from `client/src/styles.css`, and how pictures are cut only from `client/src/components/pictureUrl.ts`.
 
 ## Rules that must never break
 

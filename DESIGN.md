@@ -39,16 +39,20 @@ Everything is flat colour, like ink artwork. There is no glow, blur, glass or so
 - Text is never crimson. Crimson is only a fill, with `--text` on it.
 - Display face for titles, names, attribute names, scores, the timer and the room code. Body face, weights 500 and 700, for the rest. Sentence case. Nothing under 13px.
 - Corners are square or 3px. Cards and panels have three punched holes at the top, like animation paper, and the background shows through them.
-- Host both fonts with the app. Both use the SIL Open Font License. Each attribute also shows one kanji, so subset the display font to exactly the kanji in use, and rebuild the subset when attributes change.
+- Host both fonts with the app. Both use the SIL Open Font License. Each attribute also shows one kanji, so the app has a small font with exactly the kanji in use. `npm run fonts:kanji` makes it again when they change, and `npm test` fails if it's out of date.
 
 ## Attributes come from the server
 
 The number of attributes, their names, descriptions and kanji come from `/api/config`. Never hard-code eight. Layouts must work for 8 to 10 attributes.
 
+A match keeps the attributes it started with. So during a match the list, names and descriptions come from `room_state`, and only the kanji comes from `/api/config`.
+
+The crystal and the small octagon are the exception. They are decoration with eight faces, whatever the number of attributes.
+
 ## Cards
 
 - **Character card:** portrait, 3:4. The Cloudinary picture fills the frame with a thin `--line-2` border, and the name and anime sit below it on `--card`.
-- **Cropping:** ask Cloudinary for a face-centred crop (`c_fill,g_face`), at 3:4 for cards and square for the small cells.
+- **Cropping:** ask Cloudinary for a face-centred crop (`c_fill,g_face`), at 3:4 for cards and square for the small cells. The crop is set in one place, `client/src/components/pictureUrl.ts`. Face detection may miss drawn faces, so compare `g_face`, `g_auto` and `g_north` on real pictures before 5b ends.
 - **While a picture loads, or if it fails:** show the frame in `--bg-2` with the character's initials. Never a stock picture.
 - **Slot, open on your turn:** `--card` with a `--purple` border, the kanji large in `--highlight`, the attribute name and a short description.
 - **Slot, aimed at:** the slot rises, fills with `--highlight`, shows the current character's picture inside, and says "Take this".
@@ -59,11 +63,11 @@ The number of attributes, their names, descriptions and kanji come from `/api/co
 
 | Screen | Layout |
 | --- | --- |
-| Landing | The crystal logo in front of the moon, with a fan of cards behind it. The title runs across the bottom, with one strip below it: name, Create room, room code, Join room. |
-| Lobby | Panel on the left: huge room code, Copy invite link, Leave room, one box per seat, settings, Start match and the "keep this page open" note. On the right, a face-down deck in front of the moon. Guests see the settings but can't change them. |
+| Landing | The crystal logo in front of the moon, with a fan of cards behind it: one for each attribute, with its kanji and name. No characters, because there are no real ones to show before a match. The title runs across the bottom, with one strip below it: name, Create room, room code, Join room. |
+| Lobby | Panel on the left: huge room code, Copy room code, Copy invite link, Leave room, one box per seat, settings, Start match and the "keep this page open" note. On the right, a face-down deck in front of the moon. Guests see the settings but can't change them. A taken seat says "Host" or "Joined", never "Ready", because there is no ready button. The invite link's text shows only when the browser blocks copying. |
 | Draft | Your friends' builds top left, one row each with a small cell per attribute. The character card in the middle, in front of the moon. Status, seconds and Leave match top right. Your hand of slots along the bottom. Nothing scrolls on a 1528 x 732 window. |
 | Friend's turn | Their row is highlighted. Your slots are muted. The card they just took flies to their row while the next turn is already showing. A short line says what they took. |
-| You lost connection | The whole scene loses its colour and turns grey. Panel with the countdown. Colour comes back when you return. |
+| You lost connection | The whole scene loses its colour and turns grey. Panel with "Reconnecting. Your seat is held for about 10 seconds." The 10 comes from `/api/config`. No countdown, because the page can't know the server's exact time. It keeps trying, and says that you forfeited only when the server says so. Colour comes back when you return. |
 | Session ended | The same grey scene and panel, with the message from `docs/design.md` and one button, "Back to start". |
 | Results | Panel with "You win" or the winner's name, and every player's score. The winner's cards are dealt out below. Clicking a player shows their cards. Best and weakest pick are marked on the cards as words. A walkover shows no scores. A draw says "It's a draw". There's no rematch yet, so the button is "Back to start". |
 

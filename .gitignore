@@ -8,3 +8,6 @@ dist/
 # The real character sheet holds the hidden ratings. Never commit it.
 server/data/*
 !server/data/characters.sample.csv
+
+# Made by npm run screens
+client/browser-test/screens/

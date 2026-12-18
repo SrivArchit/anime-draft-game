@@ -1,0 +1,8 @@
+/* Made by "npm run fonts:kanji". Don't edit it by hand. */
+@font-face {
+  font-family: 'Dela Gothic One';
+  font-weight: 400;
+  font-display: swap;
+  src: url('./dela-gothic-kanji.woff2') format('woff2');
+  unicode-range: U+529B, U+6226, U+6280, U+63F4, U+6C17, U+77E5, U+8010, U+901F;
+}

@@ -1,0 +1,180 @@
+// Rooms for the screenshots, one for each thing a page can show. The names are the
+// longest that can happen, and every room has to pass the server's own check.
+
+import { roomStateSchema, type PublicConfig, type RoomState, type SessionEnded } from '@anime-draft/shared';
+import { attributes as realAttributes, lobbyOptions, timing } from '../../server/src/config/game.ts';
+
+export type Screen = {
+  name: string;
+  /** With 8, 9 and 10 attributes. The other screens look the same with any number. */
+  everyCount?: boolean;
+  /** Who is looking. Without it, the page is in no room. */
+  myId?: string;
+  state?: RoomState;
+  ending?: SessionEnded['reason'];
+  /** What to do before the picture is taken. */
+  then?: 'lose connection' | 'ask to leave' | 'open another invite';
+};
+
+export const roomCode = 'K7MPQ2';
+export const otherCode = 'W4XYZ9';
+
+const me = 'p_aaaaaaaaaa';
+const friends = ['p_bbbbbbbbbb', 'p_cccccccccc', 'p_dddddddddd'];
+const usernames = ['Archit', 'Kabir', 'WWWWWWWWWWWWWWWW', 'Mei'];
+
+// Until the real ones exist. Their kanji aren't in the app's font, so they look a little different.
+const extras = [
+  { key: 'willpower', name: 'Willpower', description: 'Never giving up', kanji: '志' },
+  { key: 'stamina', name: 'Stamina', description: 'How long they can fight', kanji: '体' },
+];
+
+export function makeConfig(count: number): PublicConfig {
+  const real = realAttributes.map(({ key, name, description, kanji }) => ({ key, name, description, kanji }));
+  const anime = ['Naruto', 'One Piece', 'Bleach', 'Attack on Titan', 'Hunter x Hunter', 'Special Mentions'];
+  return {
+    attributes: [...real, ...extras].slice(0, count),
+    animeCategories: anime.map((name) => ({ key: name.toLowerCase().replaceAll(' ', '-'), name, characterCount: 24 })),
+    lobbyOptions,
+    reconnectSeconds: timing.graceMs / 1_000,
+  };
+}
+
+const characters = [
+  ['Nico Robin', 'One Piece'],
+  ['Bertholdt Hoover (Colossal Titan)', 'Attack on Titan'],
+  ['Tony Tony Chopper', 'One Piece'],
+  ['L', 'Death Note'],
+  ['Minato Namikaze', 'Naruto'],
+  ['Missing Picture', 'Special Mentions'],
+].map(([name = '', anime = ''], index) => ({
+  characterId: `made-up-${index}`,
+  name,
+  anime,
+  // The form that the import script saves. screens.ts draws a stand-in for it.
+  imageUrl: `https://res.cloudinary.com/demo/image/upload/c_limit,w_480/f_auto,q_auto/v1/${name === 'Missing Picture' ? 'missing' : index}`,
+}));
+const character = (index: number) => characters[index % characters.length]!;
+
+export function makeScreens(count: number): Screen[] {
+  const config = makeConfig(count);
+  const attributes = config.attributes.map(({ key, name, description }) => ({ key, name, description }));
+  const keys = attributes.map(({ key }) => key);
+
+  const players: RoomState['players'] = [me, ...friends].map((playerId, seat) => ({
+    playerId,
+    username: usernames[seat] ?? '',
+    seat,
+    status: 'active',
+    connection: 'connected',
+    graceRemainingMs: null,
+  }));
+
+  /** Every player gets this many picks, not all in the same order. */
+  const picks = (each: number): RoomState['selections'] =>
+    Array.from({ length: each * 4 }, (_, turn) => ({
+      turnId: turn + 1,
+      playerId: players[turn % 4]!.playerId,
+      attributeKey: keys[((turn % 4) * 2 + Math.floor(turn / 4) * (count % 3 === 0 ? 1 : 3)) % count]!,
+      character: character(turn + Math.floor(turn / 4)),
+      source: turn === 6 ? 'auto' : 'manual',
+    }));
+
+  const base: RoomState = {
+    version: 1,
+    roomCode,
+    status: 'lobby',
+    hostId: me,
+    settings: { maxPlayers: 4, turnSeconds: 15, animeCategories: config.animeCategories.map(({ key }) => key) },
+    attributes,
+    players,
+    turn: null,
+    selections: [],
+    results: null,
+  };
+
+  const lobby = (changes: Partial<RoomState> = {}): RoomState => ({ ...base, players: players.slice(0, 3), ...changes });
+
+  function draft(playerId: string, remainingMs: number, changes: Partial<RoomState> = {}, paused = false): RoomState {
+    const selections = changes.selections ?? picks(3);
+    const filled = selections.filter((pick) => pick.playerId === playerId).map(({ attributeKey }) => attributeKey);
+    const turn = {
+      turnId: selections.length + 1,
+      playerId,
+      character: character(paused ? 5 : playerId === me ? 1 : 0), // 5 has no picture
+      availableAttributes: keys.filter((key) => !filled.includes(key)),
+      remainingMs,
+      paused,
+    };
+    return { ...base, status: 'in_progress', selections, turn, ...changes };
+  }
+
+  function results(changes: Partial<NonNullable<RoomState['results']>> = {}): RoomState {
+    const ranking = players.map(({ playerId }, index) => ({
+      playerId,
+      rank: index + 1,
+      score: [7342, 7018, 7002, 6895][index] ?? 0,
+      bestAttribute: keys[6] ?? null,
+      weakestAttribute: keys[2] ?? null,
+    }));
+    const state = { endReason: 'completed' as const, winnerIds: [me], ranking, ...changes };
+    return { ...base, status: state.endReason === 'abandoned' ? 'abandoned' : 'finished', selections: picks(count), results: state };
+  }
+  const noScore = { score: null, bestAttribute: null, weakestAttribute: null };
+  const lost = (id: string, changes: Partial<RoomState['players'][number]>) =>
+    players.map((player) => (player.playerId === id ? { ...player, ...changes } : player));
+  const [kabir = '', long = ''] = friends;
+
+  const screens: Screen[] = [
+    { name: 'landing', everyCount: true },
+    { name: 'lobby-host', myId: me, state: lobby() },
+    { name: 'lobby-guest', myId: kabir, state: lobby() },
+    { name: 'draft-your-turn', everyCount: true, myId: me, state: draft(me, 11_900) },
+    { name: 'draft-last-second', everyCount: true, myId: me, state: draft(me, 1_900) },
+    { name: 'draft-friend', everyCount: true, myId: me, state: draft(long, 8_900) },
+    {
+      name: 'draft-paused',
+      myId: me,
+      state: draft(kabir, 6_000, { players: lost(kabir, { connection: 'reconnecting', graceRemainingMs: 7_900 }) }, true),
+    },
+    { name: 'draft-forfeited', myId: me, state: draft(kabir, 8_900, { players: lost(long, { status: 'forfeited', connection: 'offline' }) }) },
+    { name: 'draft-leave', myId: me, state: draft(kabir, 8_900), then: 'ask to leave' },
+    { name: 'draft-other-room', myId: me, state: draft(me, 11_900), then: 'open another invite' },
+    { name: 'lost-connection', myId: me, state: draft(me, 11_900), then: 'lose connection' },
+    { name: 'returning', myId: me },
+    { name: 'session-ended', myId: me, ending: 'FORFEITED' },
+    { name: 'results-win', everyCount: true, myId: me, state: results() },
+    { name: 'results-lose', myId: kabir, state: results() },
+    {
+      name: 'results-draw',
+      myId: me,
+      state: results({
+        winnerIds: [me, kabir],
+        ranking: results().results!.ranking.map((entry, index) => (index < 2 ? { ...entry, rank: 1, score: 7342 } : entry)),
+      }),
+    },
+    {
+      name: 'results-walkover',
+      myId: me,
+      state: {
+        ...results({
+          endReason: 'walkover',
+          ranking: players.map(({ playerId }, index) => ({ playerId, rank: index === 0 ? 1 : null, ...noScore })),
+        }),
+        players: players.map((player) => (player.playerId === me ? player : { ...player, status: 'forfeited', connection: 'offline' })),
+        selections: picks(3),
+      },
+    },
+    {
+      name: 'results-abandoned',
+      myId: me,
+      state: {
+        ...results({ endReason: 'abandoned', winnerIds: [], ranking: players.map(({ playerId }) => ({ playerId, rank: null, ...noScore })) }),
+        players: players.map((player) => ({ ...player, status: 'forfeited', connection: 'offline' })),
+        selections: picks(3),
+      },
+    },
+  ];
+  for (const { state } of screens) if (state) roomStateSchema.parse(state);
+  return screens;
+}

@@ -1,6 +1,6 @@
 # Anime Attribute Drafting Game: Phase 2 technical design
 
-Last updated 16 December 2026.
+Last updated 18 December 2026.
 
 The game runs on one Node.js server that holds every live match in memory, decides every rule, and saves each match to MongoDB after every turn. Clients send requests and draw what the server sends back.
 
@@ -30,20 +30,20 @@ Those rules leave eight cases open. All eight answers below are approved, and th
 
 ### Attributes
 
-The attributes come from the columns of the character sheet. The descriptions below keep every character rated the same way and tell players what they are picking.
+The attributes come from the columns of the character sheet. "What to rate" keeps every character rated the same way. Players see the short description, because it has to fit on a small card, and one kanji as decoration.
 
-| Attribute | Key | What to rate |
-| --- | --- | --- |
-| Strength | `strength` | Raw physical power |
-| Speed | `speed` | Movement speed: how fast the character travels |
-| Durability | `durability` | How much damage they can take and keep going |
-| Abilities | `abilities` | Power and range of their special techniques |
-| Support | `support` | Healing, emotional support, boosting allies' power, and teamwork |
-| IQ | `iq` | Knowledge, planning and deduction outside a fight |
-| Battle IQ | `battleIq` | Tactics and adapting during a fight |
-| Aura | `aura` | Charisma and presence. Sung Jinwoo is 100, while Tenten is 10 to 20. |
+| Attribute | Key | Kanji | What players see | What to rate |
+| --- | --- | --- | --- | --- |
+| Strength | `strength` | 力 | Raw physical power | Raw physical power |
+| Speed | `speed` | 速 | How fast they travel | Movement speed: how fast the character travels |
+| Durability | `durability` | 耐 | How much they can take | How much damage they can take and keep going |
+| Abilities | `abilities` | 技 | Special techniques | Power and range of their special techniques |
+| Support | `support` | 援 | Healing and teamwork | Healing, emotional support, boosting allies' power, and teamwork |
+| IQ | `iq` | 知 | Knowledge and planning | Knowledge, planning and deduction outside a fight |
+| Battle IQ | `battleIq` | 戦 | Tactics in a fight | Tactics and adapting during a fight |
+| Aura | `aura` | 気 | Charisma and presence | Charisma and presence. Sung Jinwoo is 100, while Tenten is 10 to 20. |
 
-The count and weights live in one config file, so changing them touches no game code.
+The count and weights live in one config file, so changing them touches no game code. A new attribute also needs a column in the character sheet, with a rating for every character. The kanji isn't part of a match, so it is never saved and isn't in `room_state`.
 
 ## Architecture
 
@@ -83,7 +83,7 @@ The game rules are plain functions with no sockets, database or clock inside the
 - **Addresses:** the store's data decides which page shows, not the address. An invite link only fills in the room code. A tab that is already in a room stays there, and the page offers to leave it for the other one.
 - **Rules:** none. The server sends the list of available attributes, so the client never works it out.
 - **Countdown:** starts from the `remainingMs` in each update and is only a display. When it shows 0, the pick buttons stay active until the next `room_state` arrives, because the server still accepts picks during the hidden 1.5-second buffer.
-- **Images:** each one loads when its character appears, then stays cached. At 40 KB per image, a match downloads 1.25 MB at most. Preloading a 300-character pool would cost every player about 12 MB.
+- **Images:** each one loads when its character appears, then stays cached. The page asks Cloudinary for two crops of it: 480 x 640 for cards, and 160 x 160 for small cells. At 40 KB per image, a match downloads 1.25 MB at most. Preloading a 300-character pool would cost every player about 12 MB.
 
 ## Game lifecycle
 
@@ -548,7 +548,7 @@ The schema also checks that there is a turn only while the match is in progress,
 
 | Endpoint | Returns |
 | --- | --- |
-| `GET /api/config` | Attribute names and descriptions, anime categories with character counts, and the allowed settings. No ratings or weights. |
+| `GET /api/config` | Attribute names, descriptions and kanji, anime categories with character counts, the allowed settings, and how many seconds a lost player's seat is held. No ratings or weights. |
 | `GET /api/health` | Server status, for the host's health check |
 
 "All Anime" is a shortcut in the interface that selects every category. The server only ever sees a list of categories.
@@ -663,7 +663,7 @@ Showing:
 
 - Leave asks for confirmation only during a match:
   - With attributes still to pick: "You'll forfeit and can't come back."
-  - With all eight picked: "You'll still be ranked, but you can't come back to see the results."
+  - With every attribute picked: "You'll still be ranked, but you can't come back to see the results."
 - Copying needs `https` or `localhost`. Anywhere else the Copy button selects the text instead.
 - At `localhost`, the lobby says that the invite link only works on this computer.
 - The lobby warns players to keep the page open, because a locked phone forfeits after about 20 seconds.
@@ -671,7 +671,8 @@ Showing:
 - Divide a score by 100. In a walkover, and for players who forfeited, the score and both pick labels are null.
 - A paused turn has `paused: true`, and its time left stands still.
 - A player with a full profile can be `offline` and still be ranked. Don't show them as out of the match.
-- `DESIGN.md` lists the screens that have no design yet: create and join, lobby, reconnecting, and session ended. Ask before building them.
+- When this player's own connection is lost, the page says "Reconnecting. Your seat is held for about 10 seconds.", with the number from `/api/config`. It shows no countdown, because it can't know when the server noticed. It says that the player forfeited only after the server's `session_ended`.
+- `DESIGN.md` describes how every screen looks.
 
 ## Notes for Phase 7 (deployment)
 
@@ -716,6 +717,7 @@ anime-draft/
     pages/                  landing and room
     components/             cards, timer, profiles, history
     room/                   socket connection and room store
+    fonts/                  the fonts that the page uses
 ```
 
 The `shared` folder is the reason for using one repository. Both apps import the same event definitions from it.
