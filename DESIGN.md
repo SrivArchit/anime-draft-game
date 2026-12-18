@@ -4,117 +4,106 @@ The locked look of the game. Every screen follows this file, and so does every d
 
 This file is only about how the game looks. The game rules are in `docs/design.md`. If the two disagree, the rules win.
 
-**Working example:** open `docs/ui-concept/index.html` in a browser and play it. Match its look and behaviour. It is a demo with fake data, so don't copy its game logic or its sample scores.
+**References:** `docs/ui-concept/screens/` has a picture of each main screen at 1528 x 732 (Archit's laptop window) and on a 390 x 844 phone. `docs/ui-concept/mock.html#draft` draws them in a browser. Change `#draft` to `#home`, `#lobby`, `#rival`, `#last`, `#end`, `#pdraft`, `#pend` or `#phome`. Reuse its sky shader. Its characters, names, scores and room code are made up, so never copy them.
 
 ## The idea
 
-Your draft is an object you build. Each player has a **core**: a glass octahedron with eight faces, one for each attribute. A pick lights one face. Behind the core hangs a red **sun**, and the sun is the turn timer: it goes into eclipse as time runs out.
+**Every pick is a card.** Each turn a character card stands in front of the moon. Taking an attribute sends the card into that slot of your hand. By the end, your hand holds one card per attribute, and that is your fighter.
 
-These two things are what people should remember. Everything else stays quiet.
+**The moon is the timer.** A dark shadow crosses it as the turn runs out. In the last seconds the ring around it, the clouds and the timer panel turn crimson.
 
-- Genre: atmospheric. Theme: custom. Dark in both light and dark mode.
-- Feeling: a Japanese film poster at night, not a tech dashboard.
+Everything is flat colour, like ink artwork. There is no glow, blur, glass or soft shadow.
 
 ## Tokens
 
 ```css
 :root {
-  --night: #120d14;      /* page */
-  --night-raised: #1d141e; /* buttons and panels */
-  --eclipse: #1a1018;    /* the shadow that crosses the sun, and text on paper */
-  --sun: #f0452b;
-  --sun-light: #ff7a3d;
-  --sun-deep: #b3241f;
-  --paper: #fff6ec;      /* main text and the one primary button */
-  --dim: #c3b4b8;        /* secondary text */
-  --line: #47363f;
-
-  /* One colour per attribute. Used only for that attribute. */
-  --strength: #ff4f3d;   /* 力 */
-  --speed: #2fd0ff;      /* 速 */
-  --durability: #cfa868; /* 耐 */
-  --abilities: #b673ff;  /* 技 */
-  --support: #55e38f;    /* 援 */
-  --iq: #5484ff;         /* 知 */
-  --battle-iq: #ffb72b;  /* 戦 */
-  --aura: #ff66c4;       /* 気 */
+  --bg: #09080D;         /* page and night sky */
+  --bg-2: #15121B;       /* inputs, empty or muted slots */
+  --card: #1C1823;       /* cards and panels */
+  --purple: #A96BE4;     /* buttons, open slots, selected options */
+  --crimson: #8B2635;    /* last seconds and "Weakest pick" only */
+  --highlight: #C69AFF;  /* what matters right now: the aimed slot, the player picking, links */
+  --text: #F4EDF9;
+  --text-2: #9B91A4;
+  --line: #4a4057;       /* borders on cards and panels */
+  --line-2: #80699a;     /* the thin line around a character picture */
+  --mute: #2f2839;       /* borders of slots you can't pick now */
 
   --font-display: 'Dela Gothic One', 'Arial Black', sans-serif;
   --font-body: 'Zen Kaku Gothic New', system-ui, sans-serif;
 }
 ```
 
-**Colour is earned.** Attribute colours appear on an empty face only as a hint, and fully once the attribute is picked. The sun's red is only for the sun. Don't add other accents.
+- Mostly black and charcoal. Purple marks what you can act on. Crimson is rare.
+- Text is never crimson. Crimson is only a fill, with `--text` on it.
+- Display face for titles, names, attribute names, scores, the timer and the room code. Body face, weights 500 and 700, for the rest. Sentence case. Nothing under 13px.
+- Corners are square or 3px. Cards and panels have three punched holes at the top, like animation paper, and the background shows through them.
+- Host both fonts with the app. Both use the SIL Open Font License. Each attribute also shows one kanji, so subset the display font to exactly the kanji in use, and rebuild the subset when attributes change.
 
-**Type.** Display face for titles, character names, the timer and scores. Body face for everything else, at weights 500 and 700. Sentence case everywhere. Nothing under 13px.
+## Attributes come from the server
 
-**Corners.** Two opposite corners are nearly square and two are rounded: `4px 22px 4px 22px` on buttons, `6px 46px 6px 46px` on character art. Don't use the same radius on every corner.
+The number of attributes, their names, descriptions and kanji come from `/api/config`. Never hard-code eight. Layouts must work for 8 to 10 attributes.
 
-**Fonts.** Host them with the app. The eight kanji come from `docs/ui-concept/dela-gothic-kanji.woff2`, a 2 KB file with only those characters. Both families use the SIL Open Font License.
+## Cards
 
-## The core
-
-- Eight glass faces with a small gap between them, cut like a gem, taller than it is wide.
-- Top four faces: Strength, Speed, Durability, Abilities. Bottom four: Support, IQ, Battle IQ, Aura.
-- **Empty face:** dark glass, with a faint kanji and the attribute's name.
-- **Picked face:** lit in its colour, with the kanji, the attribute and the character's name. On small screens leave the character's name off the face, because the button already shows it.
-- It turns slowly when idle. Players can drag it.
-- Pointing at an attribute turns the core to that face and lifts it out slightly.
-- A pick flashes the face, stamps its text and throws sparks once.
-- **Mini core:** a flat octagon with eight wedges. Use it wherever a player is listed.
-
-Three.js draws the core. Pin the version, load it only on the pages that need it, and cap the pixel ratio at 2. Without WebGL, hide the 3D and keep the game fully playable.
-
-## The sun
-
-- `turn.remainingMs` from `room_state` drives the eclipse, for every player's turn and not only your own. Always show the seconds as a number too.
-- If the turn is paused, the eclipse stops where it is.
-- At 0 the pick buttons stay active until the next `room_state` arrives. The server decides when the turn is over.
-- The client never decides that time is up and never picks for a player.
+- **Character card:** portrait, 3:4. The Cloudinary picture fills the frame with a thin `--line-2` border, and the name and anime sit below it on `--card`.
+- **Cropping:** ask Cloudinary for a face-centred crop (`c_fill,g_face`), at 3:4 for cards and square for the small cells.
+- **While a picture loads, or if it fails:** show the frame in `--bg-2` with the character's initials. Never a stock picture.
+- **Slot, open on your turn:** `--card` with a `--purple` border, the kanji large in `--highlight`, the attribute name and a short description.
+- **Slot, aimed at:** the slot rises, fills with `--highlight`, shows the current character's picture inside, and says "Take this".
+- **Slot, filled:** the picture, the attribute and the character's name, with a `--line` border.
+- **Slot, not your turn:** `--bg-2` with muted kanji. It can't be pressed.
 
 ## Screens
 
-| Screen | Status |
+| Screen | Layout |
 | --- | --- |
-| Landing | In the concept: title and one action beside the core |
-| Draft | In the concept: players on top, character left, core in the middle, attributes right |
-| Results | In the concept: ranking beside your finished core |
-| Create and join, lobby, reconnecting, session ended | **Not designed yet. Ask before building them.** |
+| Landing | The crystal logo in front of the moon, with a fan of cards behind it. The title runs across the bottom, with one strip below it: name, Create room, room code, Join room. |
+| Lobby | Panel on the left: huge room code, Copy invite link, Leave room, one box per seat, settings, Start match and the "keep this page open" note. On the right, a face-down deck in front of the moon. Guests see the settings but can't change them. |
+| Draft | Your friends' builds top left, one row each with a small cell per attribute. The character card in the middle, in front of the moon. Status, seconds and Leave match top right. Your hand of slots along the bottom. Nothing scrolls on a 1528 x 732 window. |
+| Friend's turn | Their row is highlighted. Your slots are muted. The card they just took flies to their row while the next turn is already showing. A short line says what they took. |
+| You lost connection | The whole scene loses its colour and turns grey. Panel with the countdown. Colour comes back when you return. |
+| Session ended | The same grey scene and panel, with the message from `docs/design.md` and one button, "Back to start". |
+| Results | Panel with "You win" or the winner's name, and every player's score. The winner's cards are dealt out below. Clicking a player shows their cards. Best and weakest pick are marked on the cards as words. A walkover shows no scores. A draw says "It's a draw". There's no rematch yet, so the button is "Back to start". |
 
-On tablets the character becomes a strip above the core. On phones everything stacks: players, character, core, then attributes in two columns. Nothing scrolls sideways at 360px.
+**Phones (under 620px):** friends' rows on top, the character card and status side by side, then the slots in two rows. The draft fits a 390 x 844 screen.
 
 ## Motion
 
-- Big motion belongs to three moments only: the draft starting, a pick locking in, and the results.
-- Ordinary interface motion takes under 300ms and uses only `transform` and `opacity`.
-- Motion never delays a pick. Buttons work while things are still moving.
-- With `prefers-reduced-motion`, remove the spin, sparks, stamp and flash. Keep the colours and the eclipse.
+- **Big motion is kept for three moments:** the card arriving, a pick, and the results being dealt.
+- **A pick:** the card flies from the centre into the slot in about 600ms. It never delays anything. The next turn's state shows at once, and the flight finishes on top of it.
+- **Everything else:** under 300ms, using only `transform` and `opacity`.
+- **The moon:** `turn.remainingMs` from `room_state` drives it, for every player's turn. Always show the seconds as a number too. If the turn is paused, the shadow stops where it is.
+- **At 0:** the slots stay pressable until the next `room_state` arrives. The page never ends a turn or picks for anyone.
+- **Reduced motion:** with `prefers-reduced-motion`, cards appear in place without flying, the clouds stop drifting, and the scene doesn't spin. The moon and colours still change.
+
+## Three.js
+
+One canvas behind the page draws the sky, moon and sea. The crystal logo on the landing page is also 3D. Pin the version, cap the pixel ratio at 2, and pause drawing when the tab is hidden. Without WebGL, show a flat dark sky with a CSS moon. The game must stay fully playable.
 
 ## Real, not filled in
 
-- Show real characters, real players and real results. No invented statistics, player counts, reviews or "trusted by" rows.
-- Never show a rating or a weight. Never hint at them, for example with bars, stars or "S tier" labels.
-- Character images come from Cloudinary. Until one loads, show the character's name on a plain panel, not a stock picture.
-- Write like a person explaining a game to a friend: "Take one attribute from Nico Robin", not "Unleash your ultimate draft".
-- Buttons say what they do: "Create room", "Join room", "Start draft", "Draft again".
-- Errors say what happened and what to do next: "That room is full. Ask the host for a new one."
+- Show real characters, players and results. No invented statistics, player counts or reviews.
+- Never show a rating or a weight, or hint at one with bars, stars or tier labels.
+- Write plainly: "Take one attribute from Nico Robin", not "Unleash your ultimate draft".
+- Buttons say what they do: "Create room", "Join room", "Start match", "Leave match", "Back to start".
+- Errors say what happened and what to do next.
 
-Don't use: purple-to-blue gradients, glass panels, rows of identical rounded cards, emoji as icons, small capital labels above headings, one coloured word in a title, or arrows at the end of button text.
+Don't use: glowing edges, purple-to-blue gradients, glass panels, emoji as icons, small capital labels above headings, one coloured word in a title, or arrows at the end of button text.
 
 ## Deliberate choices
 
-A design checker may flag these. They are intentional, so waive them and don't "fix" them:
+A design checker may flag these. They are intentional:
 
-- The sun's soft red glow on a dark page. It is the only glow.
-- A 3D object on the first screen. Players really use it, and the game works without it.
-- Kanji beside English names. They are decoration, so the English name is always there too.
-- Uneven corners.
-- A custom theme instead of one from a skill's catalogue.
+- A dark page with a purple moon. The moon is the timer, and the palette was chosen by the owner.
+- A 3D scene behind the page. It is part of the timer, and the game works without it.
+- Kanji beside attribute names. They are decoration, and the English name is always there too.
 
 ## Before a screen is finished
 
 1. It works with a keyboard, and focus is visible.
-2. It has been checked at 360px, 768px and 1280px, with long names such as "Tony Tony Chopper" and 16-character usernames.
-3. Loading, empty, error and reconnecting states exist.
-4. Text has enough contrast: 4.5 to 1, or 3 to 1 for large titles.
-5. It has been tried on a real phone, and the core stays smooth.
+2. Checked at 360px, 768px, 1280px and 1528 x 732, with long names such as "Bertholdt Hoover (Colossal Titan)" and 16-character usernames.
+3. Loading, empty, error, reconnecting and missing-picture states exist.
+4. Text contrast is at least 4.5 to 1, or 3 to 1 for large titles.
+5. Tried on a real phone, and the scene stays smooth.
