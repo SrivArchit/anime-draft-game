@@ -15,6 +15,20 @@
   --line-2: #80699a;
   --mute: #2f2839;
 
+  /* In-between shades for the painted sky. Only src/scene uses them. Where there are
+     three, they are for a full moon, a half dark one and the last seconds. */
+  --sky-low: #3b2f4e #37202f #2c1019;
+  --sky-middle: #221c2d #1d151f #140c11;
+  --sky-high: #100d15 #0d0b12 #09080d;
+  --cloud-light: #453b54 #43303f #3a1f29;
+  --cloud-shade: #2d2638 #2b1f29 #25151b;
+  --cloud-dark: #1c1823 #1a141a #150d11;
+  --sea: #15121b #130f17 #0d0a0f;
+  --sea-line: #2a2335 #291c26 #1f1216;
+  --sea-moonlight: #7d4fae #7d4fae #6b1e2b;
+  --horizon-line: #7d6a94 #7a4a58 #8b2635;
+  --moon-shade: #8552b8;
+
   color-scheme: dark;
 }
 
@@ -77,6 +91,13 @@
 /* Until its own step of Phase 5b, a page has only these. Remove each one with the last page that needs it. */
 @layer base {
   #root {
+    padding: 16px;
+  }
+
+  /* So that the text can be read in front of the sky. */
+  #root > :is(main, section, p:not(:empty)) {
+    max-width: 440px;
+    background: var(--card);
     padding: 16px;
   }
 

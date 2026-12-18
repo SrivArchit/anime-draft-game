@@ -16,6 +16,7 @@ import {
   startChrome,
   startGameServer,
   startPage,
+  turnOffWebgl,
   until,
   waitForPicks,
 } from './browser.ts';
@@ -382,6 +383,25 @@ test('a whole match with only the keyboard', limit, async () => {
 });
 
 // --- Copying --------------------------------------------------------------------------
+
+test('a match in a browser without WebGL: the flat moon keeps the time, and picks work', limit, async () => {
+  const window = await openWindow();
+  await window.addInitScript(turnOffWebgl);
+  const pages = await openMatch(window, ['Archit', 'Rin'], '10');
+  const shadowOn = async (page: Page) => Number(await page.locator('[data-moon]').getAttribute('data-moon'));
+
+  for (const page of pages) assert.equal(await page.locator('canvas').isVisible(), false);
+  const waiting = await findActive(pages);
+  await until('the shadow to cross half of the moon', async () => (await shadowOn(waiting)) > 0.5);
+  for (const page of pages) {
+    const [shadow, seconds] = [await shadowOn(page), await secondsOn(page)];
+    assert.ok(Math.abs(1 - shadow - seconds / 10) < 0.2, `the shadow is at ${shadow} with ${seconds} seconds left`);
+  }
+  await pick(pages);
+  for (const page of pages) await until('a full moon for the next turn', async () => (await shadowOn(page)) < 0.3);
+  await pick(pages);
+  await window.close();
+});
 
 test('copying works at localhost, and on plain http the text is selected instead', limit, async () => {
   const window = await openWindow();

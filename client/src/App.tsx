@@ -7,10 +7,12 @@ import { ReturningPage } from './pages/ReturningPage.tsx';
 import { SessionEndedPage } from './pages/SessionEndedPage.tsx';
 import { StartPage } from './pages/StartPage.tsx';
 import { useRoom } from './room/useRoom.ts';
+import { Scene } from './scene/Scene.tsx';
 
 export function App() {
   return (
     <>
+      <Scene />
       <ConnectionStatus />
       <OtherRoom />
       <main>

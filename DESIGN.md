@@ -4,13 +4,13 @@ The locked look of the game. Every screen follows this file, and so does every d
 
 This file is only about how the game looks. The game rules are in `docs/design.md`. If the two disagree, the rules win.
 
-**References:** `docs/ui-concept/screens/` has a picture of each main screen at 1528 x 732 (Archit's laptop window) and on a 390 x 844 phone. `docs/ui-concept/mock.html#draft` draws them in a browser. Change `#draft` to `#home`, `#lobby`, `#rival`, `#last`, `#end`, `#pdraft`, `#pend` or `#phome`. Reuse its sky shader. Its characters, names, scores and room code are made up, so never copy them.
+**References:** `docs/ui-concept/screens/` has a picture of each main screen at 1528 x 732 (Archit's laptop window) and on a 390 x 844 phone. `docs/ui-concept/mock.html#draft` draws them in a browser. Change `#draft` to `#home`, `#lobby`, `#rival`, `#last`, `#end`, `#pdraft`, `#pend` or `#phome`. Reuse its sky shader. Its characters, names, scores and room code are made up, so never copy them. Its crystal still has words and crimson on it. The rule for the crystal below replaces that.
 
 ## The idea
 
 **Every pick is a card.** Each turn a character card stands in front of the moon. Taking an attribute sends the card into that slot of your hand. By the end, your hand holds one card per attribute, and that is your fighter.
 
-**The moon is the timer.** A dark shadow crosses it as the turn runs out. In the last seconds the ring around it, the clouds and the timer panel turn crimson.
+**The moon is the timer.** A dark shadow crosses it as the turn runs out. In the last 3 seconds the ring around it, the clouds and the timer panel turn crimson.
 
 Everything is flat colour, like ink artwork. There is no glow, blur, glass or soft shadow.
 
@@ -36,6 +36,7 @@ Everything is flat colour, like ink artwork. There is no glow, blur, glass or so
 ```
 
 - Mostly black and charcoal. Purple marks what you can act on. Crimson is rare.
+- The painted sky needs a few shades between these, such as the clouds. They are in `client/src/styles.css` too, and only the sky uses them.
 - Text is never crimson. Crimson is only a fill, with `--text` on it.
 - Display face for titles, names, attribute names, scores, the timer and the room code. Body face, weights 500 and 700, for the rest. Sentence case. Nothing under 13px.
 - Corners are square or 3px. Cards and panels have three punched holes at the top, like animation paper, and the background shows through them.
@@ -47,7 +48,7 @@ The number of attributes, their names, descriptions and kanji come from `/api/co
 
 A match keeps the attributes it started with. So during a match the list, names and descriptions come from `room_state`, and only the kanji comes from `/api/config`.
 
-The crystal and the small octagon are the exception. They are decoration with eight faces, whatever the number of attributes.
+The crystal and the small octagon are the exception. They are decoration with eight faces, whatever the number of attributes. The faces are plain, with no words or kanji: five in charcoal (`--card`, `--mute` and `--line`) and three in `--purple`, spread out so that one shows from every side. Never crimson.
 
 ## Cards
 
@@ -84,7 +85,13 @@ The crystal and the small octagon are the exception. They are decoration with ei
 
 ## Three.js
 
-One canvas behind the page draws the sky, moon and sea. The crystal logo on the landing page is also 3D. Pin the version, cap the pixel ratio at 2, and pause drawing when the tab is hidden. Without WebGL, show a flat dark sky with a CSS moon. The game must stay fully playable.
+One canvas behind the page draws the sky, moon and sea. The crystal logo on the landing page is also 3D. Pin the version, cap the pixel ratio at 2, draw about 30 times a second, and pause drawing when the tab is hidden.
+
+Without WebGL, show a flat dark sky with a CSS moon. It has the same size, place and shadow, and a plain crimson ring in the last 3 seconds. It also shows while the sky loads, and if the browser takes the drawing away. The game must stay fully playable.
+
+When the connection is lost, the shadow stays where it was, because the page can't know the time.
+
+`client/src/scene/moon.ts` says where the moon stands on every page.
 
 ## Real, not filled in
 

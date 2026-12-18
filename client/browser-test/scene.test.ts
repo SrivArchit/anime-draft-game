@@ -1,0 +1,101 @@
+// The painted sky in real Chrome: when it draws, when it rests, and what is there without it.
+// These tests need a graphics card, as `npm run screens` does.
+
+import assert from 'node:assert/strict';
+import { afterEach, test } from 'node:test';
+import type { BrowserContext, Page } from 'playwright-core';
+import { startChrome, startPage, until } from './browser.ts';
+
+const home = `http://localhost:${await startPage(1)}`; // no game server, so this is the start page
+const { openWindow, problems } = await startChrome();
+const limit = { timeout: 60_000 };
+
+afterEach(() => assert.deepEqual(problems.splice(0), [], 'the browser console has errors'));
+
+declare global {
+  var drawings: number;
+}
+
+/** Opens the start page, and counts how often the sky is drawn. */
+async function openSky(window: BrowserContext): Promise<Page> {
+  const page = await window.newPage();
+  await page.addInitScript(() => {
+    globalThis.drawings = 0;
+    const draw = WebGL2RenderingContext.prototype.drawElements;
+    WebGL2RenderingContext.prototype.drawElements = function (...values) {
+      globalThis.drawings += 1;
+      draw.apply(this, values);
+    };
+  });
+  await page.goto(home);
+  await page.locator('canvas').waitFor();
+  return page;
+}
+
+/** How many times the sky is drawn in one second. */
+const countDrawings = (page: Page): Promise<number> =>
+  page.evaluate(async () => {
+    const before = globalThis.drawings;
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    return globalThis.drawings - before;
+  });
+
+const flatMoon = (page: Page) => page.locator('[data-moon]');
+
+test('the sky takes the place of the flat moon, and rests while the tab is hidden', limit, async () => {
+  const window = await openWindow();
+  const page = await openSky(window);
+  assert.equal(await flatMoon(page).count(), 0);
+  const drawings = await countDrawings(page);
+  assert.ok(drawings > 5 && drawings < 40, `drawn ${drawings} times in a second`);
+
+  // Chrome without a window never hides a tab, so the page is only told that it is hidden.
+  const hide = (hidden: boolean) =>
+    page.evaluate((value) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+  await hide(true);
+  assert.equal(await countDrawings(page), 0);
+  await hide(false);
+  assert.ok((await countDrawings(page)) > 5);
+  await window.close();
+});
+
+test('with less motion, a sky where nothing happens is not drawn again', limit, async () => {
+  const window = await openWindow();
+  const page = await openSky(window);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await until('the sky to stand still', async () => (await countDrawings(page)) === 0);
+  await page.setViewportSize({ width: 800, height: 600 });
+  await until('the new size', () => page.evaluate(() => document.querySelector('canvas')?.width === 800));
+  await window.close();
+});
+
+test('if the sky fails to download, the flat moon stays', limit, async () => {
+  const window = await openWindow();
+  const page = await window.newPage();
+  await page.route('**/scene/sky.ts', (route) => route.abort());
+  const warning = page.waitForEvent('console', (message) => message.text().includes('The sky could not be drawn.'));
+  await page.goto(home);
+  await warning;
+  assert.equal(await flatMoon(page).count(), 1);
+  assert.equal(await page.locator('canvas').isVisible(), false);
+  await window.close();
+});
+
+test('if the browser takes the drawing away, the flat moon is back until it returns', limit, async () => {
+  const window = await openWindow();
+  const page = await openSky(window);
+  const lost = await page.evaluateHandle(() => document.querySelector('canvas')!.getContext('webgl2')!.getExtension('WEBGL_lose_context')!);
+  await lost.evaluate((context) => context.loseContext());
+  await flatMoon(page).waitFor();
+  assert.equal(await page.locator('canvas').isVisible(), false);
+
+  await page.waitForTimeout(200);
+  await lost.evaluate((context) => context.restoreContext());
+  await page.locator('canvas').waitFor();
+  assert.equal(await flatMoon(page).count(), 0);
+  assert.ok((await countDrawings(page)) > 5);
+  await window.close();
+});

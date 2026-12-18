@@ -93,6 +93,14 @@ export async function startChrome() {
   return { openWindow, problems };
 }
 
+/** Runs inside the page, before its own code. The page then finds no WebGL, as on an old device. */
+export function turnOffWebgl(): void {
+  const getContext = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) {
+    return kind === 'webgl2' ? null : Reflect.apply(getContext, this, [kind, ...rest]);
+  } as typeof getContext;
+}
+
 // --- Finding things on a page -------------------------------------------------------
 
 export const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });

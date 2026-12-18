@@ -2,6 +2,7 @@
 //
 //   npm run screens                  every page
 //   npm run screens -- draft         only pages with "draft" in their name
+//   npm run screens -- sky           only the sky, without the page in front of it
 //
 // The pictures go to client/browser-test/screens, which git ignores. It also says
 // which pages scroll sideways, at these sizes and on a 360px phone.
@@ -12,7 +13,7 @@ import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import type { BrowserContext, Page } from 'playwright-core';
 import { Server } from 'socket.io';
-import { startChrome, startPage } from './browser.ts';
+import { startChrome, startPage, turnOffWebgl } from './browser.ts';
 import { makeConfig, makeScreens, otherCode, roomCode, type Screen } from './madeUpRooms.ts';
 
 const wanted = process.argv[2] ?? '';
@@ -67,6 +68,7 @@ async function open(window: BrowserContext, screen: Screen): Promise<Page> {
     const session = JSON.stringify({ roomCode, playerId: screen.myId, token: 'a'.repeat(43) });
     await page.addInitScript((saved) => sessionStorage.setItem('anime-draft-session', saved), session);
   }
+  if (screen.onlySky === 'plain') await page.addInitScript(turnOffWebgl);
   await page.goto(screen.then === 'open another invite' ? `${home}/room/${otherCode}` : home);
   await page.getByRole('heading', { level: 1 }).waitFor();
   if (screen.then === 'ask to leave') await page.getByRole('button', { name: 'Leave match' }).click();
@@ -76,6 +78,8 @@ async function open(window: BrowserContext, screen: Screen): Promise<Page> {
     await page.getByText(/Reconnecting/).first().waitFor();
   }
   await page.evaluate(() => document.fonts.ready);
+  if (screen.onlySky) await page.addStyleTag({ content: '#root > :not([aria-hidden]) { visibility: hidden; }' });
+  if (screen.onlySky !== 'plain') await page.locator('canvas').waitFor(); // the sky is ready
   await page.waitForTimeout(400); // pictures fade in
   return page;
 }
@@ -92,15 +96,16 @@ for (const count of [8, 9, 10]) {
   await prepare(window, count);
   for (const screen of makeScreens(count)) {
     if (!screen.name.includes(wanted) || (count > 8 && !screen.everyCount)) continue;
+    if (screen.onlySky && !wanted.startsWith('sky')) continue; // the other pictures show the sky too
     const name = screen.everyCount ? `${screen.name}-${count}` : screen.name;
     for (const size of [...sizes, smallest]) {
       const page = await open(window, screen); // a new page each time, so every countdown starts again
       await page.setViewportSize(size);
-      await page.waitForTimeout(100);
+      await page.waitForTimeout(400); // the moon moves to its new place
       const tooWide = await overflow(page);
       if (tooWide > 0) console.log(`${name} is ${tooWide}px too wide at ${size.width}px`);
       if (size !== smallest) {
-        await page.screenshot({ path: `${folder}${name}-${size.width}x${size.height}.png`, fullPage: true });
+        await page.screenshot({ path: `${folder}${name}-${size.width}x${size.height}.png`, fullPage: !screen.onlySky });
         pictures += 1;
       }
       await page.close();

@@ -717,6 +717,7 @@ anime-draft/
     pages/                  landing and room
     components/             cards, timer, profiles, history
     room/                   socket connection and room store
+    scene/                  the sky, moon and sea behind the pages
     fonts/                  the fonts that the page uses
 ```
 

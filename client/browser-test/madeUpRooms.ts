@@ -12,6 +12,8 @@ export type Screen = {
   myId?: string;
   state?: RoomState;
   ending?: SessionEnded['reason'];
+  /** Only what is behind the page: the painted sky, or the plain moon for browsers without WebGL. */
+  onlySky?: 'painted' | 'plain';
   /** What to do before the picture is taken. */
   then?: 'lose connection' | 'ask to leave' | 'open another invite';
 };
@@ -175,6 +177,18 @@ export function makeScreens(count: number): Screen[] {
       },
     },
   ];
+  const skies: [string, RoomState | undefined][] = [
+    ['landing', undefined],
+    ['lobby', lobby()],
+    ['draft-start', draft(me, 15_000)],
+    ['draft-half', draft(me, 8_400)],
+    ['draft-last-seconds', draft(me, 2_400)],
+    ['draft-time-up', draft(me, 0)],
+    ['results', results()],
+  ];
+  for (const onlySky of ['painted', 'plain'] as const) {
+    for (const [name, state] of skies) screens.push({ name: `sky-${onlySky}-${name}`, onlySky, state, ...(state && { myId: me }) });
+  }
   for (const { state } of screens) if (state) roomStateSchema.parse(state);
   return screens;
 }
