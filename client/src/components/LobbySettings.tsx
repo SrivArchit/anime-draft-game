@@ -1,0 +1,157 @@
+import type { PublicConfig, RoomState } from '@anime-draft/shared';
+import { useId, type ReactNode } from 'react';
+import { useRoom } from '../room/useRoom.ts';
+import { Problem } from './Problem.tsx';
+import { useAction } from './useAction.ts';
+
+type Props = { state: RoomState; config: PublicConfig };
+
+const row = 'grid grid-cols-[84px_1fr] items-center gap-x-4 tablet:gap-x-6';
+/** For the long list of anime. On a phone its label goes above it. */
+const tallRow = 'grid gap-x-6 tablet:grid-cols-[84px_1fr]';
+
+export function HostSettings({ state: { settings, players }, config }: Props) {
+  const { isConnected, changeSettings, chooseCategories, chosenCategories, categoryProblem } = useRoom();
+  const { problem, run } = useAction();
+  const { lobbyOptions, animeCategories } = config;
+  const chosen = chosenCategories ?? settings.animeCategories;
+  const allKeys = animeCategories.map(({ key }) => key);
+
+  const toggle = (key: string) =>
+    chooseCategories(chosen.includes(key) ? chosen.filter((other) => other !== key) : [...chosen, key]);
+
+  return (
+    <div className="grid gap-3">
+      <div className="flex flex-wrap gap-x-10 gap-y-3">
+        <Choice
+          label="Seats"
+          options={lobbyOptions.maxPlayers}
+          value={settings.maxPlayers}
+          isAllowed={(seats) => isConnected && seats >= players.length}
+          onChoose={(maxPlayers) => void run(() => changeSettings({ maxPlayers }))}
+        />
+        <Choice
+          label="Turn time"
+          unit="seconds"
+          options={lobbyOptions.turnSeconds}
+          value={settings.turnSeconds}
+          isAllowed={() => isConnected}
+          onChoose={(turnSeconds) => void run(() => changeSettings({ turnSeconds }))}
+        />
+      </div>
+      <Problem text={problem} />
+
+      <div role="group" aria-labelledby="anime-label" className={tallRow}>
+        <span id="anime-label" className="font-bold tablet:py-1">
+          Anime
+        </span>
+        <div>
+          <div className="flex flex-wrap gap-1.5 max-tablet:gap-2 max-tablet:pt-1">
+            <Chip
+              isTicked={chosen.length === allKeys.length}
+              isDisabled={!isConnected}
+              onToggle={() => chooseCategories(chosen.length === allKeys.length ? [] : allKeys)}
+            >
+              All anime
+            </Chip>
+            {animeCategories.map(({ key, name, characterCount }) => (
+              <Chip key={key} isTicked={chosen.includes(key)} isDisabled={!isConnected} onToggle={() => toggle(key)}>
+                {name} <span className="font-medium opacity-75">({characterCount})</span>
+              </Chip>
+            ))}
+          </div>
+          {chosen.length === 0 ? (
+            <p role="status" className="mt-1 text-[14px] text-highlight">
+              Choose at least one anime.
+            </p>
+          ) : (
+            <p className="mt-1 text-[14px] text-text-2">
+              The numbers are characters. A match needs at least {lobbyOptions.minPoolSize}.
+            </p>
+          )}
+          <Problem text={categoryProblem} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type ChoiceProps = {
+  label: string;
+  /** Short on the page, such as "15 s". A screen reader says the whole word. */
+  unit?: string;
+  options: number[];
+  value: number;
+  isAllowed: (option: number) => boolean;
+  onChoose: (option: number) => void;
+};
+
+/** One of a few numbers. These are radio buttons, so the arrow keys work too. */
+function Choice({ label, unit, options, value, isAllowed, onChoose }: ChoiceProps) {
+  const id = useId();
+  return (
+    <div role="radiogroup" aria-labelledby={id} className={row}>
+      <span id={id} className="font-bold">
+        {label}
+      </span>
+      <div className="flex w-fit divide-x-[1.5px] divide-line-2 rounded-[3px] border-[1.5px] border-line-2">
+        {options.map((option) => (
+          <label
+            key={option}
+            className="relative grid h-9 min-w-14 place-items-center px-4 font-bold outline-offset-3 outline-highlight not-has-disabled:not-has-checked:hover:bg-mute has-checked:bg-purple has-checked:text-bg has-focus-visible:z-10 has-focus-visible:outline-3 has-disabled:opacity-50 max-tablet:h-11"
+          >
+            <input
+              type="radio"
+              name={id}
+              aria-label={unit ? `${option} ${unit}` : String(option)}
+              checked={option === value}
+              disabled={!isAllowed(option)}
+              onChange={() => onChoose(option)}
+              className="absolute inset-0 m-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
+            />
+            {option}
+            {unit && ` ${unit.charAt(0)}`}
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+type ChipProps = { isTicked: boolean; isDisabled: boolean; onToggle: () => void; children: ReactNode };
+
+/** A checkbox that looks like a chip. It has a purple edge and fill while it is chosen. */
+function Chip({ isTicked, isDisabled, onToggle, children }: ChipProps) {
+  return (
+    <label className="relative flex h-7 items-center rounded-[3px] border-[1.5px] border-line px-2 text-[14px] font-bold text-text-2 outline-offset-2 outline-highlight not-has-disabled:not-has-checked:hover:bg-mute has-checked:border-purple has-checked:bg-purple/25 has-checked:text-text has-focus-visible:outline-3 has-disabled:opacity-50 max-tablet:h-10 max-tablet:px-3 max-tablet:text-[15px]">
+      <input
+        type="checkbox"
+        checked={isTicked}
+        disabled={isDisabled}
+        onChange={onToggle}
+        className="absolute inset-0 m-0 size-full cursor-pointer scroll-mb-24 opacity-0 disabled:cursor-not-allowed"
+      />
+      <span className="whitespace-pre">{children}</span>
+    </label>
+  );
+}
+
+/** What everyone except the host sees. */
+export function SettingsList({ state: { settings }, config }: Props) {
+  const names = config.animeCategories.filter(({ key }) => settings.animeCategories.includes(key));
+  const lines = [
+    ['Seats', settings.maxPlayers],
+    ['Turn time', `${settings.turnSeconds} seconds`],
+    ['Anime', names.map(({ name }) => name).join(', ')],
+  ] as const;
+  return (
+    <dl className="grid gap-2">
+      {lines.map(([label, value]) => (
+        <div key={label} className={`${row} items-start`}>
+          <dt className="font-bold">{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}

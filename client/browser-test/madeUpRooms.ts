@@ -33,7 +33,10 @@ const extras = [
 
 export function makeConfig(count: number): PublicConfig {
   const real = realAttributes.map(({ key, name, description, kanji }) => ({ key, name, description, kanji }));
-  const anime = ['Naruto', 'One Piece', 'Bleach', 'Attack on Titan', 'Hunter x Hunter', 'Special Mentions'];
+  const anime = [
+    ...['Naruto', 'One Piece', 'Bleach', 'Attack on Titan', 'Hunter x Hunter', 'Dragon Ball', 'Jujutsu Kaisen'],
+    ...['Demon Slayer', 'Solo Leveling', 'Fullmetal Alchemist', 'My Hero Academia', 'One Punch Man', 'Special Mentions'],
+  ];
   return {
     attributes: [...real, ...extras].slice(0, count),
     animeCategories: anime.map((name) => ({ key: name.toLowerCase().replaceAll(' ', '-'), name, characterCount: 24 })),
@@ -131,6 +134,11 @@ export function makeScreens(count: number): Screen[] {
     { name: 'landing', everyCount: true },
     { name: 'lobby-host', myId: me, state: lobby() },
     { name: 'lobby-guest', myId: kabir, state: lobby() },
+    {
+      name: 'lobby-full',
+      myId: me,
+      state: lobby({ players: lost(long, { connection: 'reconnecting', graceRemainingMs: 7_900 }) }),
+    },
     { name: 'draft-your-turn', everyCount: true, myId: me, state: draft(me, 11_900) },
     { name: 'draft-last-second', everyCount: true, myId: me, state: draft(me, 1_900) },
     { name: 'draft-friend', everyCount: true, myId: me, state: draft(long, 8_900) },

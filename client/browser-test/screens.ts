@@ -82,6 +82,8 @@ async function open(window: BrowserContext, screen: Screen): Promise<Page> {
   // The sky is ready, and on the landing page the crystal too.
   if (screen.onlySky !== 'plain') for (const canvas of await page.locator('canvas').all()) await canvas.waitFor();
   if (screen.onlySky) await page.addStyleTag({ content: '#root > :not([aria-hidden]) { visibility: hidden; }' });
+  // A picture of the whole page would show the phone's Start button where the first screen ends.
+  await page.addStyleTag({ content: '[class*="sticky"] { position: static !important; }' });
   await page.waitForTimeout(400); // pictures fade in
   return page;
 }

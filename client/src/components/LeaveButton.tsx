@@ -1,6 +1,7 @@
 import type { RoomState } from '@anime-draft/shared';
 import { useRef } from 'react';
 import { useRoom } from '../room/useRoom.ts';
+import { LinkButton } from './LinkButton.tsx';
 import { Problem } from './Problem.tsx';
 import { useAction } from './useAction.ts';
 
@@ -21,13 +22,13 @@ export function LeaveButton({ label, warning = null }: { label: string; warning?
 
   return (
     <>
-      <button
+      <LinkButton
         type="button"
         disabled={!isConnected}
         onClick={() => (warning === null ? void run(leave) : dialog.current?.showModal())}
       >
         {label}
-      </button>
+      </LinkButton>
       {warning === null && <Problem text={problem} />}
       {warning !== null && (
         <dialog ref={dialog} aria-labelledby="leave-title" aria-describedby="leave-warning">

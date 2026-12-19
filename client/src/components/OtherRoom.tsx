@@ -10,7 +10,7 @@ export function OtherRoom() {
   const { session, state, inviteCode, ignoreInvite } = useRoom();
   if (!session || !state || inviteCode === '' || inviteCode === state.roomCode) return null;
   return (
-    <section aria-label="Invite to another room">
+    <section aria-label="Invite to another room" className="relative z-10">
       <p role="alert">
         You're still in room {state.roomCode}. Leave it to join {inviteCode}.
       </p>

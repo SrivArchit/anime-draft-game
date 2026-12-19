@@ -42,7 +42,7 @@ async function openLobby(window: BrowserContext, names: string[], seconds = '20'
     const page = await window.newPage();
     const [host] = pages;
     if (host) {
-      await page.goto(await host.getByLabel('Invite link', { exact: true }).inputValue());
+      await page.goto(host.url());
       await enterName(page, name);
       await button(page, 'Join room').click();
     } else {
@@ -53,13 +53,13 @@ async function openLobby(window: BrowserContext, names: string[], seconds = '20'
     await heading(page, 'Lobby').waitFor();
     pages.push(page);
   }
-  await pages[0]?.getByLabel('Seconds for each turn').selectOption(seconds);
+  await pages[0]?.getByRole('radio', { name: `${seconds} seconds` }).click();
   return pages;
 }
 
 async function openMatch(window: BrowserContext, names: string[], seconds = '20'): Promise<Page[]> {
   const pages = await openLobby(window, names, seconds);
-  for (const page of pages.slice(1)) await sees(page, `Seconds for each turn: ${seconds}`);
+  for (const page of pages.slice(1)) await sees(page, `${seconds} seconds`);
   await button(pages[0] as Page, 'Start match').click();
   for (const page of pages) await heading(page, 'Draft').waitFor();
   return pages;
@@ -183,7 +183,7 @@ test('a page that sleeps for 12 seconds, as on a locked phone, gets its seat bac
   const [archit] = (await openLobby(window, ['Archit'])) as [Page];
   const phoneWindow = await openWindow(); // a window of its own, because tabs of one window can sleep together
   const rin = await phoneWindow.newPage();
-  await rin.goto(await archit.getByLabel('Invite link', { exact: true }).inputValue());
+  await rin.goto(archit.url());
   await enterName(rin, 'Rin');
   await button(rin, 'Join room').click();
   await sees(archit, 'Rin joined.'); // otherwise Start can reach the server first
@@ -246,7 +246,7 @@ test('nine quick clicks on anime are one request, and the lobby shows them every
   for (const anime of ['Bleach', 'Death Note', 'Dragon Ball Z', 'Haikyu', 'Jujutsu Kaisen', 'Monster', 'One Piece', 'Trigun', 'Vagabond']) {
     await host.getByLabel(`${anime} (10)`).click();
   }
-  await sees(guest, /^Anime: Naruto$/);
+  await sees(guest, /^Naruto$/);
   assert.equal(requests.length, 1, requests.join());
   assert.equal(await host.getByLabel('All anime').isChecked(), false);
   assert.equal(await host.getByLabel('Naruto (10)').isChecked(), true);
@@ -266,7 +266,7 @@ test('nine quick clicks on anime are one request, and the lobby shows them every
 test("another room's link in a tab that is in a room: stay, or leave and join", limit, async () => {
   const window = await openWindow();
   const [host] = (await openLobby(window, ['Kai'])) as [Page];
-  const link = await host.getByLabel('Invite link', { exact: true }).inputValue();
+  const link = host.url();
   const newCode = link.slice(-6);
   const pages = await openMatch(window, ['Archit', 'Rin']);
   const [archit, rin] = pages as [Page, Page];
@@ -315,7 +315,7 @@ async function tabTo(page: Page, name: string): Promise<void> {
   for (let presses = 0; presses < 60; presses += 1) {
     const found = await page.evaluate((wanted) => {
       const element = document.activeElement as HTMLInputElement | null;
-      const label = element?.labels?.[0]?.textContent ?? element?.getAttribute('aria-label') ?? element?.textContent ?? '';
+      const label = element?.getAttribute('aria-label') ?? element?.labels?.[0]?.textContent ?? element?.textContent ?? '';
       return label.trim() === wanted;
     }, name);
     if (found) return;
@@ -346,12 +346,12 @@ test('a whole match with only the keyboard', limit, async () => {
   await rin.keyboard.press('Enter');
   await heading(rin, 'Lobby').waitFor();
 
-  await tabTo(archit, 'Seconds for each turn');
-  await archit.keyboard.press('ArrowDown');
-  await sees(rin, 'Seconds for each turn: 20');
+  await tabTo(archit, '15 seconds');
+  await archit.keyboard.press('ArrowRight');
+  await sees(rin, '20 seconds');
   await tabTo(archit, 'Bleach (10)');
   await archit.keyboard.press('Space');
-  await sees(rin, /^Anime: Death Note/);
+  await sees(rin, /^Death Note, /);
   await tabTo(archit, 'Start match');
   await archit.keyboard.press('Enter');
 
@@ -407,11 +407,11 @@ test('copying works at localhost, and on plain http the text is selected instead
   const window = await openWindow();
   await window.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: home });
   const [local] = (await openLobby(window, ['Archit'])) as [Page];
-  await sees(local, "This link only works on this computer. Other devices can't open it.");
+  await sees(local, 'The invite link only works on this computer.');
   await sees(local, 'Keep this page open during the match. If you lock your phone or switch apps for about 20 seconds, you can forfeit.');
   await button(local, 'Copy invite link').click();
-  await sees(local, 'Copied.');
-  const link = await local.getByLabel('Invite link', { exact: true }).inputValue();
+  await sees(local, 'Invite link copied.');
+  const link = local.url();
   assert.equal(await local.evaluate(() => navigator.clipboard.readText()), link);
 
   const phoneHome = `http://${phoneHost}:${pagePort}`;
@@ -429,6 +429,26 @@ test('copying works at localhost, and on plain http the text is selected instead
   }
   await sees(friend, 'Waiting for Rin to start the match.');
   await noSidewaysScroll(phone);
+  await window.close();
+});
+
+test('the lobby fits a laptop window, and on a phone Start match is always on the screen', limit, async () => {
+  const window = await openWindow();
+  const [host] = (await openLobby(window, ['WWWWWWWWWWWWWWWW'])) as [Page];
+  await host.getByRole('checkbox', { name: 'Vagabond (10)' }).waitFor();
+  await button(host, 'Start match').click();
+  await sees(host, 'You need at least two players to start.'); // the panel is at its tallest with an error
+  for (const [width, height] of [[1528, 732], [1280, 800], [1024, 768], [768, 1024], [390, 844], [390, 664], [360, 740]] as const) {
+    await host.setViewportSize({ width, height });
+    await noSidewaysScroll(host);
+    const start = (await button(host, 'Start match').boundingBox())!;
+    assert.ok(start.y >= 0 && start.y + start.height <= height, `Start match is outside the window at ${width} x ${height}`);
+    const code = await host.getByLabel('Room code').evaluate((field: HTMLInputElement) => field.scrollWidth - field.clientWidth);
+    assert.equal(code, 0, `the room code is cut off at ${width}px`);
+    if (width < 1280) continue;
+    const below = await host.evaluate(() => document.documentElement.scrollHeight - document.documentElement.clientHeight);
+    assert.equal(below, 0, `the lobby scrolls by ${below}px at ${width} x ${height}`);
+  }
   await window.close();
 });
 
@@ -455,7 +475,7 @@ test('common mistakes get a clear text', limit, async () => {
   const [host] = (await openLobby(window, ['Archit'])) as [Page];
   await button(host, 'Start match').click();
   await sees(host, 'You need at least two players to start.');
-  await host.getByLabel('Players', { exact: true }).selectOption('2');
+  await host.getByRole('radio', { name: '2', exact: true }).click();
   await enterName(page, 'ARCHIT');
   await page.getByLabel('Room code').fill(await host.getByLabel('Room code', { exact: true }).inputValue());
   await page.keyboard.press('Enter');

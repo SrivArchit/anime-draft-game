@@ -46,16 +46,25 @@ const wide: Record<Place, Spot> = {
 };
 const phone: Record<Place, Spot> = {
   landing: { x: 0.5, y: 0.255, radius: 0.13, horizon: 0.38 },
-  lobby: { x: 0.5, y: 0.16, radius: 0.136, horizon: 0.3 },
+  lobby: { x: 0.5, y: 0.105, radius: 0.085, horizon: 0.2 },
   draft: { x: 0.282, y: 0.397, radius: 0.12, horizon: 0.585 },
   results: { x: 0.577, y: 0.154, radius: 0.136, horizon: 0.3 },
 };
 
+/** The lobby's panel needs most of a tablet's width, so its moon goes above it. */
+const tabletLobby: Spot = { x: 0.5, y: 0.16, radius: 0.136, horizon: 0.3 };
+
 /** On a phone, everything on the landing page below the horizon needs this many pixels. */
 const phoneFormHeight = 506;
 
-export function findSpot(place: Place, isPhone: boolean, windowHeight: number): Spot {
+/** The widths are the same as the breakpoints in styles.css. */
+export function findSpot(place: Place, windowWidth: number, windowHeight: number): Spot {
+  const isPhone = windowWidth < 620;
   const spot = (isPhone ? phone : wide)[place];
+  if (place === 'lobby' && !isPhone) {
+    if (windowWidth < 1024) return tabletLobby;
+    return { ...spot, radius: Math.min(spot.radius, (0.15 * windowWidth) / windowHeight) }; // beside the panel, not behind it
+  }
   if (place !== 'landing' || !isPhone) return spot;
   // On a short phone the moon gets smaller, so that the whole form still fits.
   const horizon = Math.min(spot.horizon, Math.max(0.2, 1 - phoneFormHeight / windowHeight));

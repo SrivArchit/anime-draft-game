@@ -12,5 +12,4 @@ export function useMedia(query: string): boolean {
   );
 }
 
-export const useIsPhone = (): boolean => useMedia('(width < 620px)');
 export const useIsStill = (): boolean => useMedia('(prefers-reduced-motion: reduce)');
