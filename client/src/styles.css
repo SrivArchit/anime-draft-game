@@ -88,14 +88,28 @@
   }
 }
 
-/* Until its own step of Phase 5b, a page has only these. Remove each one with the last page that needs it. */
+/* Three punched holes at the top, like animation paper. What is behind shows through them. */
+@utility punched {
+  --hole: 10px;
+  --hole-top: 8px;
+  --hole-gap: 26px;
+  mask:
+    linear-gradient(#000 0 0) calc(50% - var(--hole-gap)) var(--hole-top) / calc(var(--hole) * 1.8) calc(var(--hole) * 0.6) no-repeat,
+    radial-gradient(closest-side, #000 92%, transparent) 50% calc(var(--hole-top) - var(--hole) * 0.2) / var(--hole) var(--hole) no-repeat,
+    linear-gradient(#000 0 0) calc(50% + var(--hole-gap)) var(--hole-top) / calc(var(--hole) * 1.8) calc(var(--hole) * 0.6) no-repeat,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+/* Until its own step of Phase 5b, a page has only these. Remove each one with the last page
+   that needs it. A page marked data-designed has had its step. */
 @layer base {
   #root {
     padding: 16px;
   }
 
   /* So that the text can be read in front of the sky. */
-  #root > :is(main, section, p:not(:empty)) {
+  #root > :is(main:not(:has(> [data-designed])), section, p:not(:empty)) {
     max-width: 440px;
     background: var(--card);
     padding: 16px;

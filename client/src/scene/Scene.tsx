@@ -1,20 +1,20 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef } from 'react';
 import { useRoom } from '../room/useRoom.ts';
 import { CssMoon } from './CssMoon.tsx';
-import { findSpot, fullMoon, moonFor, type Moon, type Place } from './moon.ts';
+import { fullMoon, moonFor, type Moon, type Place } from './moon.ts';
 import type { SkyView } from './sky.ts';
+import { useDrawing } from './useDrawing.ts';
+import { useIsStill } from './useMedia.ts';
+import { useSpot } from './useSpot.ts';
 
 /** The sky, the moon and the sea behind every page. Only decoration: the seconds are always a number on the page too. */
 export function Scene() {
   const { ended, state, stateAt, isConnected } = useRoom();
-  const isPhone = useMedia('(width < 620px)');
-  const isStill = useMedia('(prefers-reduced-motion: reduce)');
-  const [isDrawn, setDrawn] = useState(false);
-  const canvas = useRef<HTMLCanvasElement>(null);
+  const isStill = useIsStill();
   const lastMoon = useRef<Moon>(fullMoon);
 
   const room = ended ? null : state;
-  const spot = findSpot(findPlace(), isPhone);
+  const spot = useSpot(findPlace());
 
   function findPlace(): Place {
     if (!room) return 'landing';
@@ -35,35 +35,15 @@ export function Scene() {
     newest.current = () => ({ spot, moon: readMoon(), isStill });
   });
 
-  useEffect(() => {
-    // Null when the browser has no WebGL, or only a slow one without a graphics card.
-    const context = canvas.current?.getContext('webgl2', { antialias: false, depth: false, failIfMajorPerformanceCaveat: true });
-    if (!canvas.current || !context) return;
-    const stop = new AbortController();
-    const options = { canvas: canvas.current, context, read: () => newest.current!(), onDrawn: setDrawn, signal: stop.signal };
-    import('./sky.ts')
-      .then(({ startSky }) => startSky(options))
-      // The game works without the sky, so after a failed download the plain moon stays.
-      .catch((error: unknown) => console.warn('The sky could not be drawn.', error));
-    return () => stop.abort();
-  }, []);
+  const { canvas, isDrawn } = useDrawing(false, async (drawing) => {
+    const { startSky } = await import('./sky.ts');
+    await startSky(drawing, () => newest.current!());
+  });
 
   return (
     <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-bg [container-type:size]">
       {!isDrawn && <CssMoon spot={spot} readMoon={readMoon} />}
-      <canvas ref={canvas} className={`absolute inset-0 size-full ${isDrawn ? '' : 'invisible'}`} />
+      <canvas ref={canvas} data-sky className={`absolute inset-0 size-full ${isDrawn ? '' : 'invisible'}`} />
     </div>
-  );
-}
-
-/** True while the device matches a CSS media query. */
-function useMedia(query: string): boolean {
-  return useSyncExternalStore(
-    (onChange) => {
-      const media = matchMedia(query);
-      media.addEventListener('change', onChange);
-      return () => media.removeEventListener('change', onChange);
-    },
-    () => matchMedia(query).matches,
   );
 }

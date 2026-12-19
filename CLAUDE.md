@@ -21,7 +21,7 @@ Read `docs/design.md` before changing game behaviour. It holds the approved rule
 4. Backend game: done
 5. Frontend screens. Read the notes for Phase 5 in `docs/design.md` first
    - 5a: done. Every page works, but plain and unstyled
-   - 5b: the visual design, on the `phase-5b` branch. Steps 1 and 2 of 9 are done. Stop for my review after each step:
+   - 5b: the visual design, on the `phase-5b` branch. Steps 1 to 3 of 9 are done. Stop for my review after each step:
      1. Colours, fonts, kanji, pictures, screenshots
      2. Sky and moon, and the version without WebGL
      3. Landing

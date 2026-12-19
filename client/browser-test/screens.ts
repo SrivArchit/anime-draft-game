@@ -4,10 +4,11 @@
 //   npm run screens -- draft         only pages with "draft" in their name
 //   npm run screens -- sky           only the sky, without the page in front of it
 //
-// The pictures go to client/browser-test/screens, which git ignores. It also says
-// which pages scroll sideways, at these sizes and on a 360px phone.
+// The pictures go to client/browser-test/screens, which git ignores. Every run empties
+// that folder first. It also says which pages scroll sideways, at these sizes and on a
+// 360px phone.
 
-import { mkdir, readdir, rm } from 'node:fs/promises';
+import { mkdir, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
@@ -78,8 +79,9 @@ async function open(window: BrowserContext, screen: Screen): Promise<Page> {
     await page.getByText(/Reconnecting/).first().waitFor();
   }
   await page.evaluate(() => document.fonts.ready);
+  // The sky is ready, and on the landing page the crystal too.
+  if (screen.onlySky !== 'plain') for (const canvas of await page.locator('canvas').all()) await canvas.waitFor();
   if (screen.onlySky) await page.addStyleTag({ content: '#root > :not([aria-hidden]) { visibility: hidden; }' });
-  if (screen.onlySky !== 'plain') await page.locator('canvas').waitFor(); // the sky is ready
   await page.waitForTimeout(400); // pictures fade in
   return page;
 }
@@ -87,8 +89,8 @@ async function open(window: BrowserContext, screen: Screen): Promise<Page> {
 const overflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
+await rm(folder, { recursive: true, force: true });
 await mkdir(folder, { recursive: true });
-for (const file of await readdir(folder)) if (file.includes(wanted)) await rm(folder + file);
 
 let pictures = 0;
 for (const count of [8, 9, 10]) {

@@ -4,5 +4,9 @@ import { useRoom } from '../room/useRoom.ts';
 export function ConnectionStatus() {
   const { isConnected, state } = useRoom();
   const lost = state ? 'Connection lost. Reconnecting…' : 'Connecting to the server…';
-  return <p role="status">{isConnected ? '' : lost}</p>;
+  return (
+    <p role="status" className="relative z-10 mx-auto w-fit">
+      {isConnected ? '' : lost}
+    </p>
+  );
 }

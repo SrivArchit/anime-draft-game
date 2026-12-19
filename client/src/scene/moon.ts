@@ -36,18 +36,29 @@ export type Spot = {
 /** The widest that the moon may be, as a part of the window's width. It matters on narrow windows. */
 export const widestRadius = 0.36;
 
-// From the pictures in docs/ui-concept. Each page's own step may move its moon.
+// From the pictures in docs/ui-concept, except the landing page: its form stands over
+// the sea, so the horizon is higher. Each page's own step may move its moon.
 const wide: Record<Place, Spot> = {
-  landing: { x: 0.5, y: 0.336, radius: 0.321, horizon: 0.6 },
+  landing: { x: 0.5, y: 0.425, radius: 0.225, horizon: 0.48 },
   lobby: { x: 0.815, y: 0.437, radius: 0.283, horizon: 0.74 },
   draft: { x: 0.5, y: 0.352, radius: 0.342, horizon: 0.66 },
   results: { x: 0.792, y: 0.226, radius: 0.321, horizon: 0.56 },
 };
 const phone: Record<Place, Spot> = {
-  landing: { x: 0.5, y: 0.254, radius: 0.166, horizon: 0.5 },
+  landing: { x: 0.5, y: 0.255, radius: 0.13, horizon: 0.38 },
   lobby: { x: 0.5, y: 0.16, radius: 0.136, horizon: 0.3 },
   draft: { x: 0.282, y: 0.397, radius: 0.12, horizon: 0.585 },
   results: { x: 0.577, y: 0.154, radius: 0.136, horizon: 0.3 },
 };
 
-export const findSpot = (place: Place, isPhone: boolean): Spot => (isPhone ? phone : wide)[place];
+/** On a phone, everything on the landing page below the horizon needs this many pixels. */
+const phoneFormHeight = 506;
+
+export function findSpot(place: Place, isPhone: boolean, windowHeight: number): Spot {
+  const spot = (isPhone ? phone : wide)[place];
+  if (place !== 'landing' || !isPhone) return spot;
+  // On a short phone the moon gets smaller, so that the whole form still fits.
+  const horizon = Math.min(spot.horizon, Math.max(0.2, 1 - phoneFormHeight / windowHeight));
+  const size = horizon / spot.horizon;
+  return { x: spot.x, y: spot.y * size, radius: spot.radius * size, horizon };
+}

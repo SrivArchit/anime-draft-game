@@ -390,7 +390,7 @@ test('a match in a browser without WebGL: the flat moon keeps the time, and pick
   const pages = await openMatch(window, ['Archit', 'Rin'], '10');
   const shadowOn = async (page: Page) => Number(await page.locator('[data-moon]').getAttribute('data-moon'));
 
-  for (const page of pages) assert.equal(await page.locator('canvas').isVisible(), false);
+  for (const page of pages) assert.equal(await page.locator('[data-sky]').isVisible(), false);
   const waiting = await findActive(pages);
   await until('the shadow to cross half of the moon', async () => (await shadowOn(waiting)) > 0.5);
   for (const page of pages) {

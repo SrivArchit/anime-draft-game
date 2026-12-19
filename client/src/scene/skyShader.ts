@@ -106,26 +106,64 @@ vec3 paintSky(vec2 p) {
   );
 }
 
+/** One ripple: a long, thin line that gets thinner to nothing at both ends. */
+float ripple(vec2 fromMiddle, float halfLength, float halfHeight) {
+  float part = fromMiddle.x / halfLength;
+  float thin = halfHeight * pow(max(0.0, 1.0 - part * part), 1.5);
+  float edge = smoothstep(-0.6 * onePixel, 0.6 * onePixel, thin - abs(fromMiddle.y));
+  return edge * min(1.0, thin / (0.5 * onePixel)); // thinner than a pixel means fainter
+}
+
+/** Ripples lie in rows, which get taller towards the bottom. Says how far down a row's place is. */
+const float rowsInSea = 25.0;
+float rowPlace(float row) {
+  return pow(row / rowsInSea, 1.7) * size.y;
+}
+
+/** Comes and goes slowly. Every ripple has its own pace. */
+float breathe(float seed) {
+  return smoothstep(-0.5, 0.6, sin(time * (0.35 + 0.3 * seed) + seed * 40.0));
+}
+
+// Everything here moves with the time itself, never with a rounded one, so nothing jumps.
 vec3 paintSea(vec2 p) {
   float unit = size.y;
-  float deep = (horizon - p.y) / (unit * 0.4);
-  float band = floor(clamp(deep * 3.0 + (noise(vec2(p.x / (unit * 0.3), deep * 9.0)) - 0.5) * 0.35, 0.0, 2.99));
-  vec3 colour = sea * (1.0 - band * 0.085);
+  float down = horizon - p.y, deep = down / unit;
+  vec3 colour = sea * mix(1.0, 0.72, smoothstep(0.0, 0.5, deep));
 
-  // Short flat waves, in rows that get wider towards the bottom. Those under the moon shine.
-  float rows = pow(clamp(deep, 0.0, 4.0), 0.62) * 21.0, row = floor(rows), part = fract(rows);
-  float wave = noise(vec2(p.x / (unit * (0.02 + 0.1 * deep)) + row * 17.3, row * 5.1 + floor(time * 2.5) * 0.55));
-  float inRow = step(0.22, part) * step(part, 0.62);
-  float underMoon = exp(-pow((p.x - moon.x) / (moon.z * (0.62 + 0.35 * deep)), 2.0));
-  colour = mix(colour, seaLine, inRow * step(0.68, wave) * (1.0 - smoothstep(0.3, 0.75, deep)));
-  float shine = inRow * step(0.86 - 0.46 * underMoon, wave) * step(0.22, underMoon);
-  colour = mix(colour, seaMoonlight, shine * (1.0 - smoothstep(0.12, 0.36, deep)));
-  return mix(colour, horizonLine, inside(horizon - p.y - 1.6 * onePixel));
+  float row = floor(pow(max(0.0, deep), 1.0 / 1.7) * rowsInSea);
+  float rowHeight = rowPlace(row + 1.0) - rowPlace(row);
+  float halfHeight = min(rowHeight * 0.2, (0.8 + 3.0 * deep) * onePixel);
+
+  // The sea's own ripples. There are fewer of them, and fainter, towards the bottom.
+  float wide = unit * (0.3 + 1.1 * rowPlace(row) / unit);
+  float across = p.x / wide + random(vec2(row, 3.0)) * 9.0 + time * 0.004;
+  vec2 id = vec2(floor(across), row);
+  float seed = random(id + 11.0);
+  vec2 middle = vec2(0.5 + (random(id) - 0.5) * 0.3 + sin(time * 0.4 + seed * 30.0) * 0.02, 0.3 + 0.4 * random(id + 5.0));
+  vec2 fromMiddle = vec2((fract(across) - middle.x) * wide, down - rowPlace(row) - middle.y * rowHeight);
+  float shows = step(random(id + 23.0), 0.62 - 0.7 * deep) * breathe(seed) * (1.0 - smoothstep(0.08, 0.5, deep));
+  colour = mix(colour, seaLine, ripple(fromMiddle, wide * (0.16 + 0.15 * seed), halfHeight) * shows);
+
+  // The moon's reflection: one ripple in each row, in a narrow column under the moon.
+  seed = random(vec2(row, 41.0));
+  float sway = sin(time * 0.7 + seed * 30.0) * 0.03 + (random(vec2(row, 47.0)) - 0.5) * 0.17;
+  fromMiddle = vec2(p.x - moon.x - sway * moon.z, down - rowPlace(row + 0.5));
+  float halfLength = moon.z * (0.07 + 0.24 * seed) * (0.9 + 0.1 * sin(time * 0.9 + seed * 50.0));
+  shows = mix(0.55, 1.0, breathe(seed)) * (1.0 - smoothstep(0.04, 0.24, deep));
+  return mix(colour, seaMoonlight, ripple(fromMiddle, halfLength, halfHeight * 1.2) * shows);
 }
 
 void main() {
   vec2 p = gl_FragCoord.xy;
+  vec3 colour = p.y > horizon ? paintSky(p) : paintSea(p);
+  // A soft, dim line where they meet.
+  float fromHorizon = (p.y - horizon) / (1.6 * onePixel);
+  colour = mix(colour, horizonLine, 0.35 * exp(-fromHorizon * fromHorizon));
+  // The sea gets darker so slowly that the steps between two colours would show as
+  // bands. A grain of less than one step, different for each pixel, hides them.
+  if (p.y < horizon) colour += (fract(52.9829 * fract(dot(p, vec2(0.06711, 0.00584)))) - 0.5) / 255.0;
   // The colours are already the ones that the screen shows, so nothing converts them.
-  gl_FragColor = vec4(p.y > horizon ? paintSky(p) : paintSea(p), 1.0);
+  gl_FragColor = vec4(colour, 1.0);
 }
 `;

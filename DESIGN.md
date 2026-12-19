@@ -4,7 +4,7 @@ The locked look of the game. Every screen follows this file, and so does every d
 
 This file is only about how the game looks. The game rules are in `docs/design.md`. If the two disagree, the rules win.
 
-**References:** `docs/ui-concept/screens/` has a picture of each main screen at 1528 x 732 (Archit's laptop window) and on a 390 x 844 phone. `docs/ui-concept/mock.html#draft` draws them in a browser. Change `#draft` to `#home`, `#lobby`, `#rival`, `#last`, `#end`, `#pdraft`, `#pend` or `#phome`. Reuse its sky shader. Its characters, names, scores and room code are made up, so never copy them. Its crystal still has words and crimson on it. The rule for the crystal below replaces that.
+**References:** `docs/ui-concept/screens/` has a picture of each main screen at 1528 x 732 (Archit's laptop window) and on a 390 x 844 phone. `docs/ui-concept/mock.html#draft` draws them in a browser. Change `#draft` to `#home`, `#lobby`, `#rival`, `#last`, `#end`, `#pdraft`, `#pend` or `#phome`. Reuse its sky shader. Its characters, names, scores and room code are made up, so never copy them. Its crystal still has words and crimson on it. The rule for the crystal below replaces that. Its landing page and its sea are replaced too, by the rules for them below.
 
 ## The idea
 
@@ -64,7 +64,7 @@ The crystal and the small octagon are the exception. They are decoration with ei
 
 | Screen | Layout |
 | --- | --- |
-| Landing | The crystal logo in front of the moon, with a fan of cards behind it: one for each attribute, with its kanji and name. No characters, because there are no real ones to show before a match. The title runs across the bottom, with one strip below it: name, Create room, room code, Join room. |
+| Landing | Above the horizon: the moon with the crystal logo in front of it, and a fan of cards around it, so the moon and clouds stay visible. One card for each attribute, with its kanji and name. No characters, because there are no real ones to show before a match. Below the horizon, over the sea, one centred column: the title on one line (72px on desktop), one line about the game, and the form. The form is one panel, 560px wide, with two rows of the same width: Your name with Create room, then Room code with Join room. Inputs and buttons are 48px tall. |
 | Lobby | Panel on the left: huge room code, Copy room code, Copy invite link, Leave room, one box per seat, settings, Start match and the "keep this page open" note. On the right, a face-down deck in front of the moon. Guests see the settings but can't change them. A taken seat says "Host" or "Joined", never "Ready", because there is no ready button. The invite link's text shows only when the browser blocks copying. |
 | Draft | Your friends' builds top left, one row each with a small cell per attribute. The character card in the middle, in front of the moon. Status, seconds and Leave match top right. Your hand of slots along the bottom. Nothing scrolls on a 1528 x 732 window. |
 | Friend's turn | Their row is highlighted. Your slots are muted. The card they just took flies to their row while the next turn is already showing. A short line says what they took. |
@@ -72,7 +72,7 @@ The crystal and the small octagon are the exception. They are decoration with ei
 | Session ended | The same grey scene and panel, with the message from `docs/design.md` and one button, "Back to start". |
 | Results | Panel with "You win" or the winner's name, and every player's score. The winner's cards are dealt out below. Clicking a player shows their cards. Best and weakest pick are marked on the cards as words. A walkover shows no scores. A draw says "It's a draw". There's no rematch yet, so the button is "Back to start". |
 
-**Phones (under 620px):** friends' rows on top, the character card and status side by side, then the slots in two rows. The draft fits a 390 x 844 screen.
+**Phones (under 620px):** friends' rows on top, the character card and status side by side, then the slots in two rows. The draft fits a 390 x 844 screen. On the landing page the column fills the width with 16px margins, the title is 40px on two lines, each button goes below its input, and the fan shows only the kanji. On short phones the moon and fan get smaller, so the whole form fits a 390 x 664 screen without scrolling.
 
 ## Motion
 
@@ -87,7 +87,9 @@ The crystal and the small octagon are the exception. They are decoration with ei
 
 One canvas behind the page draws the sky, moon and sea. The crystal logo on the landing page is also 3D. Pin the version, cap the pixel ratio at 2, draw about 30 times a second, and pause drawing when the tab is hidden.
 
-Without WebGL, show a flat dark sky with a CSS moon. It has the same size, place and shadow, and a plain crimson ring in the last 3 seconds. It also shows while the sky loads, and if the browser takes the drawing away. The game must stay fully playable.
+Without WebGL, show a flat dark sky with a CSS moon. It has the same size, place and shadow, and a plain crimson ring in the last 3 seconds. It also shows while the sky loads, and if the browser takes the drawing away. The crystal has a flat version for the same cases. The game must stay fully playable.
+
+**The sea:** almost black, getting darker so slowly that no bands show. A few ripples, each a long, thin line with tapered ends. They get fewer and fainter towards the bottom, and move smoothly in every picture. The moon's reflection is one narrow column of ripples under it. The horizon is a soft, dim line.
 
 When the connection is lost, the shadow stays where it was, because the page can't know the time.
 

@@ -23,12 +23,12 @@ async function openSky(window: BrowserContext): Promise<Page> {
     globalThis.drawings = 0;
     const draw = WebGL2RenderingContext.prototype.drawElements;
     WebGL2RenderingContext.prototype.drawElements = function (...values) {
-      globalThis.drawings += 1;
+      if (this.canvas instanceof HTMLCanvasElement && 'sky' in this.canvas.dataset) globalThis.drawings += 1;
       draw.apply(this, values);
     };
   });
   await page.goto(home);
-  await page.locator('canvas').waitFor();
+  await page.locator('[data-sky]').waitFor();
   return page;
 }
 
@@ -68,7 +68,41 @@ test('with less motion, a sky where nothing happens is not drawn again', limit, 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await until('the sky to stand still', async () => (await countDrawings(page)) === 0);
   await page.setViewportSize({ width: 800, height: 600 });
-  await until('the new size', () => page.evaluate(() => document.querySelector('canvas')?.width === 800));
+  await until('the new size', () => page.evaluate(() => document.querySelector<HTMLCanvasElement>('[data-sky]')?.width === 800));
+  await window.close();
+});
+
+test('the sea moves a little in every picture, and never jumps', limit, async () => {
+  const window = await openWindow();
+  const page = await openSky(window);
+  const changes = await page.evaluate(async () => {
+    const sky = document.querySelector<HTMLCanvasElement>('[data-sky]')!;
+    const context = sky.getContext('webgl2')!;
+    const [width, height] = [sky.width, Math.floor(sky.height / 2)]; // only the sea
+    const draw = WebGL2RenderingContext.prototype.drawElements;
+    const found: { moved: number; jumped: number }[] = [];
+    let before: Uint8Array | null = null;
+    await new Promise<void>((resolve) => {
+      WebGL2RenderingContext.prototype.drawElements = function (...values) {
+        draw.apply(this, values);
+        if (this !== context) return; // the crystal
+        const now = new Uint8Array(width * height * 4);
+        context.readPixels(0, 0, width, height, context.RGBA, context.UNSIGNED_BYTE, now);
+        if (before) {
+          const steps = now.map((value, index) => Math.abs(value - before![index]!));
+          found.push({ moved: steps.filter((step) => step > 0).length, jumped: steps.filter((step) => step > 40).length });
+        }
+        before = now;
+        if (found.length === 60) resolve();
+      };
+    });
+    WebGL2RenderingContext.prototype.drawElements = draw;
+    return found;
+  });
+  for (const { moved, jumped } of changes) {
+    assert.ok(moved > 0, 'a picture was the same as the one before');
+    assert.equal(jumped, 0, 'a ripple jumped');
+  }
   await window.close();
 });
 
@@ -76,25 +110,25 @@ test('if the sky fails to download, the flat moon stays', limit, async () => {
   const window = await openWindow();
   const page = await window.newPage();
   await page.route('**/scene/sky.ts', (route) => route.abort());
-  const warning = page.waitForEvent('console', (message) => message.text().includes('The sky could not be drawn.'));
+  const warning = page.waitForEvent('console', (message) => message.text().includes('The scene could not be drawn.'));
   await page.goto(home);
   await warning;
   assert.equal(await flatMoon(page).count(), 1);
-  assert.equal(await page.locator('canvas').isVisible(), false);
+  assert.equal(await page.locator('[data-sky]').isVisible(), false);
   await window.close();
 });
 
 test('if the browser takes the drawing away, the flat moon is back until it returns', limit, async () => {
   const window = await openWindow();
   const page = await openSky(window);
-  const lost = await page.evaluateHandle(() => document.querySelector('canvas')!.getContext('webgl2')!.getExtension('WEBGL_lose_context')!);
+  const lost = await page.evaluateHandle(() => document.querySelector<HTMLCanvasElement>('[data-sky]')!.getContext('webgl2')!.getExtension('WEBGL_lose_context')!);
   await lost.evaluate((context) => context.loseContext());
   await flatMoon(page).waitFor();
-  assert.equal(await page.locator('canvas').isVisible(), false);
+  assert.equal(await page.locator('[data-sky]').isVisible(), false);
 
   await page.waitForTimeout(200);
   await lost.evaluate((context) => context.restoreContext());
-  await page.locator('canvas').waitFor();
+  await page.locator('[data-sky]').waitFor();
   assert.equal(await flatMoon(page).count(), 0);
   assert.ok((await countDrawings(page)) > 5);
   await window.close();
