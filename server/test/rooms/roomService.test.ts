@@ -14,6 +14,7 @@ const makeCharacters = (anime: string, count: number) =>
   Array.from({ length: count }, (_, index) => ({
     slug: `${anime.toLowerCase()}-${index}`,
     name: `${anime} ${index}`,
+    title: 'The Tester',
     anime,
     imageUrl: 'https://example.com/a.png',
     ratings: Object.fromEntries(attributes.map(({ key }) => [key, 50 + index])),

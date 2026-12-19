@@ -20,6 +20,7 @@ const makeCharacters = (anime: string, count: number, rating = 50) =>
   Array.from({ length: count }, (_, index) => ({
     slug: `${anime.toLowerCase()}-${index}`,
     name: `${anime} ${index}`,
+    title: 'The Tester',
     anime,
     imageUrl: 'https://example.com/a.png',
     ratings: Object.fromEntries(attributes.map(({ key }) => [key, rating + index])),
@@ -98,8 +99,8 @@ function pick(service: RoomService, room: Room): void {
 
 /** A character from the catalogue also has its category. The rules never use it, so it isn't saved. */
 function withoutCategory(character: DraftCharacter): DraftCharacter {
-  const { slug, name, anime, imageUrl, ratings, ratingVersion } = character;
-  return { slug, name, anime, imageUrl, ratings, ratingVersion };
+  const { slug, name, title, anime, imageUrl, ratings, ratingVersion } = character;
+  return { slug, name, title, anime, imageUrl, ratings, ratingVersion };
 }
 
 function firstOf<T>(items: T[]): T {
@@ -215,6 +216,18 @@ test("a match that can't be read is abandoned, and the others still load", async
   assert.deepEqual(logs.filter((line) => line.includes(broken.gameId)).slice(-1), [
     `The saved match ${broken.gameId} was not loaded: ${problem}`,
   ]);
+});
+
+test('a match saved before characters had titles still loads', async (t) => {
+  const { startServer, playMatch, documents } = setUp(t);
+  const { gameId } = await playMatch(2, 1);
+  const document = documents.get(gameId) as unknown as SavedMatch;
+  assert.ok(document.turn);
+  for (const { character } of [...document.selections, document.turn]) Reflect.deleteProperty(character, 'title');
+
+  const { rooms } = await startServer();
+  const { match } = firstOf(rooms);
+  assert.deepEqual([match?.selections[0]?.character.title, match?.turn?.character.title], ['', '']);
 });
 
 test('a failed query is an error, never an empty list', async (t) => {

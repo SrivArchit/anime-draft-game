@@ -15,6 +15,7 @@ const catalogue = buildCatalogue(
   Array.from({ length: 12 }, (_, index) => ({
     slug: `naruto-${index}`,
     name: `Naruto ${index}`,
+    title: 'The Tester',
     anime: 'Naruto',
     imageUrl: 'https://example.com/a.png',
     ratings: Object.fromEntries(attributes.map(({ key }) => [key, 40 + index])),

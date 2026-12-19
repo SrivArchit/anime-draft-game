@@ -13,6 +13,7 @@ export const attributes = [
 export const makeCharacter = (slug: string, strength: number, speed: number, iq: number): DraftCharacter => ({
   slug,
   name: slug.toUpperCase(),
+  title: 'The Tester',
   anime: 'Test Anime',
   imageUrl: `https://example.com/${slug}.png`,
   ratings: { strength, speed, iq },

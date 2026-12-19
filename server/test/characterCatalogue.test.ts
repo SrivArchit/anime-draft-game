@@ -6,6 +6,7 @@ const makeCharacters = (anime: string, count: number) =>
   Array.from({ length: count }, (_, index) => ({
     slug: `${anime}-${index}`,
     name: `${anime} ${index}`,
+    title: 'The Tester',
     anime,
     imageUrl: 'https://example.com/a.png',
     ratings: {},

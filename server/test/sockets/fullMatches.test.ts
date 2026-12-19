@@ -29,7 +29,7 @@ async function visitAll({ visit }: World): Promise<void> {
   const pages = [await visit('/api/health'), await visit('/api/config'), await visit('/api/ratings'), await visit('/match')];
   assert.deepEqual(pages.map(({ status }) => status), [200, 200, 404, 404]);
 
-  // /api/config always uses the real weights, such as 14, which are too normal to
+  // /api/config always uses the real weights, such as 10, which are too normal to
   // search for. So the first two must be exactly what players may see.
   const [health, config] = pages.map(({ body }) => body);
   assert.deepEqual(JSON.parse(health ?? ''), { status: 'ok', database: 'connected', characters: pool.length });

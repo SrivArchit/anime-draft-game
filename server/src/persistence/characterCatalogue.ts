@@ -6,6 +6,7 @@ import { CharacterModel } from './characterModel.ts';
 export type CatalogueCharacter = {
   slug: string;
   name: string;
+  title: string;
   anime: string;
   categoryKey: string;
   imageUrl: string;
@@ -37,6 +38,7 @@ export async function loadCatalogue(): Promise<CharacterCatalogue> {
     playable.push({
       slug: record.slug,
       name: record.name,
+      title: record.title ?? '',
       anime: record.anime,
       imageUrl: record.image.url,
       ratings,

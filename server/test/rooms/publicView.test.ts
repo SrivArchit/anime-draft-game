@@ -79,7 +79,7 @@ test('a dropped player in the lobby is shown as reconnecting', () => {
 test('the view of a match has the turn and the picks, without ratings', () => {
   const { room, match } = makeStartedRoom();
   pickAll(match, 'speed', 'iq');
-  const character = { characterId: 'hero', name: 'HERO', anime: 'Test Anime', imageUrl: 'https://example.com/hero.png' };
+  const character = { characterId: 'hero', name: 'HERO', title: 'The Tester', anime: 'Test Anime', imageUrl: 'https://example.com/hero.png' };
   const { status, turn, selections } = view(room);
   assert.equal(status, 'in_progress');
   assert.deepEqual(turn, {

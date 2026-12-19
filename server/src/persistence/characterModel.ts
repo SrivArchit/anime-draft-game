@@ -5,6 +5,7 @@ export type Media = { url: string; publicId: string };
 export type CharacterRecord = {
   slug: string;
   name: string;
+  title: string;
   anime: string;
   /** publicId is null when the image was linked directly instead of uploaded to Cloudinary. */
   image: { url: string; publicId: string | null; sourceUrl: string };
@@ -32,6 +33,7 @@ const characterSchema = new Schema(
   {
     slug: { type: String, required: true, unique: true },
     name: { type: String, required: true },
+    title: { type: String, default: '' }, // shown on the card, never used for scoring
     anime: { type: String, required: true },
     image: { type: imageSchema, required: true },
 

@@ -5,7 +5,7 @@ import { savedMatchSchema, type SavedMatch } from '../src/persistence/savedMatch
 import { makeFakeCollection } from './rooms/fakeStores.ts';
 
 const time = 1_000_000;
-const character = { characterId: 'hero', name: 'Hero', anime: 'Test', imageUrl: 'https://example.com/a.png' };
+const character = { characterId: 'hero', name: 'Hero', title: '', anime: 'Test', imageUrl: 'https://example.com/a.png' };
 
 const makeRecord = (version: number, changes: Partial<SavedMatch> = {}): SavedMatch =>
   savedMatchSchema.parse({

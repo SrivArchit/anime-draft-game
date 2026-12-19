@@ -16,6 +16,7 @@ const catalogue = {
     Array.from({ length: size }, (_, index) => ({
       slug: `${toKey(name)}-${index}`,
       name: `Tony Tony Chopper ${row * size + index}`,
+      title: 'Ship Doctor',
       anime: name,
       categoryKey: toKey(name),
       imageUrl: 'https://example.com/a.png',

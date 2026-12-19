@@ -46,6 +46,8 @@ const publicPlayerSchema = z
 const publicCharacterSchema = z.strictObject({
   characterId: keySchema,
   name: z.string(),
+  /** Empty if the character has none. */
+  title: z.string(),
   anime: z.string(),
   imageUrl: z.url({ protocol: /^https?$/ }),
 });

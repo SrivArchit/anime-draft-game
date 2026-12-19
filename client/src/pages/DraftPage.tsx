@@ -29,6 +29,7 @@ export function DraftPage({ state, turn, myId }: { state: RoomState; turn: Turn;
           {isMyTurn ? 'Your turn' : `${player?.username}'s turn`}: {character.name}
         </h2>
       </div>
+      {character.title !== '' && <p>{character.title}</p>}
       <p>From {character.anime}</p>
       {isConnected && <TimeLeft turn={turn} username={player?.username ?? ''} />}
       <div className="h-60 w-45 border-[1.5px] border-line-2">

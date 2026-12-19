@@ -5,6 +5,8 @@ import { isWebLink } from './imageFiles.ts';
 export type SheetCharacter = {
   slug: string;
   name: string;
+  /** Optional. Shown on the card under the name. */
+  title: string;
   anime: string;
   /** A web link, or the name of a file in server/data/images. */
   imageSource: string;
@@ -18,7 +20,7 @@ export type SheetResult = {
   notices: string[];
 };
 
-const requiredColumns = ['Id', 'Anime Name', 'Name', ...attributes.map(({ name }) => name), 'Img Src'];
+const requiredColumns = ['Id', 'Anime Name', 'Name', 'Title', ...attributes.map(({ name }) => name), 'Img Src'];
 const optionalColumns = ['Vid Src', 'Sound Src'];
 const knownColumns = [...requiredColumns, ...optionalColumns];
 
@@ -83,7 +85,7 @@ export function readCharacterSheet(csv: string, imageFiles: ReadonlySet<string>)
     }
 
     effectLinks += optionalColumns.filter((column) => cell(column) !== '').length;
-    characters.push({ slug, name, anime, imageSource, ratings });
+    characters.push({ slug, name, title: cell('Title'), anime, imageSource, ratings });
   });
 
   if (characters.length === 0) errors.push('The sheet has no characters below the header row.');

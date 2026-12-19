@@ -95,11 +95,11 @@ await rm(folder, { recursive: true, force: true });
 await mkdir(folder, { recursive: true });
 
 let pictures = 0;
-for (const count of [8, 9, 10]) {
+for (const count of [10, 9, 8]) {
   const window = await openWindow();
   await prepare(window, count);
   for (const screen of makeScreens(count)) {
-    if (!screen.name.includes(wanted) || (count > 8 && !screen.everyCount)) continue;
+    if (!screen.name.includes(wanted) || (count < 10 && !screen.everyCount)) continue;
     if (screen.onlySky && !wanted.startsWith('sky')) continue; // the other pictures show the sky too
     const name = screen.everyCount ? `${screen.name}-${count}` : screen.name;
     for (const size of [...sizes, smallest]) {

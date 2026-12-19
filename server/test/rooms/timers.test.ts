@@ -13,6 +13,7 @@ const catalogue = buildCatalogue(
   Array.from({ length: 12 }, (_, index) => ({
     slug: `naruto-${index}`,
     name: `Naruto ${index}`,
+    title: 'The Tester',
     anime: 'Naruto',
     imageUrl: 'https://example.com/a.png',
     ratings: Object.fromEntries(attributes.map(({ key }) => [key, 40 + index])),
@@ -117,12 +118,12 @@ test('a pick replaces the timer, so the old one never fires', () => {
   assert.equal(clock.runs(), 0);
 });
 
-test('if nobody ever clicks, a full match still ends, after exactly 11.5 minutes', () => {
+test('if nobody ever clicks, a full match still ends, after exactly 14 minutes and 20 seconds', () => {
   const { service, clock, makeRoom } = setUp();
   const { room, session } = makeRoom('Archit', 'Rin', 'Sora', 'Kai');
   service.updateSettings(session(0), { turnSeconds: 20 });
   service.startGame(session(0));
-  clock.advance(688_000 - 1);
+  clock.advance(860_000 - 1);
   assert.equal(room.match?.status, 'in_progress');
   clock.advance(1);
   assert.equal(room.match?.status, 'finished');

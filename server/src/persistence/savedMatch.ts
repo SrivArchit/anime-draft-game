@@ -18,7 +18,8 @@ const positiveNumber = z.number().int().min(1);
 /** One whole number for each attribute key. */
 const numberPerAttribute = z.record(text, wholeNumber);
 
-const characterFields = { characterId: text, name: text, anime: text, imageUrl: text };
+// Matches saved before characters had titles can still be restored.
+const characterFields = { characterId: text, name: text, title: z.string().default(''), anime: text, imageUrl: text };
 
 const savedMatchFields = z.strictObject({
   _id: text,
@@ -154,6 +155,7 @@ export function buildSavedMatch(room: Room, now: number): SavedMatch {
       character: {
         characterId: selection.character.characterId,
         name: selection.character.name,
+        title: selection.character.title,
         anime: selection.character.anime,
         imageUrl: selection.character.imageUrl,
       },
@@ -210,6 +212,7 @@ export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): 
       character: {
         slug: turn.character.characterId,
         name: turn.character.name,
+        title: turn.character.title,
         anime: turn.character.anime,
         imageUrl: turn.character.imageUrl,
         ratings: turn.character.ratings,
@@ -262,9 +265,10 @@ function findPool({ status, settings, attributes }: SavedMatch, catalogue: Chara
 
 const toDate = (time: number | null): Date | null => (time === null ? null : new Date(time));
 
-const copyCharacter = ({ slug, name, anime, imageUrl, ratings, ratingVersion }: DraftCharacter) => ({
+const copyCharacter = ({ slug, name, title, anime, imageUrl, ratings, ratingVersion }: DraftCharacter) => ({
   characterId: slug,
   name,
+  title,
   anime,
   imageUrl,
   ratings: { ...ratings },

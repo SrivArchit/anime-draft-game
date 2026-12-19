@@ -12,21 +12,23 @@ export type Attribute = {
 /** The kanji is only decoration, so matches don't use or save it. */
 export type ConfiguredAttribute = Attribute & { kanji: string };
 
-// The weights are placeholders until the real ratings are filled in.
+// The weights are equal until the real ratings are filled in.
 // If this repository becomes public, move the final weights out of this file.
 //
 // The descriptions have to fit on a small card, so keep them to about 25 letters.
 // docs/design.md has the full guide for rating characters.
 // After changing a kanji, run "npm run fonts:kanji".
 export const attributes: ConfiguredAttribute[] = [
-  { key: 'strength', name: 'Strength', kanji: '力', weight: 14, description: 'Raw physical power' },
-  { key: 'speed', name: 'Speed', kanji: '速', weight: 13, description: 'How fast they travel' },
-  { key: 'durability', name: 'Durability', kanji: '耐', weight: 13, description: 'How much they can take' },
-  { key: 'abilities', name: 'Abilities', kanji: '技', weight: 16, description: 'Special techniques' },
+  { key: 'strength', name: 'Strength', kanji: '力', weight: 10, description: 'Raw physical power' },
+  { key: 'speed', name: 'Speed', kanji: '速', weight: 10, description: 'How fast they travel' },
+  { key: 'durability', name: 'Durability', kanji: '耐', weight: 10, description: 'How much they can take' },
+  { key: 'combatSkills', name: 'Combat Skills', kanji: '武', weight: 10, description: 'Fighting technique' },
+  { key: 'abilities', name: 'Abilities', kanji: '技', weight: 10, description: 'Special techniques' },
   { key: 'support', name: 'Support', kanji: '援', weight: 10, description: 'Healing and teamwork' },
-  { key: 'iq', name: 'IQ', kanji: '知', weight: 12, description: 'Knowledge and planning' },
-  { key: 'battleIq', name: 'Battle IQ', kanji: '戦', weight: 14, description: 'Tactics in a fight' },
-  { key: 'aura', name: 'Aura', kanji: '気', weight: 8, description: 'Charisma and presence' },
+  { key: 'trashBin', name: 'Trash Bin', kanji: '敗', weight: 10, description: 'How often they lose' },
+  { key: 'iq', name: 'IQ', kanji: '知', weight: 10, description: 'Knowledge and planning' },
+  { key: 'battleIq', name: 'Battle IQ', kanji: '戦', weight: 10, description: 'Tactics in a fight' },
+  { key: 'aura', name: 'Aura', kanji: '気', weight: 10, description: 'Charisma and presence' },
 ];
 
 export const lobbyOptions = {

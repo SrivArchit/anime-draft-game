@@ -16,6 +16,8 @@ export type RandomInt = (max: number) => number;
 export type DraftCharacter = {
   slug: string;
   name: string;
+  /** Shown on the card, such as "Copy Ninja". Never used for scoring. Empty if there is none. */
+  title: string;
   anime: string;
   imageUrl: string;
   ratings: Record<string, number>; // PRIVATE
@@ -48,7 +50,7 @@ export type Selection = {
   turnId: number;
   playerId: string;
   attributeKey: string;
-  character: { characterId: string; name: string; anime: string; imageUrl: string };
+  character: { characterId: string; name: string; title: string; anime: string; imageUrl: string };
   source: 'manual' | 'auto';
   rating: number; // PRIVATE, copied at pick time
   ratingVersion: number; // PRIVATE

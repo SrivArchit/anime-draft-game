@@ -9,6 +9,7 @@ const catalogue = buildCatalogue([
   {
     slug: 'death-note-light-yagami',
     name: 'Light Yagami',
+    title: 'The Tester',
     anime: 'Death Note',
     imageUrl: 'https://example.com/light.png',
     ratings: { strength: 32, iq: 99 },

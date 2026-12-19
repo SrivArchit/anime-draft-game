@@ -115,6 +115,7 @@ function build({ weights, ratingVersion, ratings }: Numbers): { catalogue: Chara
   const characters = ratings.map((row, index) => ({
     slug: `trigun-${index}`,
     name: `Trigun ${index}`,
+    title: 'The Tester',
     anime: 'Trigun',
     imageUrl: 'https://example.com/a.png',
     ratings: Object.fromEntries(keys.map((key, column) => [key, row[column] ?? NaN])),

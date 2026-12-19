@@ -36,6 +36,7 @@ export function buildRoomState(room: Room, lobbyAttributes: Attribute[], now: nu
       character: {
         characterId: character.characterId,
         name: character.name,
+        title: character.title,
         anime: character.anime,
         imageUrl: character.imageUrl,
       },
@@ -69,6 +70,7 @@ function viewTurn(match: Match, turn: Turn, now: number): RoomState['turn'] {
     character: {
       characterId: character.slug,
       name: character.name,
+      title: character.title,
       anime: character.anime,
       imageUrl: character.imageUrl,
     },

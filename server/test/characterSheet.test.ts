@@ -6,10 +6,10 @@ import { test } from 'node:test';
 import { readCharacterSheet as readSheet } from '../scripts/characterSheet.ts';
 import { findImage, listImageFiles } from '../scripts/imageFiles.ts';
 
-const header = 'Id,Anime Name,Name,Strength,Speed,Durability,Abilities,Support,IQ,Battle IQ,Aura,Img Src,Vid Src,Sound Src';
+const header = 'Id,Anime Name,Name,Title,Strength,Speed,Durability,Combat Skills,Abilities,Support,Trash Bin,IQ,Battle IQ,Aura,Img Src,Vid Src,Sound Src';
 const readCharacterSheet = (csv: string, ...imageFiles: string[]) => readSheet(csv, new Set(imageFiles));
 const sheet = (...rows: string[]) => [header, ...rows].join('\n');
-const validRow = 'solo-leveling-sung-jinwoo,Solo Leveling,Sung Jinwoo,95,96,92,96,78,82,92,100,https://example.com/a.png,,';
+const validRow = 'solo-leveling-sung-jinwoo,Solo Leveling,Sung Jinwoo,Shadow Monarch,95,96,92,94,96,78,12,82,92,100,https://example.com/a.png,,';
 
 test('the sample sheet is valid', () => {
   const csv = readFileSync(new URL('../data/characters.sample.csv', import.meta.url), 'utf8');
@@ -24,11 +24,13 @@ test('a valid row becomes a character', () => {
   assert.equal(characters[0]?.anime, 'Solo Leveling');
   assert.equal(characters[0]?.ratings.aura, 100);
   assert.equal(characters[0]?.ratings.battleIq, 92);
+  assert.equal(characters[0]?.ratings.trashBin, 12);
+  assert.equal(characters[0]?.title, 'Shadow Monarch');
 });
 
 test('every problem in a row is reported with its row number', () => {
   const { errors } = readCharacterSheet(
-    sheet(validRow, 'Bad Id,Naruto,Tenten,101,-5,50.5,,52,60,58,15,my-photo.png,,'),
+    sheet(validRow, 'Bad Id,Naruto,Tenten,,101,-5,50.5,66,,52,40,60,58,15,my-photo.png,,'),
   );
   assert.equal(errors.length, 6);
   assert.ok(errors.every((error) => error.startsWith('Row 3 (Tenten)')));
@@ -38,6 +40,12 @@ test('every problem in a row is reported with its row number', () => {
   assert.match(errors.join('\n'), /Abilities is blank/);
 });
 
+test('a character without a title is fine', () => {
+  const { characters, errors } = readCharacterSheet(sheet(validRow.replace('Shadow Monarch', '')));
+  assert.deepEqual(errors, []);
+  assert.equal(characters[0]?.title, '');
+});
+
 test('repeated ids and repeated characters are reported', () => {
   const { errors } = readCharacterSheet(sheet(validRow, validRow));
   assert.match(errors.join('\n'), /already used in row 2/);
@@ -45,14 +53,14 @@ test('repeated ids and repeated characters are reported', () => {
 });
 
 test('blank rows are skipped without changing the row numbers', () => {
-  const { characters, errors } = readCharacterSheet(sheet(',,,,,,,,,,,,,', validRow.replace('100', '1000')));
+  const { characters, errors } = readCharacterSheet(sheet(',,,,,,,,,,,,,,,,', validRow.replace('100', '1000')));
   assert.equal(characters.length, 1);
   assert.match(errors[0] ?? '', /^Row 3 /);
 });
 
 test('misspelled, missing and repeated columns are reported', () => {
   const { errors } = readCharacterSheet(
-    'Id,Anime Name,Name ,Strength ,Speed,Durability,Speed,Ablities,Support,IQ,Battle IQ,Aura,Img Src,vid src\n',
+    'Id,Anime Name,Name ,Title,Strength ,Speed,Durability,Combat Skills,Speed,Ablities,Support,Trash Bin,IQ,Battle IQ,Aura,Img Src,vid src\n',
   );
   assert.equal(errors.length, 3);
   assert.match(errors[0] ?? '', /"Speed" appears more than once/);
@@ -67,7 +75,7 @@ test('an extra column is ignored with a notice', () => {
 });
 
 test('Img Src can be a link or the name of a file that exists', () => {
-  const withImage = (image: string) => sheet(validRow, `a-b,Bleach,Kisuke Urahara,1,2,3,4,5,6,7,8,${image},,`);
+  const withImage = (image: string) => sheet(validRow, `a-b,Bleach,Kisuke Urahara,,1,2,3,4,5,6,7,8,9,10,${image},,`);
   const { characters, errors } = readCharacterSheet(withImage('kisuke-urahara.jpg'), 'kisuke-urahara.jpg');
   assert.deepEqual(errors, []);
   assert.deepEqual(characters.map(({ imageSource }) => imageSource), ['https://example.com/a.png', 'kisuke-urahara.jpg']);

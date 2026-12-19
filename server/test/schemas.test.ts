@@ -29,6 +29,7 @@ const token = 'a'.repeat(43);
 const character = {
   characterId: 'naruto-might-guy',
   name: 'Might Guy',
+  title: 'The Tester',
   anime: 'Naruto',
   imageUrl: 'https://example.com/guy.png',
 };

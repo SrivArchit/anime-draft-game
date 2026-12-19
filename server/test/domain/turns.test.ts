@@ -62,7 +62,7 @@ test('a pick records the character, the rating and the source', () => {
       turnId: 1,
       playerId: 'a',
       attributeKey: 'speed',
-      character: { characterId: 'hero', name: 'HERO', anime: 'Test Anime', imageUrl: 'https://example.com/hero.png' },
+      character: { characterId: 'hero', name: 'HERO', title: 'The Tester', anime: 'Test Anime', imageUrl: 'https://example.com/hero.png' },
       source: 'manual',
       rating: 50,
       ratingVersion: 1,

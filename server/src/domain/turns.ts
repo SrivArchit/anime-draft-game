@@ -105,6 +105,7 @@ export function completeTurn(match: Match, request: PickRequest, now: number, ra
     character: {
       characterId: character.slug,
       name: character.name,
+      title: character.title,
       anime: character.anime,
       imageUrl: character.imageUrl,
     },

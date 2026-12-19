@@ -125,6 +125,7 @@ function setUp(seed: number, coverage: Coverage): Simulation {
   const pool = Array.from({ length: 2 + randomInt(11) }, (_, index) => ({
     slug: `character-${index}`,
     name: `Character ${index}`,
+    title: 'The Tester',
     anime: 'Test Anime',
     imageUrl: 'https://example.com/a.png',
     ratings: Object.fromEntries(attributes.map(({ key }) => [key, randomRating()])),

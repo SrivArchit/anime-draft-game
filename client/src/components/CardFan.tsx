@@ -39,9 +39,9 @@ export function CardFan() {
               transform: `rotate(${angle}deg) translateY(calc(var(--unit) * -1.76))`,
             }}
           >
-            {/* Phones show only the kanji. The names would be too small to read. */}
+            {/* A long name takes two lines. Phones show only the kanji: the names would be too small to read. */}
             <span
-              className="font-display leading-tight whitespace-nowrap max-tablet:hidden"
+              className="text-center font-display leading-tight max-tablet:hidden"
               style={{ fontSize: `max(13px, calc(var(--unit) * ${cardWidth * 0.15}))` }}
             >
               {name}

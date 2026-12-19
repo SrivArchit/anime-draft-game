@@ -52,7 +52,7 @@ The crystal and the small octagon are the exception. They are decoration with ei
 
 ## Cards
 
-- **Character card:** portrait, 3:4. The Cloudinary picture fills the frame with a thin `--line-2` border, and the name and anime sit below it on `--card`.
+- **Character card:** portrait, 3:4. The Cloudinary picture fills the frame with a thin `--line-2` border, and the name, title and anime sit below it on `--card`. A character without a title shows no empty line.
 - **Cropping:** ask Cloudinary for a face-centred crop (`c_fill,g_face`), at 3:4 for cards and square for the small cells. The crop is set in one place, `client/src/components/pictureUrl.ts`. Face detection may miss drawn faces, so compare `g_face`, `g_auto` and `g_north` on real pictures before 5b ends.
 - **While a picture loads, or if it fails:** show the frame in `--bg-2` with the character's initials. Never a stock picture.
 - **Slot, open on your turn:** `--card` with a `--purple` border, the kanji large in `--highlight`, the attribute name and a short description.

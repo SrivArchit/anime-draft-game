@@ -37,11 +37,15 @@ The attributes come from the columns of the character sheet. "What to rate" keep
 | Strength | `strength` | 力 | Raw physical power | Raw physical power |
 | Speed | `speed` | 速 | How fast they travel | Movement speed: how fast the character travels |
 | Durability | `durability` | 耐 | How much they can take | How much damage they can take and keep going |
+| Combat Skills | `combatSkills` | 武 | Fighting technique | Hand-to-hand and weapon technique, without special powers |
 | Abilities | `abilities` | 技 | Special techniques | Power and range of their special techniques |
 | Support | `support` | 援 | Healing and teamwork | Healing, emotional support, boosting allies' power, and teamwork |
+| Trash Bin | `trashBin` | 敗 | How often they lose | How often they lose. For now a high rating adds to the score, like every other attribute. |
 | IQ | `iq` | 知 | Knowledge and planning | Knowledge, planning and deduction outside a fight |
 | Battle IQ | `battleIq` | 戦 | Tactics in a fight | Tactics and adapting during a fight |
 | Aura | `aura` | 気 | Charisma and presence | Charisma and presence. Sung Jinwoo is 100, while Tenten is 10 to 20. |
+
+All ten weights are 10 for now. The final ones come later.
 
 The count and weights live in one config file, so changing them touches no game code. A new attribute also needs a column in the character sheet, with a rating for every character. The kanji isn't part of a match, so it is never saved and isn't in `room_state`.
 
@@ -83,7 +87,7 @@ The game rules are plain functions with no sockets, database or clock inside the
 - **Addresses:** the store's data decides which page shows, not the address. An invite link only fills in the room code. A tab that is already in a room stays there, and the page offers to leave it for the other one.
 - **Rules:** none. The server sends the list of available attributes, so the client never works it out.
 - **Countdown:** starts from the `remainingMs` in each update and is only a display. When it shows 0, the pick buttons stay active until the next `room_state` arrives, because the server still accepts picks during the hidden 1.5-second buffer.
-- **Images:** each one loads when its character appears, then stays cached. The page asks Cloudinary for two crops of it: 480 x 640 for cards, and 160 x 160 for small cells. At 40 KB per image, a match downloads 1.25 MB at most. Preloading a 300-character pool would cost every player about 12 MB.
+- **Images:** each one loads when its character appears, then stays cached. The page asks Cloudinary for two crops of it: 480 x 640 for cards, and 160 x 160 for small cells. At 40 KB per image, a match downloads 1.6 MB at most. Preloading a 300-character pool would cost every player about 12 MB.
 
 ## Game lifecycle
 
@@ -167,7 +171,7 @@ These rules were run as a throwaway model through 60,000 random matches with rep
 - If a turn and a countdown end at the same millisecond, the turn goes first. Its auto-pick may fill that player's last attribute and save their place.
 - A timer that fires early is set again. A timer that is due but changes nothing is treated as an error, because setting it again would loop.
 - A turn can pause once. After a second disconnect in the same turn, the timer keeps running. A turn that starts paused has used its one pause.
-- The longest match is 11.5 minutes: 4 players, 8 attributes, 20-second turns. One full pause in every turn would stretch that to 16.8 minutes.
+- The longest match is 14.3 minutes: 4 players, 10 attributes, 20-second turns. One full pause in every turn would stretch that to 21 minutes.
 
 ## Disconnects, forfeits and restarts
 
@@ -286,6 +290,7 @@ Two collections are enough: `characters` and `games`. Fields marked PRIVATE neve
   _id: ObjectId,
   slug: "naruto-minato-namikaze",   // stable public ID, sent as characterId
   name: "Minato Namikaze",
+  title: "Yellow Flash",             // shown under the name, "" if there is none. Never affects the score.
   anime: "Naruto",                   // real anime name, shown to players
   image: { url: String, publicId: String, sourceUrl: String },   // Cloudinary, plus the sheet's Img Src and a file's fingerprint
   ratings: {                         // PRIVATE, select: false
@@ -326,7 +331,8 @@ A script reads the sheet as a CSV file, uploads the media to Cloudinary and save
 | --- | --- | --- |
 | Id | `slug` | Required, unique and never reused, such as `naruto-minato-namikaze` |
 | Anime Name | `anime` | Required. The real anime, spelled the same way in every row. |
-| Name | `name` | Required |
+| Name | `name` | Required. Two characters of one anime can't share a name, so add what sets them apart, such as Naruto Uzumaki (Hokage). |
+| Title | `title` | The column is required, but a character's title may be blank. Shown under the name on the card. It never affects the score. |
 | One column per attribute | `ratings` | A whole number from 0 to 100, with no blanks |
 | Img Src | `image` | Required. The name of a file in `server/data/images/`, or a link to a picture. Either way the picture is copied to Cloudinary. |
 | Vid Src | `entryEffect.video` | Optional |
@@ -384,7 +390,7 @@ The import script prints each anime with its character count. A spelling slip su
 
   turn: {                            // null once the match ends
     turnId: 14, playerId: String, pauseUsed: false,
-    character: { characterId: String, name: String, anime: String, imageUrl: String,
+    character: { characterId: String, name: String, title: String, anime: String, imageUrl: String,
                  ratings: {}, ratingVersion: 1 }   // both PRIVATE
   },
 
@@ -392,7 +398,7 @@ The import script prints each anime with its character count. A spelling slip su
     turnId: 13,
     playerId: String,
     attributeKey: "speed",
-    character: { characterId: String, name: String, anime: String, imageUrl: String },
+    character: { characterId: String, name: String, title: String, anime: String, imageUrl: String },
     source: "manual",                // manual | auto
     rating: 94,                      // PRIVATE, copied at pick time
     ratingVersion: 1,                // PRIVATE
@@ -515,14 +521,14 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
 
   turn: {                            // null outside a live turn
     turnId, playerId,
-    character: { characterId, name, anime, imageUrl },
+    character: { characterId, name, title, anime, imageUrl },
     availableAttributes: ["strength", "speed"],
     remainingMs, paused
   },
 
   selections: [{
     turnId, playerId, attributeKey,
-    character: { characterId, name, anime, imageUrl },
+    character: { characterId, name, title, anime, imageUrl },
     source                           // manual | auto
   }],
 
@@ -638,7 +644,7 @@ The two biggest risks come from game rules, not code, and both can be tuned afte
 | The 10-second forfeit on phones | Phones can suspend a page in the background, so answering a message may end someone's match | Keep `graceSeconds` in config, count forfeits, and raise it if playtests show accidental ones |
 | Uneven universal ratings | Characters from weaker anime become wasted turns | Use the rating bands above and playtest with a spreadsheet first |
 | Waiting between turns | With 4 players, each one waits for 75% of the match | Default to 15-second turns and show every profile filling up live |
-| Rating workload | 300 characters × 8 attributes is 2,400 ratings | Build and playtest with the first 60 characters, which is 480 ratings, then add the rest in batches |
+| Rating workload | 300 characters × 10 attributes is 3,000 ratings | Build and playtest with the first 60 characters, which is 600 ratings, then add the rest in batches |
 | Host restarts or sleeps | Live matches stop | Save after every turn and allow 60 seconds to return |
 | Character image rights | Studios could ask for images to be removed | Keep every image replaceable from the database |
 
@@ -691,7 +697,7 @@ Phase 3 creates the folder structure, both apps, environment settings, database 
 
 - [x] Approve the new rule for case 7: weights stay hidden
 - [x] Language: TypeScript, so the server and the browser share one definition of `room_state` and the event payloads.
-- [ ] Fix the sheet headers: delete the second Speed column, correct "Ablities", and add Sound Src. Final weights can wait until the playtest.
+- [x] Fix the sheet headers: one Speed column, "Abilities" spelled right, and Sound Src added. Final weights can wait until the playtest.
 - [ ] Create free MongoDB Atlas and Cloudinary accounts
 - [ ] Turn off link sharing on the character sheet before adding ratings
 

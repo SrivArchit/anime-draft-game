@@ -41,6 +41,7 @@ export async function saveCharacters(sheet: SheetCharacter[], uploadImage: Uploa
       current.isActive &&
       !ratingsChanged &&
       current.name === character.name &&
+      (current.title ?? '') === character.title &&
       current.anime === character.anime &&
       current.image.url === image.url;
     if (isUnchanged) {
@@ -51,6 +52,7 @@ export async function saveCharacters(sheet: SheetCharacter[], uploadImage: Uploa
     changes.push({
       slug: character.slug,
       name: character.name,
+      title: character.title,
       anime: character.anime,
       image,
       ratings: character.ratings,

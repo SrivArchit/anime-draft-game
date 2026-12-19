@@ -25,12 +25,7 @@ const me = 'p_aaaaaaaaaa';
 const friends = ['p_bbbbbbbbbb', 'p_cccccccccc', 'p_dddddddddd'];
 const usernames = ['Archit', 'Kabir', 'WWWWWWWWWWWWWWWW', 'Mei'];
 
-// Until the real ones exist. Their kanji aren't in the app's font, so they look a little different.
-const extras = [
-  { key: 'willpower', name: 'Willpower', description: 'Never giving up', kanji: '志' },
-  { key: 'stamina', name: 'Stamina', description: 'How long they can fight', kanji: '体' },
-];
-
+/** The first `count` of the real attributes. */
 export function makeConfig(count: number): PublicConfig {
   const real = realAttributes.map(({ key, name, description, kanji }) => ({ key, name, description, kanji }));
   const anime = [
@@ -38,7 +33,7 @@ export function makeConfig(count: number): PublicConfig {
     ...['Demon Slayer', 'Solo Leveling', 'Fullmetal Alchemist', 'My Hero Academia', 'One Punch Man', 'Special Mentions'],
   ];
   return {
-    attributes: [...real, ...extras].slice(0, count),
+    attributes: real.slice(0, count),
     animeCategories: anime.map((name) => ({ key: name.toLowerCase().replaceAll(' ', '-'), name, characterCount: 24 })),
     lobbyOptions,
     reconnectSeconds: timing.graceMs / 1_000,
@@ -46,15 +41,16 @@ export function makeConfig(count: number): PublicConfig {
 }
 
 const characters = [
-  ['Nico Robin', 'One Piece'],
-  ['Bertholdt Hoover (Colossal Titan)', 'Attack on Titan'],
-  ['Tony Tony Chopper', 'One Piece'],
-  ['L', 'Death Note'],
-  ['Minato Namikaze', 'Naruto'],
-  ['Missing Picture', 'Special Mentions'],
-].map(([name = '', anime = ''], index) => ({
+  ['Nico Robin', 'One Piece', 'Devil Child'],
+  ['Bertholdt Hoover (Colossal Titan)', 'Attack on Titan', "Humanity's Greatest Enemy"],
+  ['Tony Tony Chopper', 'One Piece', 'Cotton Candy Lover'],
+  ['L', 'Death Note', ''],
+  ['Minato Namikaze', 'Naruto', 'Yellow Flash'],
+  ['Missing Picture', 'Special Mentions', ''],
+].map(([name = '', anime = '', title = ''], index) => ({
   characterId: `made-up-${index}`,
   name,
+  title,
   anime,
   // The form that the import script saves. screens.ts draws a stand-in for it.
   imageUrl: `https://res.cloudinary.com/demo/image/upload/c_limit,w_480/f_auto,q_auto/v1/${name === 'Missing Picture' ? 'missing' : index}`,

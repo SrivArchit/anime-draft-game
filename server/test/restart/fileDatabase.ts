@@ -25,6 +25,7 @@ export const catalogue: CharacterCatalogue = {
   characters: Array.from({ length: 24 }, (_, index) => ({
     slug: `naruto-${index}`,
     name: `Naruto ${index}`,
+    title: 'The Tester',
     anime: 'Naruto',
     categoryKey: 'naruto',
     imageUrl: 'https://example.com/a.png',
