@@ -9,5 +9,8 @@ dist/
 server/data/*
 !server/data/characters.sample.csv
 
+# The character pictures belong to the studios. Never commit them.
+server/data/images/
+
 # Made by npm run screens
 client/browser-test/screens/

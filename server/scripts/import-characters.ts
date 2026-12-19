@@ -13,6 +13,7 @@ import { errorText } from '../src/errorText.ts';
 import { CharacterModel } from '../src/persistence/characterModel.ts';
 import { connectDatabase, disconnectDatabase } from '../src/persistence/database.ts';
 import { readCharacterSheet, type SheetCharacter } from './characterSheet.ts';
+import { listImageFiles } from './imageFiles.ts';
 import { createImageUploader } from './imageUploader.ts';
 import { saveCharacters } from './saveCharacters.ts';
 
@@ -34,7 +35,7 @@ async function run(): Promise<number> {
     },
   });
 
-  const { characters, errors, notices } = readCharacterSheet(readSheetFile(values.file));
+  const { characters, errors, notices } = readCharacterSheet(readSheetFile(values.file), listImageFiles());
   if (errors.length > 0) {
     console.error(`\nFound ${errors.length} problem(s) in ${values.file}. Nothing was saved.\n`);
     for (const error of errors) console.error(`  - ${error}`);
@@ -63,7 +64,7 @@ async function run(): Promise<number> {
     for (const [reason, failures] of Map.groupBy(report.failed, ({ reason }) => reason)) {
       console.error(`  - ${failures.map(({ name }) => name).join(', ')}: ${reason}`);
     }
-    console.error('Fix their Img Src links and run the import again. Finished images are not uploaded twice.');
+    console.error('Fix their Img Src links or files and run the import again. Finished images are not uploaded twice.');
     return 1;
   }
   console.log('Restart the server to use the new characters.');

@@ -75,7 +75,7 @@ Run `npm test` and `npm run typecheck` before saying something is finished.
 - **Identity comes from the secret token**, never from a username, room code, player ID or socket ID. Store only the token's SHA-256 hash.
 - **A socket that closes starts a forfeit countdown only if it is still that player's current socket.** Otherwise a second tab forfeits someone who is online.
 - **Scores use whole numbers only**, so draws are exact.
-- **Never commit** `.env` or `server/data/characters.csv`, and never print their contents.
+- **Never commit** `.env`, `server/data/characters.csv` or the pictures in `server/data/images/`, and never print the contents of the first two.
 
 ## Phase 4 order
 

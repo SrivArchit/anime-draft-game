@@ -1,5 +1,6 @@
 import { CharacterModel, type CharacterRecord } from '../src/persistence/characterModel.ts';
 import type { SheetCharacter } from './characterSheet.ts';
+import { findImage } from './imageFiles.ts';
 import type { UploadImage } from './imageUploader.ts';
 
 export type SaveReport = {
@@ -78,15 +79,16 @@ export async function saveCharacters(sheet: SheetCharacter[], uploadImage: Uploa
   return report;
 }
 
-/** Uploads an image only if it is new or its link changed. */
+/** Uploads an image only if it is new, or if its link or file changed. */
 async function resolveImage(
   { slug, imageSource }: SheetCharacter,
   current: CharacterRecord | undefined,
   uploadImage: UploadImage | null,
 ): Promise<CharacterRecord['image']> {
   if (uploadImage === null) return { url: imageSource, publicId: null, sourceUrl: imageSource };
-  if (current && current.image.publicId !== null && current.image.sourceUrl === imageSource) return current.image;
-  return { ...(await uploadImage(imageSource, slug)), sourceUrl: imageSource };
+  const { from, sourceUrl } = await findImage(imageSource);
+  if (current && current.image.publicId !== null && current.image.sourceUrl === sourceUrl) return current.image;
+  return { ...(await uploadImage(from, slug)), sourceUrl };
 }
 
 function sameRatings(a: Record<string, number>, b: Record<string, number>): boolean {

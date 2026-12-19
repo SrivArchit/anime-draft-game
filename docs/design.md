@@ -287,7 +287,7 @@ Two collections are enough: `characters` and `games`. Fields marked PRIVATE neve
   slug: "naruto-minato-namikaze",   // stable public ID, sent as characterId
   name: "Minato Namikaze",
   anime: "Naruto",                   // real anime name, shown to players
-  image: { url: String, publicId: String, sourceUrl: String },   // Cloudinary, plus the sheet's Img Src
+  image: { url: String, publicId: String, sourceUrl: String },   // Cloudinary, plus the sheet's Img Src and a file's fingerprint
   ratings: {                         // PRIVATE, select: false
     strength: 0, speed: 0            // whole number 0-100 for every attribute
   },
@@ -328,7 +328,7 @@ A script reads the sheet as a CSV file, uploads the media to Cloudinary and save
 | Anime Name | `anime` | Required. The real anime, spelled the same way in every row. |
 | Name | `name` | Required |
 | One column per attribute | `ratings` | A whole number from 0 to 100, with no blanks |
-| Img Src | `image` | Required. The picture is copied to Cloudinary, not linked from the original site. |
+| Img Src | `image` | Required. The name of a file in `server/data/images/`, or a link to a picture. Either way the picture is copied to Cloudinary. |
 | Vid Src | `entryEffect.video` | Optional |
 | Sound Src (new column) | `entryEffect.sound` | Optional |
 
@@ -337,7 +337,7 @@ The script checks every row first and saves nothing if any row is wrong. Running
 The sheet is the source of truth, so always import all of it:
 
 - A character missing from the sheet is hidden from matches, but not deleted.
-- An image is uploaded again only when its Img Src link changes.
+- An image is uploaded again only when its Img Src or the file itself changes.
 - If an image fails to upload, that character is skipped and listed, and the rest are saved.
 - Video and sound links are skipped until entry effects are built.
 

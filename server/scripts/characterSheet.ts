@@ -1,10 +1,12 @@
 import { parse } from 'csv-parse/sync';
 import { attributes } from '../src/config/game.ts';
+import { isWebLink } from './imageFiles.ts';
 
 export type SheetCharacter = {
   slug: string;
   name: string;
   anime: string;
+  /** A web link, or the name of a file in server/data/images. */
   imageSource: string;
   ratings: Record<string, number>;
 };
@@ -20,8 +22,11 @@ const requiredColumns = ['Id', 'Anime Name', 'Name', ...attributes.map(({ name }
 const optionalColumns = ['Vid Src', 'Sound Src'];
 const knownColumns = [...requiredColumns, ...optionalColumns];
 
-/** Reads the sheet's CSV export and checks every row. It never touches the database. */
-export function readCharacterSheet(csv: string): SheetResult {
+/**
+ * Reads the sheet's CSV export and checks every row. It never touches the database.
+ * `imageFiles` are the names of the files in server/data/images.
+ */
+export function readCharacterSheet(csv: string, imageFiles: ReadonlySet<string>): SheetResult {
   const rows: string[][] = parse(csv, { bom: true, trim: true, relax_column_count: true });
   const { columnIndex, errors, notices } = readHeader(rows[0] ?? []);
   if (errors.length > 0) return { characters: [], errors, notices };
@@ -60,7 +65,14 @@ export function readCharacterSheet(csv: string): SheetResult {
       rowByIdentity.set(identity, row);
     }
 
-    if (!isWebLink(imageSource)) report('Img Src must be a link that starts with https:// or http://.');
+    if (imageSource === '') {
+      report('Img Src is blank.');
+    } else if (!isWebLink(imageSource) && !imageFiles.has(imageSource)) {
+      report(
+        `Img Src "${imageSource}" is not a file in server/data/images. ` +
+          'Capitals and the ending, such as .jpg, must match. A link must start with https://.',
+      );
+    }
 
     const ratings: Record<string, number> = {};
     for (const attribute of attributes) {
@@ -109,7 +121,3 @@ function readHeader(header: string[]) {
 
 /** Headers match even if their capitals or spaces differ. */
 const normalise = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
-
-function isWebLink(text: string): boolean {
-  return URL.canParse(text) && ['https:', 'http:'].includes(new URL(text).protocol);
-}

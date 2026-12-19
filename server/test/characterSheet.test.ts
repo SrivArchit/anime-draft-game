@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { readCharacterSheet } from '../scripts/characterSheet.ts';
+import { readCharacterSheet as readSheet } from '../scripts/characterSheet.ts';
+import { findImage, listImageFiles } from '../scripts/imageFiles.ts';
 
 const header = 'Id,Anime Name,Name,Strength,Speed,Durability,Abilities,Support,IQ,Battle IQ,Aura,Img Src,Vid Src,Sound Src';
+const readCharacterSheet = (csv: string, ...imageFiles: string[]) => readSheet(csv, new Set(imageFiles));
 const sheet = (...rows: string[]) => [header, ...rows].join('\n');
 const validRow = 'solo-leveling-sung-jinwoo,Solo Leveling,Sung Jinwoo,95,96,92,96,78,82,92,100,https://example.com/a.png,,';
 
@@ -60,4 +64,37 @@ test('an extra column is ignored with a notice', () => {
   const { errors, notices } = readCharacterSheet(`${header},Notes\n${validRow},best boy`);
   assert.deepEqual(errors, []);
   assert.match(notices[0] ?? '', /"Notes"/);
+});
+
+test('Img Src can be a link or the name of a file that exists', () => {
+  const withImage = (image: string) => sheet(validRow, `a-b,Bleach,Kisuke Urahara,1,2,3,4,5,6,7,8,${image},,`);
+  const { characters, errors } = readCharacterSheet(withImage('kisuke-urahara.jpg'), 'kisuke-urahara.jpg');
+  assert.deepEqual(errors, []);
+  assert.deepEqual(characters.map(({ imageSource }) => imageSource), ['https://example.com/a.png', 'kisuke-urahara.jpg']);
+
+  for (const wrong of ['kisuke-urahara.png', 'Kisuke-Urahara.jpg', '../kisuke-urahara.jpg']) {
+    const { errors } = readCharacterSheet(withImage(wrong), 'kisuke-urahara.jpg');
+    assert.equal(errors.length, 1);
+    assert.ok(errors[0]!.startsWith(`Row 3 (Kisuke Urahara): Img Src "${wrong}" is not a file in server/data/images.`), errors[0]);
+  }
+  assert.deepEqual(readCharacterSheet(withImage('')).errors, ['Row 3 (Kisuke Urahara): Img Src is blank.']);
+});
+
+test('a picture file counts as changed when its contents change, not only its name', async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'anime-draft-images-'));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const path = join(folder, 'a.jpg');
+  writeFileSync(path, 'first');
+  mkdirSync(join(folder, 'old'));
+  assert.deepEqual([...listImageFiles(folder)], ['a.jpg']);
+  assert.equal(listImageFiles(join(folder, 'missing')).size, 0);
+
+  const first = await findImage('a.jpg', folder);
+  assert.equal(first.from, path);
+  assert.deepEqual(await findImage('a.jpg', folder), first);
+  writeFileSync(path, 'second');
+  assert.notEqual((await findImage('a.jpg', folder)).sourceUrl, first.sourceUrl);
+
+  const link = 'https://example.com/a.png';
+  assert.deepEqual(await findImage(link, folder), { from: link, sourceUrl: link });
 });

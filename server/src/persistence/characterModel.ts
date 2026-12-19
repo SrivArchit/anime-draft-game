@@ -23,7 +23,7 @@ const imageSchema = new Schema(
   {
     url: { type: String, required: true },
     publicId: { type: String, default: null },
-    sourceUrl: { type: String, required: true }, // the sheet's Img Src, so unchanged images are not uploaded again
+    sourceUrl: { type: String, required: true }, // the sheet's Img Src, plus a fingerprint for a file, so unchanged images are not uploaded again
   },
   { _id: false },
 );
