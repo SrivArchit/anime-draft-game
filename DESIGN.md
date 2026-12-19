@@ -4,7 +4,7 @@ The locked look of the game. Every screen follows this file, and so does every d
 
 This file is only about how the game looks. The game rules are in `docs/design.md`. If the two disagree, the rules win.
 
-**References:** `docs/ui-concept/screens/` has a picture of each main screen at 1528 x 732 (Archit's laptop window) and on a 390 x 844 phone. `docs/ui-concept/mock.html#draft` draws them in a browser. Change `#draft` to `#home`, `#lobby`, `#rival`, `#last`, `#end`, `#pdraft`, `#pend` or `#phome`. Reuse its sky shader. Its characters, names, scores and room code are made up, so never copy them. Its crystal still has words and crimson on it. The rule for the crystal below replaces that. Its landing page and its sea are replaced too, by the rules for them below.
+**References:** `docs/ui-concept/screens/` has a picture of each main screen at 1528 x 732 (Archit's laptop window) and on a 390 x 844 phone. `docs/ui-concept/mock.html#draft` draws them in a browser. Change `#draft` to `#home`, `#lobby`, `#rival`, `#last`, `#end`, `#pdraft`, `#pend` or `#phome`. Reuse its sky shader. Its characters, names, scores and room code are made up, so never copy them. It still has a crystal in front of the moon. The game has none. Its landing page and its sea are replaced by the rules for them below.
 
 ## The idea
 
@@ -48,8 +48,6 @@ The number of attributes, their names, descriptions and kanji come from `/api/co
 
 A match keeps the attributes it started with. So during a match the list, names and descriptions come from `room_state`, and only the kanji comes from `/api/config`.
 
-The crystal and the small octagon are the exception. They are decoration with eight faces, whatever the number of attributes. The faces are plain, with no words or kanji: five in charcoal (`--card`, `--mute` and `--line`) and three in `--purple`, spread out so that one shows from every side. Never crimson.
-
 ## Cards
 
 - **Character card:** portrait, 3:4. The Cloudinary picture fills the frame with a thin `--line-2` border, and the name, title and anime sit below it on `--card`. A character without a title shows no empty line.
@@ -64,8 +62,8 @@ The crystal and the small octagon are the exception. They are decoration with ei
 
 | Screen | Layout |
 | --- | --- |
-| Landing | Above the horizon: the moon with the crystal logo in front of it, and a fan of cards around it, so the moon and clouds stay visible. One card for each attribute, with its kanji and name. No characters, because there are no real ones to show before a match. Below the horizon, over the sea, one centred column: the title on one line (72px on desktop), one line about the game, and the form. The form is one panel, 560px wide, with two rows of the same width: Your name with Create room, then Room code with Join room. Inputs and buttons are 48px tall. |
-| Lobby | Panel on the left: huge room code, Copy room code, Copy invite link, Leave room, one box per seat, settings (seats and turn time side by side, then the anime as chips with their character counts), Start match and the "keep this page open" note. On the right, a face-down deck in front of the moon. Guests see the settings but can't change them. A taken seat says "Host" or "Joined", never "Ready", because there is no ready button. While someone's connection is lost, it says how long their seat is held. The invite link's text shows only when the browser blocks copying. It doesn't scroll on a 1528 x 732 window, even with 13 anime. |
+| Landing | Above the horizon: the moon with a fan of cards around it. Nothing stands in front of the moon, so it and the clouds stay visible. One card for each attribute, with its kanji and name. No characters, because there are no real ones to show before a match. Below the horizon, over the sea, one centred column: the title on one line (72px on desktop), one line about the game, and the form. The form is one panel, 560px wide, with two rows of the same width: Your name with Create room, then Room code with Join room. Inputs and buttons are 48px tall. |
+| Lobby | Panel on the left: huge room code, Copy room code, Copy invite link, Leave room, one box per seat, settings (seats and turn time side by side, then the anime as chips with their character counts), Start match and the "keep this page open" note. On the right, a face-down deck in front of the moon, with plain backs. Guests see the settings but can't change them. A taken seat says "Host" or "Joined", never "Ready", because there is no ready button. While someone's connection is lost, it says how long their seat is held. The invite link's text shows only when the browser blocks copying. It doesn't scroll on a 1528 x 732 window, even with 13 anime. |
 | Draft | Your friends' builds top left, one row each with a small cell per attribute. The character card in the middle, in front of the moon. Status, seconds and Leave match top right. Your hand of slots along the bottom. Nothing scrolls on a 1528 x 732 window. |
 | Friend's turn | Their row is highlighted. Your slots are muted. The card they just took flies to their row while the next turn is already showing. A short line says what they took. |
 | You lost connection | The whole scene loses its colour and turns grey. Panel with "Reconnecting. Your seat is held for about 10 seconds." The 10 comes from `/api/config`. No countdown, because the page can't know the server's exact time. It keeps trying, and says that you forfeited only when the server says so. Colour comes back when you return. |
@@ -81,15 +79,21 @@ The crystal and the small octagon are the exception. They are decoration with ei
 - **Everything else:** under 300ms, using only `transform` and `opacity`.
 - **The moon:** `turn.remainingMs` from `room_state` drives it, for every player's turn. Always show the seconds as a number too. If the turn is paused, the shadow stops where it is.
 - **At 0:** the slots stay pressable until the next `room_state` arrives. The page never ends a turn or picks for anyone.
-- **Reduced motion:** with `prefers-reduced-motion`, cards appear in place without flying, the clouds stop drifting, and the scene doesn't spin. The moon and colours still change.
+- **Reduced motion:** with `prefers-reduced-motion`, cards appear in place without flying, and the clouds and the sea stand still. The moon and colours still change.
 
 ## Three.js
 
-One canvas behind the page draws the sky, moon and sea. The crystal logo on the landing page is also 3D. Pin the version, cap the pixel ratio at 2, draw about 30 times a second, and pause drawing when the tab is hidden.
+One canvas behind the page draws the sky, moon and sea. Pin the version, cap the pixel ratio at 2, draw about 30 times a second, and pause drawing when the tab is hidden.
 
-Without WebGL, show a flat dark sky with a CSS moon. It has the same size, place and shadow, and a plain crimson ring in the last 3 seconds. It also shows while the sky loads, and if the browser takes the drawing away. The crystal has a flat version for the same cases. The game must stay fully playable.
+Without WebGL, show a flat dark sky with a CSS moon. It has the same size, place and shadow, and a plain crimson ring in the last 3 seconds. It also shows while the sky loads, and if the browser takes the drawing away. The game must stay fully playable.
 
-**The sea:** almost black, getting darker so slowly that no bands show. A few ripples, each a long, thin line with tapered ends. They get fewer and fainter towards the bottom, and move smoothly in every picture. The moon's reflection is one narrow column of ripples under it. The horizon is a soft, dim line.
+**The sea:** almost black, getting darker so slowly that no bands show. The horizon is a soft, dim line. The waves can be seen, but stay quieter than the text and the form:
+
+- Ripples are thin, flat lines with tapered ends, never blurred or glowing. They get fewer and fainter towards the bottom.
+- Two layers drift slowly sideways: many short ripples, and fewer long ones that are faster.
+- Small waves pass through the rows, so every line bends, rises and falls.
+- The moon's reflection is a narrow column of short ripples under it. It sways like a ribbon, and its lines get thin and break.
+- Everything moves smoothly in every picture. With `prefers-reduced-motion` the sea stands still.
 
 When the connection is lost, the shadow stays where it was, because the page can't know the time.
 

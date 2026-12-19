@@ -1,6 +1,5 @@
 import type { CSSProperties } from 'react';
 import { useSpot } from '../scene/useSpot.ts';
-import { Octagon } from './Octagon.tsx';
 
 /** From the lowest card to the top one. `shift` is to the right, in parts of the moon's radius. */
 const cards = [
@@ -27,9 +26,7 @@ export function Deck() {
             className="absolute flex h-[calc(var(--unit)*1.69)] w-[calc(var(--unit)*1.14)] border border-line-2 bg-card p-[calc(var(--unit)*0.07)]"
             style={{ transform: `translate(-50%, -50%) translateX(calc(var(--unit) * ${shift})) rotate(${angle}deg)` }}
           >
-            <div className="grid flex-1 place-items-center border border-line-2 bg-bg-2">
-              <Octagon isFilled className="w-[62%]" />
-            </div>
+            <div className="flex-1 border border-line-2 bg-bg-2" />
           </div>
         ))}
       </div>

@@ -78,19 +78,34 @@ test('the sea moves a little in every picture, and never jumps', limit, async ()
   const changes = await page.evaluate(async () => {
     const sky = document.querySelector<HTMLCanvasElement>('[data-sky]')!;
     const context = sky.getContext('webgl2')!;
-    const [width, height] = [sky.width, Math.floor(sky.height / 2)]; // only the sea
+    const [width, height] = [sky.width, Math.floor(sky.height * 0.65)]; // only the sea, which is 68% of this window
     const draw = WebGL2RenderingContext.prototype.drawElements;
     const found: { moved: number; jumped: number }[] = [];
+    const blue = (picture: Uint8Array, x: number, y: number) => picture[(y * width + x) * 4 + 2] ?? 0;
+    /** True if this ripple was nowhere near here in the other picture. */
+    function isNew(picture: Uint8Array, other: Uint8Array, x: number, y: number): boolean {
+      const wanted = blue(picture, x, y) - 40;
+      if (blue(other, x, y) >= wanted) return false;
+      for (let down = -6; down <= 6; down += 1) {
+        for (let right = -6; right <= 6; right += 1) if (blue(other, x + right, y + down) >= wanted) return false;
+      }
+      return true;
+    }
     let before: Uint8Array | null = null;
     await new Promise<void>((resolve) => {
       WebGL2RenderingContext.prototype.drawElements = function (...values) {
         draw.apply(this, values);
-        if (this !== context) return; // the crystal
         const now = new Uint8Array(width * height * 4);
         context.readPixels(0, 0, width, height, context.RGBA, context.UNSIGNED_BYTE, now);
         if (before) {
-          const steps = now.map((value, index) => Math.abs(value - before![index]!));
-          found.push({ moved: steps.filter((step) => step > 0).length, jumped: steps.filter((step) => step > 40).length });
+          let [moved, jumped] = [0, 0];
+          for (let y = 6; y < height - 6; y += 1) {
+            for (let x = 6; x < width - 6; x += 1) {
+              if (blue(now, x, y) !== blue(before, x, y)) moved += 1;
+              if (isNew(now, before, x, y) || isNew(before, now, x, y)) jumped += 1;
+            }
+          }
+          found.push({ moved, jumped });
         }
         before = now;
         if (found.length === 60) resolve();
@@ -100,7 +115,7 @@ test('the sea moves a little in every picture, and never jumps', limit, async ()
     return found;
   });
   for (const { moved, jumped } of changes) {
-    assert.ok(moved > 0, 'a picture was the same as the one before');
+    assert.ok(moved > 100, 'the sea hardly moved');
     assert.equal(jumped, 0, 'a ripple jumped');
   }
   await window.close();

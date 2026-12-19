@@ -33,14 +33,13 @@ test('the form stands in the middle, with both rows alike, at every size', limit
   await window.close();
 });
 
-test('without WebGL, the landing page shows a flat crystal and works the same', limit, async () => {
+test('without WebGL, the landing page works the same', limit, async () => {
   const window = await openWindow();
   const page = await window.newPage();
   await page.addInitScript(turnOffWebgl);
   await page.goto(home);
   await button(page, 'Join room').waitFor();
   await page.waitForTimeout(500);
-  assert.equal(await page.locator('[data-crystal]').isVisible(), false);
-  assert.equal(await page.locator('svg polygon').count(), 12);
+  assert.equal(await page.locator('[data-moon]').isVisible(), true);
   await window.close();
 });

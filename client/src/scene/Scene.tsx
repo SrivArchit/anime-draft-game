@@ -35,7 +35,7 @@ export function Scene() {
     newest.current = () => ({ spot, moon: readMoon(), isStill });
   });
 
-  const { canvas, isDrawn } = useDrawing(false, async (drawing) => {
+  const { canvas, isDrawn } = useDrawing(async (drawing) => {
     const { startSky } = await import('./sky.ts');
     await startSky(drawing, () => newest.current!());
   });

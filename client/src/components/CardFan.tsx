@@ -1,6 +1,5 @@
 import type { CSSProperties } from 'react';
 import { useRoom } from '../room/useRoom.ts';
-import { Crystal } from '../scene/Crystal.tsx';
 import { useSpot } from '../scene/useSpot.ts';
 
 /** In degrees. With more cards the fan opens wider, and then the cards get narrower. */
@@ -8,8 +7,8 @@ const widestStep = 20.6;
 const widestFan = 162;
 
 /**
- * The landing page's decoration: one card for each attribute around the moon, and the
- * crystal in front of it. Every size is a multiple of --unit, which is the moon's radius.
+ * The landing page's decoration: one card for each attribute around the moon.
+ * Every size is a multiple of --unit, which is the moon's radius.
  */
 export function CardFan() {
   const { config } = useRoom();
@@ -50,9 +49,6 @@ export function CardFan() {
           </div>
         );
       })}
-      <div className="absolute w-[calc(var(--unit)*0.86)] -translate-x-1/2 -translate-y-[68%]">
-        <Crystal />
-      </div>
     </div>
   );
 }
