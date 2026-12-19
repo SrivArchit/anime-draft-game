@@ -26,6 +26,8 @@ function Picture({ url }: { url: string }) {
   const [hasLoaded, setHasLoaded] = useState(false);
   return (
     <img
+      // A picture that the browser already has shows at once, without fading in again.
+      ref={(image) => void (image?.complete && image.naturalWidth > 0 && setHasLoaded(true))}
       src={url}
       alt=""
       draggable={false}

@@ -1,126 +1,751 @@
-# Design: Anime Attribute Draft
+# Anime Attribute Drafting Game: Phase 2 technical design
 
-The locked look of the game. Every screen follows this file, and so does every design skill: it overrides a skill's own themes, fonts, layouts and palettes. Change it on purpose, never as a side effect.
+Last updated 18 December 2026.
 
-This file is only about how the game looks. The game rules are in `docs/design.md`. If the two disagree, the rules win.
+The game runs on one Node.js server that holds every live match in memory, decides every rule, and saves each match to MongoDB after every turn. Clients send requests and draw what the server sends back.
 
-**References:** `docs/ui-concept/screens/` has a picture of each main screen at 1528 x 732 (Archit's laptop window) and on a 390 x 844 phone. `docs/ui-concept/mock.html#draft` draws them in a browser. Change `#draft` to `#home`, `#lobby`, `#rival`, `#last`, `#end`, `#pdraft`, `#pend` or `#phome`. Reuse its sky shader. Its characters, names, scores and room code are made up, so never copy them. It still has a crystal in front of the moon. The game has none. Its landing page and its sea are replaced by the rules for them below.
+## Decisions
 
-## The idea
+Six rules are confirmed:
 
-**Every pick is a card.** Each turn a character card stands in front of the moon. Taking an attribute sends the card into that slot of your hand. By the end, your hand holds one card per attribute, and that is your fighter.
+1. Players take turns one at a time, in seat order.
+2. When a turn times out, the server picks a random unfilled attribute.
+3. A disconnected player has 10 seconds to return, then forfeits.
+4. Ratings use one universal scale across all anime.
+5. Results show each player's best and weakest pick, without numbers.
+6. The host can start once two players have joined, even if the lobby has more seats.
 
-**The moon is the timer.** A dark shadow crosses it as the turn runs out. In the last 3 seconds the ring around it, the clouds and the timer panel turn crimson.
+Those rules leave eight cases open. All eight answers below are approved, and this design follows them.
 
-Everything is flat colour, like ink artwork. There is no glow, blur, glass or soft shadow.
+| # | Open case | Proposed rule | Why | Approval |
+| --- | --- | --- | --- | --- |
+| 1 | Only one player is left | They win by walkover, even if their profile is full. If nobody is left, the match is abandoned with no winner. | Quitting a 2-player game must not deny the opponent a win. | Approved |
+| 2 | The active player disconnects | The turn timer pauses, at most once per turn. | Stops a player stalling by disconnecting again and again. | Approved |
+| 3 | A player with a full profile disconnects | They keep their place in the ranking. | They have no turns left, so nobody is waiting for them. | Approved |
+| 4 | A player clicks Leave | They forfeit at once, with no grace period. If their profile is already full, they keep their place, as in case 3. | Leaving is deliberate, but a full player should not do better by closing the tab instead. | Approved |
+| 5 | The host disconnects | Host moves after the 10 seconds, not immediately. | Otherwise a host loses the role by refreshing the page. | Approved |
+| 6 | The server restarts mid-match | Every player gets one 60-second window to return. | With 10 seconds, each deploy would forfeit everyone. | Approved |
+| 7 | Attribute weights | Hidden, like ratings. Players are told only that some attributes count more than others. | Keeps scoring a surprise. In a simulation with similar weights, hiding them barely changed how often the better player won. | Approved |
+| 8 | What "best pick" means | The pick furthest above the pool average for that attribute, times its weight. | Using the raw contribution would nearly always name the heaviest attribute. | Approved |
 
-## Tokens
+### Attributes
 
-```css
-:root {
-  --bg: #09080D;         /* page and night sky */
-  --bg-2: #15121B;       /* inputs, empty or muted slots */
-  --card: #1C1823;       /* cards and panels */
-  --purple: #A96BE4;     /* buttons, open slots, selected options */
-  --crimson: #8B2635;    /* last seconds and "Weakest pick" only */
-  --highlight: #C69AFF;  /* what matters right now: the aimed slot, the player picking, links */
-  --text: #F4EDF9;
-  --text-2: #9B91A4;
-  --line: #4a4057;       /* borders on cards and panels */
-  --line-2: #80699a;     /* the thin line around a character picture */
-  --mute: #2f2839;       /* borders of slots you can't pick now */
+The attributes come from the columns of the character sheet. "What to rate" keeps every character rated the same way. Players see the short description, because it has to fit on a small card, and one kanji as decoration.
 
-  --font-display: 'Dela Gothic One', 'Arial Black', sans-serif;
-  --font-body: 'Zen Kaku Gothic New', system-ui, sans-serif;
+| Attribute | Key | Kanji | What players see | What to rate |
+| --- | --- | --- | --- | --- |
+| Strength | `strength` | 力 | Raw physical power | Raw physical power |
+| Speed | `speed` | 速 | How fast they travel | Movement speed: how fast the character travels |
+| Durability | `durability` | 耐 | How much they can take | How much damage they can take and keep going |
+| Combat Skills | `combatSkills` | 武 | Fighting technique | Hand-to-hand and weapon technique, without special powers |
+| Abilities | `abilities` | 技 | Special techniques | Power and range of their special techniques |
+| Support | `support` | 援 | Healing and teamwork | Healing, emotional support, boosting allies' power, and teamwork |
+| Trash Bin | `trashBin` | 敗 | How often they lose | How often they lose. For now a high rating adds to the score, like every other attribute. |
+| IQ | `iq` | 知 | Knowledge and planning | Knowledge, planning and deduction outside a fight |
+| Battle IQ | `battleIq` | 戦 | Tactics in a fight | Tactics and adapting during a fight |
+| Aura | `aura` | 気 | Charisma and presence | Charisma and presence. Sung Jinwoo is 100, while Tenten is 10 to 20. |
+
+All ten weights are 10 for now. The final ones come later.
+
+The count and weights live in one config file, so changing them touches no game code. A new attribute also needs a column in the character sheet, with a rating for every character. The kanji isn't part of a match, so it is never saved and isn't in `room_state`.
+
+## Architecture
+
+Every change to a match goes through the room service, whether it starts from a click, a timer or a lost connection.
+
+```mermaid
+flowchart LR
+  browser[Browser] -- requests + session token --> handlers[Socket handlers]
+  handlers --> service[Room service]
+  timers[Timers] --> service
+  service <--> rules[Game rules: pure functions]
+  service <--> rooms[Live rooms in memory]
+  service --> view[Public view: allowed fields only]
+  view -- room_state after every change --> browser
+  service <-- load at startup, save after each turn --> mongo[(MongoDB)]
+  cloudinary[Cloudinary images] --> browser
+```
+
+The game rules are plain functions with no sockets, database or clock inside them. That lets Phase 6 test whole matches in milliseconds.
+
+### Choices and trade-offs
+
+| Choice | Why | What it costs, or what was rejected |
+| --- | --- | --- |
+| Live matches in memory, MongoDB as the backup | A turn completes in one step, with no database wait in the middle | Limits you to one server process. Reading and writing MongoDB on every action would need atomic updates instead. |
+| All characters loaded at startup | Starting a game needs no query, so two fast clicks on Start cannot race | Rating edits need a server restart |
+| One full `room_state` after every change | Refresh, reconnect and normal play all use the same path | About 12 KB for the largest update and 235 KB per player for a full 4-player match. Separate small events are lighter, but missing one leaves a screen wrong. |
+| Broadcast first, then save | Players never wait for the database | A crash can lose the latest turn, which is then replayed |
+| Zod checks every incoming payload | Mongoose alone let `{"$ne": null}` through as a query in testing | One added library, the only one the running app needs beyond your stack |
+| No Nginx, no Redis | The host handles HTTPS and WebSockets, and one process needs no shared store | Add Redis only when one process is no longer enough |
+| TypeScript in both apps | The server and browser share one definition of every payload, so a wrong field name is caught before the app runs | New syntax to learn. Keep to basic types. Types disappear when the code runs, so Zod still checks real input. |
+
+### Frontend
+
+- **Routes:** `/` for landing, create and join, and `/room/:code` for everything else. The room page shows the lobby, draft or results based on `status`.
+- **State:** one room store in `client/src/room/` holds the latest `room_state`, the session and the connection status. No Redux is needed. Pages and components use only `useRoom.ts` from that folder, so their look can change without touching the connection. A test checks this.
+- **Addresses:** the store's data decides which page shows, not the address. An invite link only fills in the room code. A tab that is already in a room stays there, and the page offers to leave it for the other one.
+- **Rules:** none. The server sends the list of available attributes, so the client never works it out.
+- **Countdown:** starts from the `remainingMs` in each update and is only a display. When it shows 0, the pick buttons stay active until the next `room_state` arrives, because the server still accepts picks during the hidden 1.5-second buffer.
+- **Images:** each one loads when its character appears, then stays cached. The page asks Cloudinary for two crops of it: 480 x 640 for cards, and 160 x 160 for small cells. At 40 KB per image, a match downloads 1.6 MB at most. Preloading a 300-character pool would cost every player about 12 MB.
+
+## Game lifecycle
+
+A room has four states, and only the server moves it between them.
+
+```mermaid
+stateDiagram-v2
+  [*] --> lobby
+  lobby --> in_progress: host starts
+  lobby --> closed: empty, or idle 30 min
+  in_progress --> finished: all profiles full, or one player left
+  in_progress --> abandoned: nobody left
+  finished --> closed: after 10 minutes
+  abandoned --> closed: after 10 minutes
+  closed --> [*]
+```
+
+1. **Create.** The host sends a username. The server makes a 6-character room code, a player ID and a secret session token. Room codes leave out 0, O, 1, I and L, because they look alike.
+2. **Join.** Friends enter the code and a username. Each gets their own ID and token. Seats follow joining order. When someone leaves the lobby, everyone behind them moves up one seat, so there are no gaps.
+3. **Configure.** The host sets the seat count, the turn timer and the anime categories. Everyone sees each change.
+4. **Start.** The server checks for at least two connected players and at least 10 eligible characters in the chosen categories. Someone who is reconnecting is included, with a fresh 10 seconds to return before they forfeit. It then locks the settings and freezes a copy of the attributes and weights.
+5. **Draft.** The server draws a random character, shows it to everyone and starts the timer. The active player picks, or the server picks for them. Seat 0 goes first, then the next seat with an unfilled profile.
+6. **Finish.** When every remaining player has a full profile, the server calculates scores, ranks the players and sends the results.
+7. **Close.** The room stays open for 10 minutes so players can refresh the results. A lobby closes at once when it is empty, or after 30 minutes with no join, leave or settings change. The server checks once a minute, so closing can come up to a minute late. The saved match stays in MongoDB for 30 days.
+
+Characters repeat freely. Each draw is independent and uses `crypto.randomInt` over the whole eligible pool.
+
+## Turns, timer and concurrency
+
+Clicks and timeouts both end a turn through one function, `completeTurn`, and only the first call for a turn can succeed.
+
+Each turn has a `turnId`, a number that goes up by one every turn. Every pick and every timer carries the `turnId` it was made for.
+
+```js
+completeTurn(room, { turnId, playerId, attributeKey, source })
+// 1. Same pick already recorded?          -> ok (a repeated request is harmless)
+// 2. Match not in progress?               -> GAME_NOT_ACTIVE
+// 3. turnId is not the current turn?      -> TURN_ENDED
+// 4. Manual pick from another player?     -> NOT_YOUR_TURN
+// 5. Automatic: paused or not yet due?    -> TURN_NOT_DUE (the server's timer only)
+//               otherwise choose a random unfilled attribute
+//    Manual: attribute unknown?           -> UNKNOWN_ATTRIBUTE
+//            attribute already filled?    -> ATTRIBUTE_FILLED
+// 6. Record the pick, start the next turn or finish the match
+// 7. version + 1, broadcast room_state, queue a save
+```
+
+The repeated pick is checked first because the last pick of a match also ends it. Otherwise, sending that pick twice would return `GAME_NOT_ACTIVE`.
+
+Steps 1 to 6 are game rules. The room service does step 7.
+
+Two codes are internal. They only answer the server's own timers and are never sent to players:
+
+- `TURN_NOT_DUE`: a turn timer fired while the turn was paused or before its deadline.
+- `GRACE_NOT_OVER`: a reconnect timer fired before the player's 10 seconds were over.
+
+In both cases nothing changes. If the turn or countdown is still running, the room service sets the timer again.
+
+### Why there is no mutex
+
+Node.js runs a function to its end before starting another. Two picks can only race if the function stops at an `await` between checking and writing. `completeTurn` has no `await`, so it needs no lock.
+
+A small per-room queue is still useful for saving. It allows one MongoDB write at a time and always writes the newest state. If you later run several servers, replace step 3 with an atomic MongoDB update that matches on `turnId`.
+
+| Problem | What prevents it |
+| --- | --- |
+| Two picks in one turn | The second call has an old `turnId` |
+| A click and the timeout together | Whichever runs first moves to the next `turnId` |
+| An old timer firing late | It carries an old `turnId`, so it is ignored. A resumed turn keeps its `turnId`, so a timer from before the pause is stopped by the deadline check in step 5. |
+| The same request sent twice | Step 1 returns ok without changing anything |
+| A pick queued while offline, then sent on reconnect | It carries an old `turnId`, unless the turn is still open |
+
+These rules were run as a throwaway model through 60,000 random matches with repeated requests, late timers, disconnects and leaves. No turn took two picks, no attribute was filled twice, and every match ended.
+
+### Timer rules
+
+- The server sets the deadline to the chosen 10, 15 or 20 seconds plus 1.5 seconds. The extra time covers network delay and the character reveal, and players never see it.
+- The server sends `remainingMs` once per update, not every second. It leaves out the 1.5-second buffer and never goes below 0, so a 15-second turn starts at 15,000.
+- When the active player disconnects, the server stores the remaining time and stops the timer. It continues from there when they return.
+- Each room has one timer, set for its next deadline: the end of the turn or of a 10-second countdown. Every change replaces it, and it is cleared when the match ends or the room closes.
+- If a turn and a countdown end at the same millisecond, the turn goes first. Its auto-pick may fill that player's last attribute and save their place.
+- A timer that fires early is set again. A timer that is due but changes nothing is treated as an error, because setting it again would loop.
+- A turn can pause once. After a second disconnect in the same turn, the timer keeps running. A turn that starts paused has used its one pause.
+- The longest match is 14.3 minutes: 4 players, 10 attributes, 20-second turns. One full pause in every turn would stretch that to 21 minutes.
+
+## Disconnects, forfeits and restarts
+
+A lost player has 10 seconds to return, and nobody else loses a turn or a pick while they are away.
+
+| Situation | What the server does |
+| --- | --- |
+| Active player drops | Marks them reconnecting, pauses the turn and starts the 10 seconds |
+| Waiting player drops | Marks them reconnecting and starts the 10 seconds. The current turn carries on. |
+| A turn reaches a player who is reconnecting | Starts the turn already paused |
+| They return in time | Restores their seat and picks. A paused turn continues with the time it had left. |
+| The 10 seconds run out | Marks them forfeited. If it was their turn, the turn ends with no pick and the next seat plays. |
+| A forfeited player tries to return | Refuses with `FORFEITED`, for this match only |
+| A player with a full profile drops or leaves | Shows them as offline, with no countdown. They stay in the ranking. |
+| An auto-pick fills the last attribute of a reconnecting player | Cancels their countdown and shows them as offline. They stay in the ranking. |
+| One player is left and connected | They win by walkover |
+| One player is left, offline with a full profile | They win by walkover at once. They have no countdown to wait for. |
+| One player is left but also reconnecting | Waits for their 10 seconds. They win if they return, and the match is abandoned if not. |
+| A player drops in the lobby | Keeps their seat and name for 10 seconds, then frees them |
+
+### Detecting a drop
+
+Socket.IO's default heartbeat can take 45 seconds to notice a lost signal, which would make the 10-second rule meaningless. Set `pingInterval` and `pingTimeout` to 5,000 ms each. In a local test, a silent drop was then noticed in 6 to 9 seconds. Closing or refreshing a tab is noticed at once.
+
+Set the client's `reconnectionDelayMax` to 2,000 ms as well. The default lets it wait 5 seconds between attempts, which wastes half the window.
+
+### Host transfer
+
+The host role only matters in the lobby, because settings lock at the start. When a host leaves or runs out of time, the role moves to the connected player with the lowest seat number. During a match, forfeited players are skipped. If nobody is left, the role stays where it was. In a lobby where everyone else is reconnecting, the lowest remaining seat gets the role. Nothing else in the room changes.
+
+### When something goes wrong
+
+If a pick, a leave, a lost connection or a timer throws an error while changing a match, the server logs it and closes that room. Its players get `session_ended` with `ROOM_CLOSED`. The match may be half-changed, so trying again isn't safe, and doing nothing could leave it frozen. Other rooms are not affected.
+
+### Server restart
+
+1. On shutdown, the server stops taking requests and saves every match before it exits. It waits 10 seconds at most. Closing the connections starts no countdowns.
+2. On startup, it loads matches still in progress that were saved in the last 10 minutes, and matches that finished in the last 10 minutes, so their results stay open. Older live matches are marked abandoned. Abandoned matches are not loaded.
+3. Each loaded live match starts paused, and every player who still has attributes to fill gets 60 seconds to return.
+4. When the active player returns, their turn restarts with full time. It has used its one pause.
+
+A match is abandoned for one of three reasons. Everyone in it forfeited, an error closed its room, or a restart couldn't bring it back because it was too old, unreadable or short of characters. So abandoned doesn't always mean that the players left.
+
+The order at startup matters. A server that takes connections before loading the matches would answer `session_ended`, and the returning page would delete its session.
+
+- **Port:** it opens only after MongoDB is connected and the characters and matches are loaded. Until then pages keep trying to connect.
+- **MongoDB can't be reached:** the server tries again every 5 seconds with the port closed. A failed query for matches counts as this too, never as "there are no matches". A missing or invalid `MONGODB_URI` stops the server at once.
+- **Characters:** the match draws from the current characters in its categories, but keeps its saved `poolTotals` and `poolSize`. If fewer than 10 characters are left, the server logs it and marks the match abandoned.
+- **A match that can't be read:** the server logs it and marks it abandoned. The others still load.
+- **A server that keeps crashing:** loading a match doesn't save it. If nobody returns, it still counts as too old 10 minutes after its last real change.
+
+Tests run a real server process with a file in place of MongoDB. Only a test entry file can choose that. The real server has no setting for it. Windows ends a process at once on SIGTERM, so the test for a clean shutdown calls the shutdown function directly.
+
+Lobbies are not saved, so a restart closes them and the host creates a new room.
+
+## Player identity and reconnection
+
+A secret token proves who a player is. A username, room code or player ID alone never does.
+
+| Identifier | Who sees it | Lifetime |
+| --- | --- | --- |
+| `playerId` | Everyone in the room | The whole match |
+| `token`, 32 random bytes | Only that player's browser. The server keeps a SHA-256 hash. | The whole match |
+| `socket.id` | Server only | One connection |
+
+### Where the browser keeps the token
+
+Use `sessionStorage`.
+
+| Option | For | Against |
+| --- | --- | --- |
+| `sessionStorage` | Survives a refresh. Each tab is its own player, so you can test four players in one browser. | Lost when the tab closes. Readable by injected scripts. |
+| `localStorage` | Survives closing the tab | Tabs share it, so a second tab takes over the first player |
+| HttpOnly cookie | Injected scripts cannot read it | Tabs share it, and browsers may block it if the site and API use different domains |
+
+The script risk is small here. React escapes usernames by default, and a stolen token only controls one guest in one match.
+
+### Reconnect steps
+
+1. The browser connects and sends `{ roomCode, playerId, token }` in the Socket.IO `auth` field.
+2. The server hashes the token and compares it with the stored hash in constant time.
+3. If it matches, the server links the new `socket.id` to the player and cancels their 10-second timer.
+4. The server sends the full `room_state`, and the page redraws from it.
+
+If the server can't let a player back in, it sends `session_ended` with a reason:
+
+| Reason | When |
+| --- | --- |
+| `FORFEITED` | The token is right, but the player forfeited this match |
+| `INVALID_SESSION` | Anything else, such as a closed room, a wrong token or a lobby seat that was freed |
+
+A missing room and a wrong token get the same answer on purpose. Otherwise a script could look for room codes by reconnecting, without the limit on joining. For `INVALID_SESSION` the page says: "We couldn't find your seat. The room may have closed."
+
+`ROOM_CLOSED` is only for players who are connected when their room closes.
+
+The connection stays open, so the player can create or join a room on it.
+
+The page deletes its saved session after any `session_ended`, and after `leave_room` succeeds. Otherwise two tabs could keep replacing each other, or a player who left could be put back in the room.
+
+The server would still let a player with a full profile return after clicking Leave, because they kept their place. In practice they can't, because their page has deleted the token. So during a match, Leave asks for confirmation and says that you can't come back.
+
+Three details are easy to miss:
+
+- **Two tabs:** the newest connection wins, and the older one gets `session_ended`. When that old socket closes, the server must check that it is still the player's current socket. Otherwise it starts a forfeit countdown for someone who is online.
+- **Fresh credentials:** pass `auth` as a function. Socket.IO then reads the saved token again on every reconnect.
+- **Version reset:** the client ignores older `room_state` versions, but must accept the first one after every connect. A restarted server may be one version behind.
+
+## Database schema
+
+Two collections are enough: `characters` and `games`. Fields marked PRIVATE never leave the server.
+
+### characters
+
+```js
+{
+  _id: ObjectId,
+  slug: "naruto-minato-namikaze",   // stable public ID, sent as characterId
+  name: "Minato Namikaze",
+  title: "Yellow Flash",             // shown under the name, "" if there is none. Never affects the score.
+  anime: "Naruto",                   // real anime name, shown to players
+  image: { url: String, publicId: String, sourceUrl: String },   // Cloudinary, plus the sheet's Img Src and a file's fingerprint
+  ratings: {                         // PRIVATE, select: false
+    strength: 0, speed: 0            // whole number 0-100 for every attribute
+  },
+  ratingVersion: 1,                  // goes up with each rating edit
+  isActive: true,
+
+  entryEffect: null,                 // OPTIONAL, future scope. When set:
+  // {
+  //   video: { url, publicId },     // optional
+  //   sound: { url, publicId },     // optional
+  //   durationMs: 2500              // required, at most 4000
+  // }
+
+  createdAt: Date, updatedAt: Date
 }
 ```
 
-- Mostly black and charcoal. Purple marks what you can act on. Crimson is rare.
-- The painted sky needs a few shades between these, such as the clouds. They are in `client/src/styles.css` too, and only the sky uses them.
-- Text is never crimson. Crimson is only a fill, with `--text` on it.
-- Display face for titles, names, attribute names, scores, the timer and the room code. Body face, weights 500 and 700, for the rest. Sentence case. Nothing under 13px.
-- Corners are square or 3px. Cards and panels have three punched holes at the top, like animation paper, and the background shows through them.
-- Host both fonts with the app. Both use the SIL Open Font License. Each attribute also shows one kanji, so the app has a small font with exactly the kanji in use. `npm run fonts:kanji` makes it again when they change, and `npm test` fails if it's out of date.
+A character is eligible only if it is active and has a valid rating for every configured attribute. At startup the server logs and skips any that don't, so adding a tenth attribute can't produce broken scores.
 
-## Attributes come from the server
+### Entry effects (future scope)
 
-The number of attributes, their names, descriptions and kanji come from `/api/config`. Never hard-code eight. Layouts must work for 8 to 10 attributes.
+`entryEffect` is optional and defaults to `null`, so a character without one needs no extra data. Version 1.0 never reads it and never sends it to players.
 
-A match keeps the attributes it started with. So during a match the list, names and descriptions come from `room_state`, and only the kanji comes from `/api/config`.
+Four rules for when it is built:
 
-## Cards
+- **Turn time:** the server adds `durationMs` to that turn's deadline, so an intro never uses up the player's seconds.
+- **Sound:** browsers can block audio until a player clicks on the page, so it may stay silent after a refresh. Include a mute button.
+- **Who gets one:** choose characters by fame, not by rating. Otherwise an intro tells everyone that the hidden ratings are high.
+- **Source:** use short original effects. Anime clips and music belong to the studios.
 
-- **Character card:** portrait, 3:4. The Cloudinary picture fills the frame with a thin `--line-2` border, and the name, title and anime sit below it on `--card`. A character without a title shows no empty line.
-- **Cropping:** ask Cloudinary for a face-centred crop (`c_fill,g_face`), at 3:4 for cards and square for the small cells. The crop is set in one place, `client/src/components/pictureUrl.ts`. Face detection may miss drawn faces, so compare `g_face`, `g_auto` and `g_north` on real pictures before 5b ends.
-- **While a picture loads, or if it fails:** show the frame in `--bg-2` with the character's initials. Never a stock picture.
-- **Slot, open on your turn:** `--card` with a `--purple` border, the kanji large in `--highlight`, the attribute name and a short description.
-- **Slot, aimed at:** the slot rises, fills with `--highlight`, shows the current character's picture inside, and says "Take this".
-- **Slot, filled:** the picture, the attribute and the character's name, with a `--line` border.
-- **Slot, not your turn:** `--bg-2` with muted kanji. It can't be pressed.
+### Importing the character sheet
 
-## Screens
+A script reads the sheet as a CSV file, uploads the media to Cloudinary and saves the characters to MongoDB.
 
-| Screen | Layout |
+| Sheet column | Field | Rule |
+| --- | --- | --- |
+| Id | `slug` | Required, unique and never reused, such as `naruto-minato-namikaze` |
+| Anime Name | `anime` | Required. The real anime, spelled the same way in every row. |
+| Name | `name` | Required. Two characters of one anime can't share a name, so add what sets them apart, such as Naruto Uzumaki (Hokage). |
+| Title | `title` | The column is required, but a character's title may be blank. Shown under the name on the card. It never affects the score. |
+| One column per attribute | `ratings` | A whole number from 0 to 100, with no blanks |
+| Img Src | `image` | Required. The name of a file in `server/data/images/`, or a link to a picture. Either way the picture is copied to Cloudinary. |
+| Vid Src | `entryEffect.video` | Optional |
+| Sound Src (new column) | `entryEffect.sound` | Optional |
+
+The script checks every row first and saves nothing if any row is wrong. Running it again updates characters instead of duplicating them, and a changed rating raises `ratingVersion`.
+
+The sheet is the source of truth, so always import all of it:
+
+- A character missing from the sheet is hidden from matches, but not deleted.
+- An image is uploaded again only when its Img Src or the file itself changes.
+- If an image fails to upload, that character is skipped and listed, and the rest are saved.
+- Video and sound links are skipped until entry effects are built.
+
+### Anime categories and special mentions
+
+Lobby categories come from the sheet, not from a fixed list. The server builds them at startup from the Anime Name column.
+
+- An anime with 10 or more characters becomes its own category.
+- Characters from every smaller anime go into one category called Special Mentions. Sung Jinwoo and Light Yagami would start there.
+- Their real anime is still shown on the card, such as Solo Leveling or Death Note.
+- When an anime reaches 10 characters, it becomes its own category at the next restart.
+
+A match needs at least 10 characters in its chosen categories. Without that rule, a Death Note category holding only Light Yagami would show him on every turn.
+
+The import script prints each anime with its character count. A spelling slip such as "Naruto" and "Naruto Shippuden" then shows up as two separate entries.
+
+### games
+
+```js
+{
+  _id: "g_5tYk2mQx1Zb8fKaP",         // the game ID
+  roomCode: "K7MPQ2",
+  status: "in_progress",             // in_progress | finished | abandoned
+  endReason: null,                   // completed | walkover | abandoned
+  version: 41,                       // goes up with every change
+  hostId: "p_8fK2mQx1Zb",
+
+  settings: { maxPlayers: 4, turnSeconds: 15, animeCategories: ["naruto", "bleach"] },
+
+  attributes: [                      // frozen when the game starts
+    { key: "strength", name: "Strength", description: String, weight: 12 }   // weight is PRIVATE
+  ],
+  poolTotals: { strength: 18420 },   // PRIVATE, all ratings in the pool added up. Used for best and weakest pick.
+  poolSize: 300,                     // PRIVATE, how many characters are in the pool
+
+  players: [{
+    playerId: "p_8fK2mQx1Zb",
+    username: "Archit",
+    seat: 0,
+    status: "active",                // active | forfeited
+    tokenHash: String,               // PRIVATE
+    forfeitedAt: null
+  }],
+
+  turn: {                            // null once the match ends
+    turnId: 14, playerId: String, pauseUsed: false,
+    character: { characterId: String, name: String, title: String, anime: String, imageUrl: String,
+                 ratings: {}, ratingVersion: 1 }   // both PRIVATE
+  },
+
+  selections: [{                     // the draft history
+    turnId: 13,
+    playerId: String,
+    attributeKey: "speed",
+    character: { characterId: String, name: String, title: String, anime: String, imageUrl: String },
+    source: "manual",                // manual | auto
+    rating: 94,                      // PRIVATE, copied at pick time
+    ratingVersion: 1,                // PRIVATE
+    pickedAt: Date
+  }],
+
+  winnerIds: [],                     // two or more means a draw
+  results: [{ playerId: String, score: 7342, rank: 1, bestAttribute: "speed", weakestAttribute: "support" }],
+
+  startedAt: Date, completedAt: Date, updatedAt: Date,
+  expiresAt: Date                    // 30 days after the match ends
+}
+```
+
+A game document is first written when the host starts the match. Lobbies live only in memory.
+
+The turn holds the whole character, not only its ID. Otherwise, importing characters before a restart could change or remove the one on the table. The time left isn't saved, because a turn restarts with full time after a restart.
+
+### Saving a match
+
+- Every change to a match queues a save. Each room writes one save at a time, and always its newest state.
+- The game never waits for a save. If the server dies within moments of a pick, that pick can be lost, and its turn is played again.
+- A save that takes longer than 5 seconds counts as failed, so it can't block the ones after it.
+- A failed save is tried again after 1, 2, 4, 8 and 16 seconds, then every 30. The match carries on, and players notice nothing.
+- A save only lands if its version is newer than the stored one. MongoDB checks this while writing, so a slow old save can't undo a newer one.
+- Retrying stops once the room is removed from memory.
+- If an error closes a room, its stored match is marked abandoned, so a restart doesn't bring it back.
+- A strict schema checks every record. The log gets only the room code and the error's name and code, or the name of the bad field. MongoDB's own messages can contain the whole match.
+
+### Indexes
+
+| Collection | Index | Purpose |
+| --- | --- | --- |
+| `characters` | `slug`, unique | Stops duplicate characters and makes seeding repeatable |
+| `games` | `roomCode`, unique, only where `status` is `in_progress` | Stops two live matches sharing a code, while old codes stay reusable |
+| `games` | `expiresAt`, TTL | Deletes old matches automatically |
+
+There is no index on `anime`, because all characters are read once at startup.
+
+### Changes from the original field list
+
+- **Players are embedded.** Guests exist only inside one match, so a `players` collection would hold nothing useful until accounts arrive.
+- **`draftHistory` is gone.** It would repeat `selections`.
+- **`ratingVersion` moved from the game to each pick.** Characters change version separately, so one number per game cannot describe them all.
+- **Each pick stores its rating.** Later rating edits can't change an old result, and Version 2.0's Analyze Game already has its data.
+- **Attributes and weights are in a config file, not a collection.** They change rarely and should be reviewed like code.
+
+## Socket.IO event contract
+
+Clients can send seven events, and the server sends three.
+
+After connecting, the server takes the player and room from the verified socket. It never trusts a `playerId` or `roomCode` in a later payload.
+
+### Client to server
+
+| Event | Who may send it | Payload | Server checks | Errors |
+| --- | --- | --- | --- | --- |
+| `create_room` | Anyone not in a room | `{ username }` | Name follows the username rules below | `ALREADY_IN_ROOM` |
+| `join_room` | Anyone not in a room | `{ roomCode, username }` | Room exists, is in the lobby and has a free seat. Name follows the username rules below and is not taken. | `ALREADY_IN_ROOM`, `ROOM_NOT_FOUND`, `GAME_ALREADY_STARTED`, `ROOM_FULL`, `USERNAME_TAKEN` |
+| `update_lobby_settings` | Host, in the lobby | `{ maxPlayers?, turnSeconds?, animeCategories? }` | Seats are 2, 3 or 4 and not below the current player count. Timer is 10, 15 or 20. At least one known category. | `NOT_HOST`, `GAME_ALREADY_STARTED`, `INVALID_SETTINGS` |
+| `start_game` | Host, in the lobby | `{}` | At least two connected players and 10 eligible characters | `NOT_HOST`, `GAME_ALREADY_STARTED`, `NOT_ENOUGH_PLAYERS`, `POOL_TOO_SMALL` |
+| `select_attribute` | Active player | `{ turnId, attributeKey }` | The `completeTurn` checks | `GAME_NOT_ACTIVE`, `TURN_ENDED`, `NOT_YOUR_TURN`, `UNKNOWN_ATTRIBUTE`, `ATTRIBUTE_FILLED` |
+| `leave_room` | Any player | `{}` | Player is in a room | None |
+| `request_sync` | Any player | `{}` | Player is in a room | None |
+
+Any event can also return `INVALID_PAYLOAD`, `RATE_LIMITED`, `NOT_IN_ROOM` or `SERVER_ERROR`.
+
+A payload with the wrong shape or an extra field returns `INVALID_PAYLOAD`. A setting with the right shape that isn't one of the options returns `INVALID_SETTINGS`.
+
+`FORFEITED` is not an error code. A forfeited player who tries to return gets `session_ended` with that reason.
+
+**Username rules**
+
+- 2 to 16 characters after trimming, with at least one letter or number in any language.
+- No control characters, line breaks or direction-control characters (U+202A to U+202E and U+2066 to U+2069).
+- Other invisible characters are allowed, because some Indian-language names need them.
+- To decide whether a name is taken, the server compares a simplified form: trim, NFKC, remove `\p{Cf}`, lowercase, then trim again. "Archit" and "Archit" followed by an invisible character therefore count as the same name.
+
+Every event gets one reply through Socket.IO's acknowledgement callback:
+
+```js
+{ ok: true, data: { ... } }
+{ ok: false, error: { code: "TURN_ENDED", message: "That turn is already over." } }
+
+// data for create_room and join_room. The token is sent here and nowhere else.
+{ session: { roomCode, playerId, token }, state }
+```
+
+The client should treat `TURN_ENDED` as harmless, because a newer `room_state` is already on its way.
+
+### Server to client
+
+| Event | Who receives it | Payload | Use |
+| --- | --- | --- | --- |
+| `room_state` | The whole room after every change, or one player on connect | The full public state below | The only source the interface draws from |
+| `room_notice` | The whole room | `{ type, playerId, attributeKey? }` | Toasts and animations. Missing one breaks nothing. |
+| `session_ended` | One connection | `{ reason }` | Leaves the room page and says why |
+
+- **Notice types:** `player_joined`, `player_left`, `player_reconnecting`, `player_reconnected`, `player_forfeited`, `host_changed`, `auto_picked`.
+- **Notice order:** `player_left` and `player_forfeited` arrive just before the new `room_state`, because a player who left the lobby is no longer in it. The others arrive just after it.
+- **End reasons:** `FORFEITED`, `ROOM_CLOSED`, `INVALID_SESSION`, `REPLACED`.
+
+### The room_state payload
+
+```js
+{
+  version: 41,
+  roomCode: "K7MPQ2",
+  status: "in_progress",             // lobby | in_progress | finished | abandoned
+  hostId: "p_8fK2mQx1Zb",
+  settings: { maxPlayers, turnSeconds, animeCategories },
+  attributes: [{ key, name, description }],
+
+  players: [{
+    playerId, username, seat,
+    status,                          // active | forfeited
+    connection,                      // connected | reconnecting | offline
+    graceRemainingMs                 // up to 60,000 while reconnecting, otherwise null
+  }],
+
+  turn: {                            // null outside a live turn
+    turnId, playerId,
+    character: { characterId, name, title, anime, imageUrl },
+    availableAttributes: ["strength", "speed"],
+    remainingMs, paused
+  },
+
+  selections: [{
+    turnId, playerId, attributeKey,
+    character: { characterId, name, title, anime, imageUrl },
+    source                           // manual | auto
+  }],
+
+  results: {                         // null until the match ends
+    endReason,                       // completed | walkover | abandoned
+    winnerIds: [],                   // two or more means a draw
+    ranking: [{ playerId, rank, score, bestAttribute, weakestAttribute }]
+  }
+}
+```
+
+The server checks every `room_state` with the strict schema before sending it. An unexpected field, such as a rating, weight or token, is an error there and never leaves the server. The browser doesn't repeat the check. It only uses the types.
+
+If a `room_state` fails the check:
+
+- It isn't sent. The server logs only the path of the field, such as `players.0.rating`, and never its value.
+- The room stays open, and the next valid `room_state` brings every screen up to date. Other rooms are not affected.
+- If it happens while someone creates or joins a room, they get `SERVER_ERROR` and are removed. They never received their token, so their name and seat would otherwise be stuck.
+
+The schema also checks that there is a turn only while the match is in progress, results only after it ends, and a `graceRemainingMs` only for a reconnecting player. The limit is 60 seconds because of the window after a server restart.
+
+### HTTP endpoints
+
+| Endpoint | Returns |
 | --- | --- |
-| Landing | Above the horizon: the moon with a fan of cards around it. Nothing stands in front of the moon, so it and the clouds stay visible. One card for each attribute, with its kanji and name. No characters, because there are no real ones to show before a match. Below the horizon, over the sea, one centred column: the title on one line (72px on desktop), one line about the game, and the form. The form is one panel, 560px wide, with two rows of the same width: Your name with Create room, then Room code with Join room. Inputs and buttons are 48px tall. |
-| Lobby | Panel on the left: huge room code, Copy room code, Copy invite link, Leave room, one box per seat, settings (seats and turn time side by side, then the anime as chips with their character counts), Start match and the "keep this page open" note. On the right, a face-down deck in front of the moon, with plain backs. Guests see the settings but can't change them. A taken seat says "Host" or "Joined", never "Ready", because there is no ready button. While someone's connection is lost, it says how long their seat is held. The invite link's text shows only when the browser blocks copying. It doesn't scroll on a 1528 x 732 window, even with 13 anime. |
-| Draft | Your friends' builds top left, one row each with a small cell per attribute. The character card in the middle, in front of the moon. Status, seconds and Leave match top right. Your hand of slots along the bottom. Nothing scrolls on a 1528 x 732 window. |
-| Friend's turn | Their row is highlighted. Your slots are muted. The card they just took flies to their row while the next turn is already showing. A short line says what they took. |
-| You lost connection | The whole scene loses its colour and turns grey. Panel with "Reconnecting. Your seat is held for about 10 seconds." The 10 comes from `/api/config`. No countdown, because the page can't know the server's exact time. It keeps trying, and says that you forfeited only when the server says so. Colour comes back when you return. |
-| Session ended | The same grey scene and panel, with the message from `docs/design.md` and one button, "Back to start". |
-| Results | Panel with "You win" or the winner's name, and every player's score. The winner's cards are dealt out below. Clicking a player shows their cards. Best and weakest pick are marked on the cards as words. A walkover shows no scores. A draw says "It's a draw". There's no rematch yet, so the button is "Back to start". |
+| `GET /api/config` | Attribute names, descriptions and kanji, anime categories with character counts, the allowed settings, and how many seconds a lost player's seat is held. No ratings or weights. |
+| `GET /api/health` | Server status, for the host's health check |
 
-**Phones (under 620px):** friends' rows on top, the character card and status side by side, then the slots in two rows. The draft fits a 390 x 844 screen. On the landing page the column fills the width with 16px margins, the title is 40px on two lines, each button goes below its input, and the fan shows only the kanji. On short phones the moon and fan get smaller, so the whole form fits a 390 x 664 screen without scrolling. In the lobby, the deck is small and above the panel (on tablets too), the seats are two by two, and Start match stays at the bottom of the screen while the page scrolls.
+"All Anime" is a shortcut in the interface that selects every category. The server only ever sees a list of categories.
 
-## Motion
+A new lobby starts with 4 seats, 15-second turns and every category selected.
 
-- **Big motion is kept for three moments:** the card arriving, a pick, and the results being dealt.
-- **A pick:** the card flies from the centre into the slot in about 600ms. It never delays anything. The next turn's state shows at once, and the flight finishes on top of it.
-- **Everything else:** under 300ms, using only `transform` and `opacity`.
-- **The moon:** `turn.remainingMs` from `room_state` drives it, for every player's turn. Always show the seconds as a number too. If the turn is paused, the shadow stops where it is.
-- **At 0:** the slots stay pressable until the next `room_state` arrives. The page never ends a turn or picks for anyone.
-- **Reduced motion:** with `prefers-reduced-motion`, cards appear in place without flying, and the clouds and the sea stand still. The moon and colours still change.
+### Where the 19 suggested events went
 
-## Three.js
+| Suggested events | In this contract |
+| --- | --- |
+| `create_room`, `join_room`, `update_lobby_settings`, `start_game`, `select_attribute` | Kept |
+| `room_created` | The reply to `create_room` |
+| `player_joined`, `player_left`, `player_disconnected`, `player_reconnected`, `host_changed` | `room_state`, plus a `room_notice` |
+| `lobby_settings_updated`, `game_started`, `turn_started`, `character_generated`, `attribute_selected`, `game_finished`, `game_state_sync` | `room_state` |
+| `timer_updated` | Removed. `turn.remainingMs` replaces it. |
 
-One canvas behind the page draws the sky, moon and sea. Pin the version, cap the pixel ratio at 2, draw about 30 times a second, and pause drawing when the tab is hidden.
+### Limits
 
-Without WebGL, show a flat dark sky with a CSS moon. It has the same size, place and shadow, and a plain crimson ring in the last 3 seconds. It also shows while the sky loads, and if the browser takes the drawing away. The game must stay fully playable.
+- **Per connection:** 10 events per second and 10 KB per message. Socket.IO's default message limit is 1 MB.
+- **Per address:** 20 new rooms per 10 minutes and 30 join attempts per minute. These are loose because a hostel or campus network can share one address.
 
-**The sea:** almost black, getting darker so slowly that no bands show. The horizon is a soft, dim line. The waves can be seen, but stay quieter than the text and the form:
+The numbers are in `config/game.ts`. Each count starts with the first event and ends when its time is up. Asking again while blocked doesn't make the wait longer.
 
-- Ripples are thin, flat lines with tapered ends, never blurred or glowing. They get fewer and fainter towards the bottom.
-- Two layers drift slowly sideways: many short ripples, and fewer long ones that are faster.
-- Small waves pass through the rows, so every line bends, rises and falls.
-- The moon's reflection is a narrow column of short ripples under it. It sways like a ribbon, and its lines get thin and break.
-- Everything moves smoothly in every picture. With `prefers-reduced-motion` the sea stands still.
+- **A blocked event** gets `RATE_LIMITED` and changes nothing: no disconnect, no countdown, no forfeit. For the two limits per address, the message is "Too many requests from your network. Try again in a few minutes."
+- **What counts as a join attempt:** only a valid `join_room` from a player who isn't in a room. Reconnecting never counts, so a whole hostel can return at once after a restart.
+- **What counts as one address:** one IPv4 address, or one IPv6 /64 block, which is normally one home or network. An IPv4 address written as `::ffff:203.0.113.5` is turned into plain IPv4 first. Otherwise all IPv4 players would share one count.
+- **Behind a hosting proxy:** anyone can send a forwarded header with any address in it. The server ignores it unless the connection comes from a proxy named in `TRUSTED_PROXY`, a comma-separated list of addresses and ranges. It then reads the header from the right and takes the first address that isn't a trusted proxy. If the header is missing or broken, it uses the connection's own address. A header that can't be read also gives one warning in the log, without the address.
+- **A missing setting:** if a forwarded header arrives and `TRUSTED_PROXY` isn't set, the server warns once in its log.
+- **Memory:** ended counts are deleted once a minute. Addresses are never saved or logged.
 
-When the connection is lost, the shadow stays where it was, because the page can't know the time.
+## Scoring, results and hidden ratings
 
-`client/src/scene/moon.ts` says where the moon stands on every page.
+The server adds up whole numbers only, so equal profiles always produce a true draw.
 
-## Real, not filled in
+```latex
+\text{score} = \sum_{a \,\in\, \text{attributes}} \text{rating}_a \times \text{weight}_a
+```
 
-- Show real characters, players and results. No invented statistics, player counts or reviews.
-- Never show a rating or a weight, or hint at one with bars, stars or tier labels.
-- Write plainly: "Take one attribute from Nico Robin", not "Unleash your ultimate draft".
-- Buttons say what they do: "Create room", "Join room", "Start match", "Leave match", "Back to start".
-- Errors say what happened and what to do next.
+- **Weights** are whole numbers that add up to 100. The server refuses to start if they don't. Players never see them.
+- **Display:** a stored score of 7342 is shown as 73.42. Decimal weights would be unsafe: in a test, adding the same picks in a different order changed the total 42% of the time.
+- **Ranking:** the highest score wins, and exactly equal top scores are a draw. Equal scores share a rank and the next rank is skipped: 1, 1, 3. Forfeited players are listed below the ranking without a score.
+- **Walkover:** the winner is shown without a score or pick labels, because their profile may be incomplete. This applies even when it is full.
+- **Best and weakest pick:** the highest and lowest value of (rating − pool average) × weight. Ties go to the attribute listed first. An average has decimals, so the server compares (rating × `poolSize` − `poolTotals`) × weight instead. The order is the same, and whole numbers keep ties exact. Both fields are PRIVATE, like ratings.
 
-Don't use: glowing edges, purple-to-blue gradients, glass panels, emoji as icons, small capital labels above headings, one coloured word in a title, or arrows at the end of button text.
+### Universal rating scale
 
-## Deliberate choices
+Use one scale for every anime, but don't rate by raw power. If planet-level strength is 100 and a trained soldier is 5, drawing the soldier ruins a turn and luck decides the match.
 
-A design checker may flag these. They are intentional:
+A simulation of 45 characters from three anime shows the effect. With raw-power ratings, a strong player beat a casual one 62% of the time. With anime averages kept within about 20 points of each other, that rose to 80%. The ratings were made up, so treat this as a direction.
 
-- A dark page with a purple moon. The moon is the timer, and the palette was chosen by the owner.
-- A 3D scene behind the page. It is part of the timer, and the game works without it.
-- Kanji beside attribute names. They are decoration, and the English name is always there too.
+| Rating | Meaning across all anime |
+| --- | --- |
+| 90 to 100 | Among the best in the whole roster |
+| 75 to 89 | Elite |
+| 60 to 74 | Strong |
+| 45 to 59 | Trained human or average fighter |
+| 30 to 44 | Clear weakness |
+| 0 to 29 | Very weak in this one attribute |
 
-## Before a screen is finished
+For example, Goku's Strength might be 98, Levi's 55 and Light Yagami's 30.
 
-1. It works with a keyboard, and focus is visible.
-2. Checked at 360px, 768px, 1280px and 1528 x 732, with long names such as "Bertholdt Hoover (Colossal Titan)" and 16-character usernames.
-3. Loading, empty, error, reconnecting and missing-picture states exist.
-4. Text contrast is at least 4.5 to 1, or 3 to 1 for large titles.
-5. Tried on a real phone, and the scene stays smooth.
+A few very low ratings are fine, such as 10 to 20 for Tenten's Aura. Spreading Aura from 10 to 100 left the stronger player winning 76% of simulated matches, against 78% with a narrow spread. When one whole anime was rated around 20 in everything, that fell to 63%.
+
+A wide spread also makes an attribute count for more. In the same simulation, Aura's share of the score difference rose from 6% to 11% with no change to its weight. Set the final weights after the ratings are filled in.
+
+### Keeping ratings private
+
+1. **Database:** `ratings` is excluded from queries unless code asks for it by name.
+2. **Public view:** one function builds `room_state` by copying named fields. It never sends a database document. In a test, Mongoose still printed `ratings` from a loaded document despite `select: false`.
+3. **Outgoing check:** on the server, before sending, a strict Zod schema rejects any `room_state` with an unexpected field.
+4. **Two automated checks** on whole matches:
+   - Record every socket message and HTTP reply, and search them for private fields, ratings, weights, pool totals, token hashes and other players' tokens.
+   - Play the same match twice with different ratings and weights. Every message before the results must be the same. This finds a leak with no private number in it, such as a list in order of strength.
+5. **Repository:** keep the real ratings file out of git and commit a small sample instead. The rating sheet must not be open to anyone with the link.
+6. **Logs:** error messages never include ratings or weights. MongoDB and Mongoose quote saved data in theirs, so for those the log gets only the error's name and code.
+
+Final scores still leak a little, even with hidden weights. With a 15-character pool, a script playing itself could work out how characters compare in each attribute in about 75 matches. The room limit stretches that to roughly 40 minutes, so treat ratings as hidden from normal players, not as a true secret.
+
+Analyze Game in Version 2.0 should be a separate endpoint with its own view function. It should only answer for finished matches, and only to their players.
+
+## Risks
+
+The two biggest risks come from game rules, not code, and both can be tuned after a playtest.
+
+| Risk | Effect | Plan |
+| --- | --- | --- |
+| The 10-second forfeit on phones | Phones can suspend a page in the background, so answering a message may end someone's match | Keep `graceSeconds` in config, count forfeits, and raise it if playtests show accidental ones |
+| Uneven universal ratings | Characters from weaker anime become wasted turns | Use the rating bands above and playtest with a spreadsheet first |
+| Waiting between turns | With 4 players, each one waits for 75% of the match | Default to 15-second turns and show every profile filling up live |
+| Rating workload | 300 characters × 10 attributes is 3,000 ratings | Build and playtest with the first 60 characters, which is 600 ratings, then add the rest in batches |
+| Host restarts or sleeps | Live matches stop | Save after every turn and allow 60 seconds to return |
+| Character image rights | Studios could ask for images to be removed | Keep every image replaceable from the database |
+
+## Notes for Phase 5 (frontend screens)
+
+Connecting:
+
+- Pass `auth` as a function, so each reconnect sends the newest session.
+- Set `reconnectionDelayMax` to 2,000 ms. Socket.IO's default is 5 seconds, which is half of the 10 seconds a player has to return.
+- After every connect, accept the first `room_state` even if its version is lower. After that, ignore older versions.
+- Delete the saved session after any `session_ended`, and after `leave_room` succeeds.
+
+Sending:
+
+- A connection may send 10 events a second. Wait about 300 ms after the last click on an anime category, then send the whole list once.
+- Send nothing while disconnected. Socket.IO would keep the request and send it after reconnecting, so an old click on Leave could arrive late.
+- Every request can fail. Show the `message` from the reply, and use the `code` for anything the page does about it.
+- The countdown can show 0 for 1.5 seconds before the server picks. Keep the pick buttons active during that time, because a click still counts.
+- If a pick gets `TURN_ENDED`, the server was faster. The new `room_state` already shows what happened, so it needs no error message.
+
+Showing:
+
+- Leave asks for confirmation only during a match:
+  - With attributes still to pick: "You'll forfeit and can't come back."
+  - With every attribute picked: "You'll still be ranked, but you can't come back to see the results."
+- Copying needs `https` or `localhost`. Anywhere else the Copy button selects the text instead.
+- At `localhost`, the lobby says that the invite link only works on this computer.
+- The lobby warns players to keep the page open, because a locked phone forfeits after about 20 seconds.
+- For `INVALID_SESSION`: "We couldn't find your seat. The room may have closed."
+- Divide a score by 100. In a walkover, and for players who forfeited, the score and both pick labels are null.
+- A paused turn has `paused: true`, and its time left stands still.
+- A player with a full profile can be `offline` and still be ranked. Don't show them as out of the match.
+- When this player's own connection is lost, the page says "Reconnecting. Your seat is held for about 10 seconds.", with the number from `/api/config`. It shows no countdown, because it can't know when the server noticed. It says that the player forfeited only after the server's `session_ended`.
+- `DESIGN.md` describes how every screen looks.
+
+## Notes for Phase 7 (deployment)
+
+- Development and the live site use separate databases.
+- The host must stop the old server before it starts the new one. Otherwise the new one loads matches that are still being played on the old one.
+- The live site probably needs `HOST=0.0.0.0`. By default, the server takes connections only from its own computer.
+- Set `TRUSTED_PROXY` to the host's proxies. Without it, all players share one limit.
+- Check whether the host sends addresses with a port, such as `203.0.113.5:8080`. The server can't read those, so it logs a warning and those players share one limit.
+- The host must answer `/room/CODE` with the page itself (`index.html`). Otherwise invite links, and a refresh during a match, give a 404.
+- Once the site has HTTPS, the page can keep phone screens awake during a match (Screen Wake Lock). Browsers don't allow that on plain http.
+- The game doesn't limit how many connections one address opens, or requests to the two HTTP endpoints. Use the host's own limits for those.
+
+## Before Phase 3
+
+Phase 3 creates the folder structure, both apps, environment settings, database and image connections, and development scripts. It needs these first:
+
+- [x] Approve the new rule for case 7: weights stay hidden
+- [x] Language: TypeScript, so the server and the browser share one definition of `room_state` and the event payloads.
+- [x] Fix the sheet headers: one Speed column, "Abilities" spelled right, and Sound Src added. Final weights can wait until the playtest.
+- [ ] Create free MongoDB Atlas and Cloudinary accounts
+- [ ] Turn off link sharing on the character sheet before adding ratings
+
+## Phase 3 plan
+
+Phase 3 ends with two empty apps that talk to each other, the database and the image host. It contains no game rules.
+
+```text
+anime-draft/
+  package.json              one "dev" command starts both apps
+  .env.example              setting names only, no real secrets
+  shared/src/               Zod schemas and types used by both apps
+  server/src/
+    config/                 settings, attributes, weights, timers
+    domain/                 game rules, with no sockets or database
+    rooms/                  live rooms, timers, room service
+    sockets/                event handlers, identity, rate limits
+    persistence/            Mongoose models, loading and saving
+    http/                   /api/config and /api/health
+  server/scripts/           character import
+  server/data/              characters.csv (ignored by git) and a small sample
+  client/src/
+    pages/                  landing and room
+    components/             cards, timer, profiles, history
+    room/                   socket connection and room store
+    scene/                  the sky, moon and sea behind the pages
+    fonts/                  the fonts that the page uses
+```
+
+The `shared` folder is the reason for using one repository. Both apps import the same event definitions from it.
+
+| Setting | Used for |
+| --- | --- |
+| `MONGODB_URI` | Atlas connection |
+| `CLOUDINARY_URL` | Image uploads by the import script |
+| `PORT` | Server port |
+| `HOST` | Optional. The address that takes connections. The default, `127.0.0.1`, is only this computer. |
+| `TRUSTED_PROXY` | Optional. The hosting proxies whose forwarded addresses count |
+
+The page and the server share one address during development, so no cross-site setting is needed.
+
+Phase 3 is done when:
+
+1. One command starts both apps, and the page shows that it is connected to the server.
+2. `/api/health` reports that MongoDB is connected.
+3. The import script loads the sample characters and rejects a sheet with a bad row.
+4. The type check and one first test pass.
+
+Tests use Node's built-in test runner, and the server runs TypeScript directly on Node 22, so neither needs an extra tool.
+
+On 15 December 2026 all four points passed with a local MongoDB 8.0 and a stand-in for Cloudinary. The real MongoDB Atlas account now works too. Cloudinary is set up but still untested.

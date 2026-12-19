@@ -17,11 +17,11 @@ Read `docs/design.md` before changing game behaviour. It holds the approved rule
 
 1. Requirements: done
 2. Architecture: done
-3. Project setup: works with the real MongoDB Atlas. Cloudinary is set up in `.env` but not tested yet
+3. Project setup: works with the real MongoDB Atlas and Cloudinary
 4. Backend game: done
 5. Frontend screens. Read the notes for Phase 5 in `docs/design.md` first
    - 5a: done. Every page works, but plain and unstyled
-   - 5b: the visual design, on the `phase-5b` branch. Steps 1 to 4 of 9 are done. Stop for my review after each step:
+   - 5b: the visual design, on the `phase-5b` branch. Steps 1 to 5 of 9 are done. Stop for my review after each step:
      1. Colours, fonts, kanji, pictures, screenshots
      2. Sky and moon, and the version without WebGL
      3. Landing
@@ -30,7 +30,7 @@ Read `docs/design.md` before changing game behaviour. It holds the approved rule
      6. Card arrival and flight
      7. Lost connection, returning, session ended, Leave dialog, other-room notice
      8. Results
-     9. Final pass: a real phone, and real pictures with `g_face`, `g_auto` and `g_north` compared
+     9. Final pass: a real phone, and the real pictures
 6. Testing
 7. Deployment
 

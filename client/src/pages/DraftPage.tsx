@@ -1,95 +1,47 @@
 import type { RoomState } from '@anime-draft/shared';
-import { useLayoutEffect, useRef, type RefObject } from 'react';
-import { CharacterPicture } from '../components/CharacterPicture.tsx';
-import { findLeaveWarning, LeaveButton } from '../components/LeaveButton.tsx';
-import { NoticeText } from '../components/NoticeText.tsx';
+import { useRef } from 'react';
+import { CharacterCard } from '../components/CharacterCard.tsx';
+import { Friends } from '../components/Friends.tsx';
+import { Hand } from '../components/Hand.tsx';
+import { News } from '../components/News.tsx';
 import { PageHeading } from '../components/PageHeading.tsx';
-import { Problem } from '../components/Problem.tsx';
-import { Profiles } from '../components/Profiles.tsx';
-import { useAction } from '../components/useAction.ts';
-import { useRoom, useSecondsLeft } from '../room/useRoom.ts';
+import { TurnPanel } from '../components/TurnPanel.tsx';
+import { useRoom } from '../room/useRoom.ts';
 
-type Turn = NonNullable<RoomState['turn']>;
+type DraftPageProps = { state: RoomState; turn: NonNullable<RoomState['turn']>; myId: string };
 
-export function DraftPage({ state, turn, myId }: { state: RoomState; turn: Turn; myId: string }) {
-  const { isConnected } = useRoom();
+/**
+ * The card stands in front of the moon, so moon.ts and the sizes here belong together.
+ * In a narrow window every row below the friends has a fixed height. So nothing moves
+ * from turn to turn, and the card stands at the same place with any number of friends.
+ */
+export function DraftPage({ state, turn, myId }: DraftPageProps) {
+  const { config } = useRoom();
   const turnHeading = useRef<HTMLHeadingElement>(null);
-
-  const { character } = turn;
-  const isMyTurn = turn.playerId === myId;
-  const player = state.players.find(({ playerId }) => playerId === turn.playerId);
-  const myPicks = state.selections.filter(({ playerId }) => playerId === myId).length;
-  const hasAllPicks = myPicks === state.attributes.length;
+  // The kanji is only decoration, so it isn't a part of the match. It may still be loading.
+  const kanjiOf = (key: string) => config?.attributes.find((attribute) => attribute.key === key)?.kanji ?? '';
 
   return (
-    <>
-      <PageHeading>Draft</PageHeading>
-      <div role="status">
-        <h2 ref={turnHeading} tabIndex={-1}>
-          {isMyTurn ? 'Your turn' : `${player?.username}'s turn`}: {character.name}
-        </h2>
+    <div data-designed className="absolute inset-x-0 top-0">
+      <PageHeading className="sr-only">Draft</PageHeading>
+      <div className="grid h-svh min-h-[600px] grid-cols-[minmax(0,54fr)_minmax(0,46fr)] grid-rows-[auto_minmax(0,1fr)_40px_34svh] gap-x-2.5 gap-y-1.5 p-2 [grid-template-areas:'friends_friends'_'card_turn'_'news_news'_'hand_hand'] tablet:gap-x-6 tablet:gap-y-3 tablet:grid-rows-[auto_minmax(0,1fr)_40px_36svh] tablet:p-6 desktop:min-h-[560px] desktop:grid-cols-[minmax(0,1fr)_36svh_minmax(0,1fr)] desktop:grid-rows-[auto_minmax(0,1fr)_32.2svh] desktop:gap-x-8 desktop:gap-y-4 desktop:px-[26px] desktop:pt-5 desktop:pb-[22px] desktop:[grid-template-areas:'friends_card_turn'_'friends_card_news'_'hand_hand_hand']">
+        <div className="flex min-h-0 flex-col justify-center [grid-area:turn] max-desktop:justify-end desktop:w-[330px] desktop:max-w-full desktop:justify-self-end">
+          <TurnPanel state={state} turn={turn} myId={myId} heading={turnHeading} />
+        </div>
+        <div className="flex min-h-0 items-end [grid-area:card] max-desktop:[&>*]:max-h-[40svh]">
+          <CharacterCard character={turn.character} />
+        </div>
+        <div className="[grid-area:hand]">
+          {/* The key gives every turn new buttons, without the last turn's error. */}
+          <Hand key={turn.turnId} state={state} turn={turn} myId={myId} kanjiOf={kanjiOf} nextFocus={turnHeading} />
+        </div>
+        <div className="[grid-area:news] max-desktop:self-end desktop:w-[330px] desktop:max-w-full desktop:justify-self-end">
+          <News state={state} myId={myId} />
+        </div>
+        <div className="[grid-area:friends]">
+          <Friends state={state} myId={myId} kanjiOf={kanjiOf} />
+        </div>
       </div>
-      {character.title !== '' && <p>{character.title}</p>}
-      <p>From {character.anime}</p>
-      {isConnected && <TimeLeft turn={turn} username={player?.username ?? ''} />}
-      <div className="h-60 w-45 border-[1.5px] border-line-2">
-        <CharacterPicture character={character} shape="card" />
-      </div>
-
-      {/* The key gives every turn new buttons, without the last turn's error. */}
-      {isMyTurn && <PickButtons key={turn.turnId} state={state} turn={turn} nextFocus={turnHeading} />}
-      {hasAllPicks && <p>You have picked everything. Wait here for the results.</p>}
-      <NoticeText />
-
-      <h2>Profiles</h2>
-      <Profiles state={state} myId={myId} />
-      <LeaveButton label="Leave match" warning={findLeaveWarning(state, myId)} />
-    </>
-  );
-}
-
-type PickButtonsProps = { state: RoomState; turn: Turn; nextFocus: RefObject<HTMLElement | null> };
-
-function PickButtons({ state, turn, nextFocus }: PickButtonsProps) {
-  const { isConnected, pick } = useRoom();
-  const { problem, run } = useAction();
-  const section = useRef<HTMLElement>(null);
-
-  // The buttons go away with the turn. If one had the focus, a keyboard user
-  // would start again at the top of the page, so the focus moves to the heading.
-  useLayoutEffect(() => {
-    const buttons = section.current;
-    return () => {
-      if (buttons?.contains(document.activeElement)) nextFocus.current?.focus();
-    };
-  }, [nextFocus]);
-
-  return (
-    <section ref={section} aria-label="Pick one attribute">
-      <h3>Pick one attribute</h3>
-      {/* These stay active at 0 seconds, because the server still accepts a pick for a moment. */}
-      <ul>
-        {state.attributes
-          .filter(({ key }) => turn.availableAttributes.includes(key))
-          .map(({ key, name, description }) => (
-            <li key={key}>
-              <button type="button" disabled={!isConnected} onClick={() => void run(() => pick(turn.turnId, key))}>
-                {name}
-              </button>{' '}
-              {description}
-            </li>
-          ))}
-      </ul>
-      <Problem text={problem} />
-    </section>
-  );
-}
-
-function TimeLeft({ turn, username }: { turn: Turn; username: string }) {
-  const seconds = useSecondsLeft(turn.remainingMs, !turn.paused);
-  return (
-    <p role="timer">
-      {turn.paused ? `Paused at ${seconds} seconds, while ${username} reconnects` : `${seconds} seconds left`}
-    </p>
+    </div>
   );
 }

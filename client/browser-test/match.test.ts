@@ -78,7 +78,11 @@ async function pick(pages: Page[]): Promise<Page> {
 }
 
 const secondsOn = async (page: Page) => Number.parseInt((await page.getByRole('timer').textContent()) ?? '', 10);
-const turnOn = async (page: Page) => (await heading(page, /turn: |'s turn: /i).textContent()) ?? '';
+/** Such as "Rin is picking: Tony Tony Chopper 12". */
+async function turnOn(page: Page): Promise<string> {
+  const turn = await page.getByRole('region', { name: 'Turn', exact: true }).getByRole('heading').textContent();
+  return `${turn}: ${await page.getByRole('article', { name: 'Character' }).getByRole('heading').textContent()}`;
+}
 
 test('a full match in three tabs, with a click at 0 seconds and a pick by the server', limit, async () => {
   const window = await openWindow();
@@ -104,7 +108,7 @@ test('a full match in three tabs, with a click at 0 seconds and a pick by the se
   await freeButtons(rin).first().focus();
   await sees(rin, /^0 seconds left$/);
   assert.equal(await countPicks(rin), 1, 'the page must not end the turn by itself');
-  for (const page of pages) await sees(page, /Time ran out, so Rin got /);
+  for (const page of pages) await sees(page, page === rin ? /^Time ran out, so you got / : /^Time ran out, so Rin got /);
   for (const page of pages) assert.equal(await page.getByText('(picked by the server)').count(), 1);
   const focused = await rin.evaluate(() => document.activeElement?.tagName);
   assert.equal(focused, 'H2', 'the focus must not be lost with the buttons');
@@ -368,7 +372,7 @@ test('a whole match with only the keyboard', limit, async () => {
   for (let picks = 0; picks < 2 * slots; picks += 1) {
     const active = await findActive(pages);
     await active.bringToFront();
-    const name = await freeButtons(active).first().innerText();
+    const name = (await freeButtons(active).first().getAttribute('aria-label')) ?? '';
     await tabTo(active, name);
     await active.keyboard.press('Enter');
     if (picks < 2 * slots - 1) await waitForPicks(pages, picks + 1);
@@ -448,6 +452,41 @@ test('the lobby fits a laptop window, and on a phone Start match is always on th
     if (width < 1280) continue;
     const below = await host.evaluate(() => document.documentElement.scrollHeight - document.documentElement.clientHeight);
     assert.equal(below, 0, `the lobby scrolls by ${below}px at ${width} x ${height}`);
+  }
+  await window.close();
+});
+
+test('the draft never scrolls, and every attribute name fits in its slot', limit, async () => {
+  const window = await openWindow();
+  const pages = await openMatch(window, ['WWWWWWWWWWWWWWWW', 'Rin', 'Sora', 'Kai']);
+  await pick(pages);
+  await pick(pages);
+  const [page] = pages as [Page];
+  for (const [width, height] of [[1528, 732], [1280, 720], [1024, 768], [1920, 1080], [768, 1024], [390, 844], [390, 664], [360, 740]] as const) {
+    const size = `at ${width} x ${height}`;
+    await page.setViewportSize({ width, height });
+    await noSidewaysScroll(page);
+    const found = await page.evaluate(() => {
+      const root = document.documentElement;
+      const slots = [...document.querySelectorAll('section[aria-label="Pick one attribute"] li, section[aria-label="Your build"] li')];
+      const isCut = (text: Element) => text.scrollWidth > text.clientWidth + 1;
+      const card = document.querySelector('article')!.getBoundingClientRect();
+      const friends = document.querySelector('section[aria-label="Your friends"]')!.getBoundingClientRect();
+      const turn = document.querySelector('section[aria-label="Turn"]')!.getBoundingClientRect();
+      const touches = (a: DOMRect, b: DOMRect) => a.left < b.right - 8 && b.left < a.right - 8 && a.top < b.bottom - 8 && b.top < a.bottom - 8;
+      return {
+        below: root.scrollHeight - root.clientHeight,
+        slots: slots.length,
+        cut: slots.flatMap((slot) => [...slot.querySelectorAll('p, button > span')].filter(isCut).map((text) => text.textContent)),
+        overlaps: [touches(card, friends), touches(card, turn), touches(friends, turn)],
+        cardHeight: card.height,
+      };
+    });
+    assert.equal(found.below, 0, `the draft scrolls by ${found.below}px ${size}`);
+    assert.equal(found.slots, slots, size);
+    assert.deepEqual(found.cut, [], `text is cut off ${size}`);
+    assert.deepEqual(found.overlaps, [false, false, false], `panels cover each other ${size}`);
+    assert.ok(found.cardHeight > 190, `the card is only ${found.cardHeight}px tall ${size}`);
   }
   await window.close();
 });
