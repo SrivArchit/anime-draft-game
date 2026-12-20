@@ -23,10 +23,11 @@ export function Deck() {
         {cards.map(({ shift, angle }) => (
           <div
             key={angle}
-            className="absolute flex h-[calc(var(--unit)*1.69)] w-[calc(var(--unit)*1.14)] border border-line-2 bg-card p-[calc(var(--unit)*0.07)]"
+            className="absolute grid h-[calc(var(--unit)*1.69)] w-[calc(var(--unit)*1.14)] place-items-center border border-line-2 bg-card"
             style={{ transform: `translate(-50%, -50%) translateX(calc(var(--unit) * ${shift})) rotate(${angle}deg)` }}
           >
-            <div className="flex-1 border border-line-2 bg-bg-2" />
+            {/* A small moon is the back of every card. */}
+            <div className="size-[calc(var(--unit)*0.3)] rounded-full bg-purple" />
           </div>
         ))}
       </div>
