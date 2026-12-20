@@ -10,7 +10,7 @@ This file is only about how the game looks. The game rules are in `docs/design.m
 
 **Every pick is a card.** Each turn a character card stands in front of the moon. Taking an attribute sends the card into that slot of your hand. By the end, your hand holds one card per attribute, and that is your fighter.
 
-**The moon is the timer.** A dark shadow crosses it as the turn runs out. In the last 3 seconds the ring around it, the clouds and the timer panel turn crimson.
+**The moon is the timer.** A dark shadow crosses it as the turn runs out. In the last 3 seconds the ring around it, the clouds and the timer panel turn crimson, and one small white star shines on its edge.
 
 Everything is flat colour, like ink artwork. There is no glow, blur, glass or soft shadow.
 
@@ -56,7 +56,7 @@ A match keeps the attributes it started with. So during a match the list, names 
 - **The landing page's hand:** 7 cards, or 5 on phones, in a gentle arc just above the horizon. Each is tilted 3.4 degrees more than the one before it. A card shows a real character's face, the name on up to two lines and one attribute in `--highlight`. On phones it shows only the attribute. The characters come from `/api/showcase`. If that fails or returns too few, each card shows an attribute with its kanji instead.
 - **Slot, open on your turn:** `--card` with a `--purple` border, the kanji large in `--highlight`, the attribute name and a short description.
 - **Slot, aimed at:** the slot rises, fills with `--highlight`, shows the current character's picture inside, and says "Take this".
-- **Slot, filled:** the picture, the attribute and the character's name, with a `--line` border.
+- **Slot, filled:** the picture, zoomed in on the face, the attribute and the character's name, with a `--line` border.
 - **Slot, not your turn:** `--bg-2` with muted kanji. It can't be pressed.
 
 ## Screens
@@ -67,13 +67,13 @@ A match keeps the attributes it started with. So during a match the list, names 
 | Landing, from an invite link | The same page, but "You're invited to room K7MPQ2" replaces the line about the game. In the form, "Your name" has a purple Join room button. Below the divider "or" is an outlined "Create a new room" button. |
 | How to play | A dialog with three steps: a random character appears each turn, take one attribute from them, and when everyone has filled all their attributes the strongest build wins. It says that ratings stay hidden, and takes the number of attributes from `/api/config`. One button, "Got it". Escape and a click outside close it too. |
 | Lobby | Panel on the left: huge room code, Copy room code, Copy invite link, Leave room, one box per seat, settings (seats and turn time side by side, then the anime as chips with their character counts), Start match and the "keep this page open" note. On the right, a face-down deck in front of the moon. The back of a card is dark with a thin border and a small purple moon disc in the middle. Guests see the settings but can't change them. A taken seat says "Host" or "Joined", never "Ready", because there is no ready button. While someone's connection is lost, it says how long their seat is held. The invite link's text shows only when the browser blocks copying. It doesn't scroll on a 1528 x 732 window, even with 13 anime. |
-| Draft | Your friends' builds top left, one row each: the name and how many they have, then a small cell per attribute. The character card in the middle, in front of the moon. Status, seconds and Leave match top right, and below them one purple line with the newest pick or a lost connection. Your hand of slots along the bottom. It never scrolls. |
-| Friend's turn | Their row is highlighted. Your slots are muted. The card they just took flies to their row while the next turn is already showing. The purple line says what they took. |
+| Draft | Your friends' builds top left, one row each: the name and how many they have, then a small cell per attribute. The character card in the middle, in front of the moon. Status, seconds and Leave match top right, and below them a dark panel with a thin purple left edge and normal text, with the newest pick or a lost connection. It is quieter than "Your turn". Your hand of slots along the bottom. It never scrolls. |
+| Friend's turn | Their row is highlighted. Your slots are muted. The card they just took flies to their row while the next turn is already showing. The panel with the purple edge says what they took. |
 | You lost connection | The whole scene loses its colour and turns grey. Panel with "Reconnecting. Your seat is held for about 10 seconds." The 10 comes from `/api/config`. No countdown, because the page can't know the server's exact time. It keeps trying, and says that you forfeited only when the server says so. Colour comes back when you return. |
 | Session ended | The same grey scene and panel, with the message from `docs/design.md` and one button, "Back to start". |
 | Results | Panel with "You win" or the winner's name, and every player's score. The winner's cards are dealt out below. Clicking a player shows their cards. Best and weakest pick are marked on the cards as words. A walkover shows no scores. A draw says "It's a draw". There's no rematch yet, so the button is "Back to start". |
 
-**Phones (under 620px):** friends' rows on top, the character card and status side by side, the purple line, then the slots in two rows without their descriptions. Tablets under 1024px use the same layout, with the descriptions. The draft fits a 390 x 664 screen without scrolling. In slots too narrow for the display face, the attribute name is in the body face. On the landing page the column fills the width with 16px margins, and the title is 40px on two lines. On short phones the horizon is higher and the moon is smaller, so everything fits a 390 x 664 screen without scrolling. In the lobby, the deck is small and above the panel (on tablets too), the seats are two by two, and Start match stays at the bottom of the screen while the page scrolls.
+**Phones (under 620px):** friends' rows on top, the character card and status side by side, the newest pick, then the slots in two rows without their descriptions. Tablets under 1024px use the same layout, with the descriptions, a larger card and moon, and a status panel about as tall as the card. The draft fits a 390 x 664 screen without scrolling. In slots too narrow for the display face, the attribute name is in the body face. On the landing page the column fills the width with 16px margins, and the title is 40px on two lines. On short phones the horizon is higher and the moon is smaller, so everything fits a 390 x 664 screen without scrolling. In the lobby, the deck is small and above the panel (on tablets too), the seats are two by two, and Start match stays at the bottom of the screen while the page scrolls.
 
 ## Motion
 

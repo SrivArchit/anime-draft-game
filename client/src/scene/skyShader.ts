@@ -86,10 +86,10 @@ vec3 paintSky(vec2 p) {
   disc = mix(disc, moonShadow, inside(length(fromMoon - shadowMiddle) - radius * 1.015));
   colour = mix(colour, disc, inside(away - radius));
 
-  // One bright star on the edge, just before the moon is all dark.
+  // One small bright star on the edge, just before the moon is all dark.
   vec2 glint = fromMoon - radius * vec2(0.72, 0.69);
-  float rays = smoothstep(0.0011, 0.0007, abs(glint.x) * abs(glint.y) / (radius * radius)) * inside(length(glint) - radius * 0.42);
-  float glintPart = clamp(rays + inside(length(glint) - radius * 0.075), 0.0, 1.0);
+  float rays = smoothstep(0.00012, 0.00008, abs(glint.x) * abs(glint.y) / (radius * radius)) * inside(length(glint) - radius * 0.14);
+  float glintPart = clamp(rays + inside(length(glint) - radius * 0.025), 0.0, 1.0);
   colour = mix(colour, starlight, glintPart * smoothstep(0.2, 0.5, ending) * (1.0 - smoothstep(0.925, 1.0, ending)));
 
   // Far clouds, then near ones.

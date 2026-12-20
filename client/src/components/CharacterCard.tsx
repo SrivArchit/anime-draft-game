@@ -33,4 +33,4 @@ export function CharacterCard({ character }: { character: Character }) {
   );
 }
 
-const small = 'text-[13px] leading-[1.25] desktop:text-[14px] [@container(height<270px)]:line-clamp-1';
+const small = 'text-[13px] leading-[1.25] desktop:text-[14px] [@container(height<270px)]:line-clamp-1 [@container(height<270px)]:break-all';

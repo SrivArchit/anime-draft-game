@@ -54,6 +54,9 @@ const phone: Record<Place, Spot> = {
 /** A tablet is tall, so a moon of the normal size would be far larger than the cards. */
 const tabletLanding: Spot = { x: 0.5, y: 0.2, radius: 0.15, horizon: 0.42 };
 
+/** A larger moon than on phones, for the larger card in front of it. */
+const tabletDraft: Spot = { x: 0.275, y: 0.395, radius: 0.185, horizon: 0.62 };
+
 /** The lobby's panel needs most of a tablet's width, so its moon goes above it. */
 const tabletLobby: Spot = { x: 0.5, y: 0.16, radius: 0.136, horizon: 0.3 };
 
@@ -63,8 +66,8 @@ const phoneFormHeight = 436;
 /** The widths are the same as the breakpoints in styles.css. */
 export function findSpot(place: Place, windowWidth: number, windowHeight: number): Spot {
   const isPhone = windowWidth < 620;
-  // The draft has the same layout on phones and tablets.
-  const spot = (isPhone || (place === 'draft' && windowWidth < 1024) ? phone : wide)[place];
+  const spot = (isPhone ? phone : wide)[place];
+  if (place === 'draft' && !isPhone && windowWidth < 1024) return tabletDraft;
   if (place === 'landing' && !isPhone && windowWidth < 1024) return tabletLanding;
   if (place === 'lobby' && !isPhone) {
     if (windowWidth < 1024) return tabletLobby;

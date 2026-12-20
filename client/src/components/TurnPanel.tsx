@@ -31,23 +31,23 @@ export function TurnPanel({ state, turn, myId, heading }: TurnPanelProps) {
   return (
     <section
       aria-label="Turn"
-      className={`flex flex-col px-3 py-2.5 desktop:px-5 desktop:pt-4 desktop:pb-3 ${isEnding ? 'bg-crimson' : 'bg-card'}`}
+      className={`flex flex-col px-3 py-2.5 tablet:max-desktop:min-h-[92cqh] tablet:max-desktop:justify-between tablet:max-desktop:p-6 desktop:px-5 desktop:pt-4 desktop:pb-3 ${isEnding ? 'bg-crimson' : 'bg-card'}`}
     >
       <div role="status">
         <h2
           ref={heading}
           tabIndex={-1}
-          className={`m-0 leading-[1.1] ${isLong ? 'text-[17px] desktop:text-[22px]' : 'text-[21px] desktop:text-[28px]'}`}
+          className={`m-0 leading-[1.1] ${isLong ? 'text-[17px] tablet:text-[22px]' : 'text-[21px] tablet:text-[28px] tablet:max-desktop:text-[clamp(21px,9cqh,36px)]'}`}
         >
           {turn.playerId === myId ? 'Your turn' : `${username} is picking`}
         </h2>
-        <p className="mt-1 text-[14px] leading-tight desktop:min-h-[2lh] desktop:text-[16px] max-tablet:[@media(height<720px)]:line-clamp-2">{describe()}</p>
+        <p className="mt-1 text-[14px] leading-tight tablet:text-[16px] tablet:max-desktop:mt-2 tablet:max-desktop:text-[18px] desktop:min-h-[2lh] max-tablet:[@media(height<720px)]:line-clamp-2">{describe()}</p>
       </div>
       <div className="mt-1.5 flex flex-wrap items-end justify-between gap-x-4 desktop:mt-3">
         {/* Without a connection, the page can't know the time. A short phone has no room for the words. */}
         {isConnected && (
           <p role="timer" className="text-[14px] leading-tight">
-            <span className="block font-display text-[56px] leading-none desktop:text-[88px] max-tablet:[@media(height<720px)]:text-[44px]">{seconds}</span>{' '}
+            <span className="block font-display text-[56px] leading-none tablet:max-desktop:text-[clamp(44px,42cqh,168px)] desktop:text-[88px] max-tablet:[@media(height<720px)]:text-[44px]">{seconds}</span>{' '}
             {turn.paused ? `seconds left. Paused while ${username} reconnects.` : <span className="max-tablet:[@media(height<720px)]:sr-only">seconds left</span>}
           </p>
         )}

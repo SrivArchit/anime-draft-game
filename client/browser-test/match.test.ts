@@ -486,7 +486,8 @@ test('the draft never scrolls, and every attribute name fits in its slot', limit
     assert.equal(found.slots, slots, size);
     assert.deepEqual(found.cut, [], `text is cut off ${size}`);
     assert.deepEqual(found.overlaps, [false, false, false], `panels cover each other ${size}`);
-    assert.ok(found.cardHeight > 190, `the card is only ${found.cardHeight}px tall ${size}`);
+    const least = width === 768 ? 420 : 190; // a tablet has room for a large card
+    assert.ok(found.cardHeight > least, `the card is only ${found.cardHeight}px tall ${size}`);
   }
   await window.close();
 });

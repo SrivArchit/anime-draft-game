@@ -114,11 +114,11 @@ function Kanji({ text, className }: { text: string; className: string }) {
   );
 }
 
-/** Uses the picture that the big card has already loaded. */
+/** Zoomed in on the face, because a slot is too small for a whole body. */
 function SlotPicture({ character }: { character: HandProps['turn']['character'] }) {
   return (
     <span className="mb-1 block min-h-0 flex-1 desktop:mb-1.5">
-      <CharacterPicture character={character} shape="card" />
+      <CharacterPicture character={character} shape="face" />
     </span>
   );
 }
