@@ -65,7 +65,7 @@ Columns: `Id`, `Anime Name`, `Name`, `Title`, `Strength`, `Speed`, `Durability`,
 | `shared/` | Definitions that the server and the page must agree on |
 | `server/src/config/` | Settings, and the one list of attributes and weights |
 | `server/src/persistence/` | MongoDB connection, character model and loading |
-| `server/src/http/` | `/api/health` and `/api/config` |
+| `server/src/http/` | `/api/health`, `/api/config` and `/api/showcase` |
 | `server/src/domain/` | Game rules |
 | `server/src/rooms/` | Live matches and their timers |
 | `server/src/sockets/` | Socket.IO setup |

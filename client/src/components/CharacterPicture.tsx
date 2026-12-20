@@ -1,15 +1,19 @@
-import type { RoomState } from '@anime-draft/shared';
 import { useState } from 'react';
 import { initialsOf, pictureUrl, type PictureShape } from './pictureUrl.ts';
 
-type Character = RoomState['selections'][number]['character'];
+type Props = {
+  character: { name: string; imageUrl: string };
+  shape: PictureShape;
+  /** The page has loaded this picture before, so it must not fade in. */
+  isLoaded?: boolean;
+};
 
 /**
  * Fills the box it is in. The initials are always there, and the picture covers
  * them when it has loaded. So a slow or missing picture never leaves a hole.
  * The character's name must stand next to it, because a screen reader skips this.
  */
-export function CharacterPicture({ character, shape }: { character: Character; shape: PictureShape }) {
+export function CharacterPicture({ character, shape, isLoaded = false }: Props) {
   const url = pictureUrl(character.imageUrl, shape);
   return (
     <div className="@container-[size] relative size-full overflow-hidden bg-bg-2" aria-hidden="true">
@@ -17,13 +21,13 @@ export function CharacterPicture({ character, shape }: { character: Character; s
         {initialsOf(character.name)}
       </div>
       {/* The key starts again for every picture, so an old one never stands in for a new one. */}
-      <Picture key={url} url={url} />
+      <Picture key={url} url={url} isLoaded={isLoaded} />
     </div>
   );
 }
 
-function Picture({ url }: { url: string }) {
-  const [hasLoaded, setHasLoaded] = useState(false);
+function Picture({ url, isLoaded }: { url: string; isLoaded: boolean }) {
+  const [hasLoaded, setHasLoaded] = useState(isLoaded);
   return (
     <img
       // A picture that the browser already has shows at once, without fading in again.

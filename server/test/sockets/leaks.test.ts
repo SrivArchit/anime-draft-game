@@ -173,7 +173,8 @@ async function playOnce(world: World): Promise<{ recording: Recording; ranking: 
   checkNoEarlyResults(table);
   checkSameStates(table);
 
-  const pages = [await world.visit('/api/health'), await world.visit('/api/config'), await world.visit('/api/ratings')];
+  const pages = [];
+  for (const path of ['/api/health', '/api/config', '/api/showcase', '/api/ratings']) pages.push(await world.visit(path));
   const rankingOf = (playerId: string) => {
     const entry = results?.ranking.find((candidate) => candidate.playerId === playerId);
     assert.ok(entry);

@@ -1,18 +1,22 @@
 import { useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
 import { ActionButton } from '../components/ActionButton.tsx';
-import { CardFan } from '../components/CardFan.tsx';
+import { CardHand } from '../components/CardHand.tsx';
+import { HowToPlay } from '../components/HowToPlay.tsx';
 import { PageHeading } from '../components/PageHeading.tsx';
 import { Problem } from '../components/Problem.tsx';
 import { useAction } from '../components/useAction.ts';
 import { checkCreate, checkJoin, noProblems, useRoom } from '../room/useRoom.ts';
 import { useSpot } from '../scene/useSpot.ts';
 
+const nameField = 'username';
+
 export function StartPage() {
   const { isConnected, inviteCode, createRoom, joinRoom } = useRoom();
   const [username, setUsername] = useState('');
-  const [roomCode, setRoomCode] = useState(inviteCode);
+  const [typedCode, setTypedCode] = useState('');
   const [problems, setProblems] = useState(noProblems);
   const { problem, run } = useAction();
+  const roomCode = inviteCode || typedCode;
 
   function create() {
     const found = checkCreate(username);
@@ -20,87 +24,123 @@ export function StartPage() {
     if (!found.username) void run(() => createRoom(username));
   }
 
-  // Enter always means Join, so that nobody creates a room by accident.
-  function join(event: FormEvent) {
-    event.preventDefault();
+  function join() {
     const found = checkJoin(roomCode, username);
     setProblems(found);
     if (!found.username && !found.roomCode) void run(() => joinRoom(roomCode, username));
+  }
+
+  // The Join button and the Enter key. Enter after a name means Create, the button
+  // next to it. With a room code it means Join, so nobody creates a room by accident.
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (roomCode === '' && document.activeElement?.id === nameField) create();
+    else join();
   }
 
   const { horizon } = useSpot('landing');
 
   return (
     <div data-designed className="absolute inset-x-0 top-0 min-h-svh">
-      <CardFan />
+      <CardHand />
       {/* The sea starts at the horizon, and everything below stands in the middle of it. */}
       <div
-        className="relative flex min-h-svh flex-col items-center justify-center px-4 pb-3 text-center"
+        className="relative flex min-h-svh flex-col items-center justify-center px-4 pb-1 text-center"
         style={{ paddingTop: `calc(${horizon * 100}svh + 8px)` }}
       >
-        <PageHeading className="text-[min(40px,10.2vw)] text-balance tablet:text-[clamp(44px,7.2vw,72px)]">Anime Attribute Draft</PageHeading>
+        <PageHeading className="text-[min(40px,10.2vw)] text-balance tablet:text-[clamp(44px,7.2vw,58px)]">Anime Attribute Draft</PageHeading>
         <p className="mt-2 text-balance tablet:text-[18px]">
-          Draw a character, take one attribute, and build a fighter better than your friends’.
+          {inviteCode ? (
+            <>
+              You’re invited to room <strong className="font-display font-normal text-highlight">{inviteCode}</strong>
+            </>
+          ) : (
+            'Draw a character, take one attribute, and build a fighter better than your friends’.'
+          )}
         </p>
-        <form onSubmit={join} noValidate className="punched mt-4 w-full max-w-[560px] rounded-[3px] bg-card px-5 pt-7 pb-4 text-left tablet:mt-5 tablet:pb-5">
-          <Row
-            id="username"
-            label="Your name"
-            problem={problems.username}
-            value={username}
-            onChange={(event) => setUsername(event.target.value)}
-            autoComplete="nickname"
-          >
-            <ActionButton type="button" disabled={!isConnected} onClick={create}>
-              Create room
-            </ActionButton>
-          </Row>
-          <div className="h-3 tablet:h-4" />
-          <Row
-            id="room-code"
-            label="Room code"
-            problem={problems.roomCode}
-            value={roomCode}
-            onChange={(event) => setRoomCode(event.target.value)}
-            autoComplete="off"
-            autoCapitalize="characters"
-            spellCheck={false}
-          >
-            <ActionButton type="submit" disabled={!isConnected}>
-              Join room
-            </ActionButton>
-          </Row>
+        <form onSubmit={submit} noValidate className="punched mt-3 w-full max-w-[560px] rounded-[3px] bg-card px-5 pt-6 pb-5 text-left">
+          <Field id={nameField} label="Your name" problem={problems.username} value={username} onChange={setUsername} autoComplete="nickname">
+            {inviteCode ? (
+              <ActionButton type="submit" disabled={!isConnected}>
+                Join room
+              </ActionButton>
+            ) : (
+              <ActionButton type="button" disabled={!isConnected} onClick={create}>
+                Create room
+              </ActionButton>
+            )}
+          </Field>
+          {inviteCode ? (
+            <>
+              <Divider>or</Divider>
+              <div className="grid">
+                <ActionButton type="button" outlined disabled={!isConnected} onClick={create}>
+                  Create a new room
+                </ActionButton>
+              </div>
+            </>
+          ) : (
+            <Field id="room-code" label="Have a room code?" isDivider problem={problems.roomCode} value={typedCode} onChange={setTypedCode} autoComplete="off" autoCapitalize="characters" spellCheck={false}>
+              <ActionButton type="submit" outlined disabled={!isConnected}>
+                Join room
+              </ActionButton>
+            </Field>
+          )}
           <div className="text-highlight not-empty:mt-3">
             <Problem text={problem} />
           </div>
         </form>
-      </div>
-    </div>
-  );
-}
-
-type RowProps = ComponentProps<'input'> & { id: string; label: string; problem: string | null; children: ReactNode };
-
-/** A field with its button, side by side. On a phone the button goes below. `...input` is everything else, for the <input>. */
-function Row({ id, label, problem, children, ...input }: RowProps) {
-  return (
-    <div className="grid gap-x-3 gap-y-2 tablet:grid-cols-[1fr_150px]">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-[15px] tablet:col-span-2">
-        <label htmlFor={id} className="text-text-2">
-          {label}
-        </label>
-        <div className="text-highlight">
-          <Problem id={`${id}-problem`} text={problem} />
+        <div className="mt-1 tablet:mt-2">
+          <HowToPlay />
         </div>
       </div>
-      <input
-        {...input}
-        id={id}
-        aria-invalid={problem !== null}
-        aria-describedby={`${id}-problem`}
-        className="m-0 h-12 w-full min-w-0 bg-bg-2 text-[18px] font-bold aria-invalid:border-highlight"
-      />
-      {children}
     </div>
   );
 }
+
+type FieldProps = Omit<ComponentProps<'input'>, 'onChange'> & {
+  id: string;
+  label: string;
+  /** Draws the label as a divider between this field and the one above it. */
+  isDivider?: boolean;
+  problem: string | null;
+  onChange: (value: string) => void;
+  /** The button beside the field. */
+  children: ReactNode;
+};
+
+/** A field with its button, side by side. `...input` is everything else, for the <input>. */
+function Field({ id, label, isDivider = false, problem, onChange, children, ...input }: FieldProps) {
+  const text = <label htmlFor={id}>{label}</label>;
+  return (
+    <>
+      {isDivider ? <Divider>{text}</Divider> : <div className="mb-2 text-[15px] text-text-2">{text}</div>}
+      <div className="grid grid-cols-[minmax(0,1fr)_128px] gap-x-3 tablet:grid-cols-[minmax(0,1fr)_150px]">
+        <input
+          {...input}
+          id={id}
+          onChange={(event) => onChange(event.target.value)}
+          aria-invalid={problem !== null}
+          aria-describedby={`${id}-problem`}
+          className="m-0 h-12 w-full min-w-0 bg-bg-2 text-[18px] font-bold aria-invalid:border-highlight"
+        />
+        {children}
+      </div>
+      <FieldProblem id={id} text={problem} />
+    </>
+  );
+}
+
+/** What is wrong with the field above it. */
+const FieldProblem = ({ id, text }: { id: string; text: string | null }) => (
+  <div className="text-[15px] text-highlight not-empty:mt-2">
+    <Problem id={`${id}-problem`} text={text} />
+  </div>
+);
+
+/** A line with a few words in the middle. */
+const Divider = ({ children }: { children: ReactNode }) => (
+  <div className="my-3 flex items-center gap-3 text-[15px] text-text-2 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
+    {children}
+  </div>
+);

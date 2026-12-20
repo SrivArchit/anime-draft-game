@@ -51,8 +51,9 @@ A match keeps the attributes it started with. So during a match the list, names 
 ## Cards
 
 - **Character card:** portrait, 3:4. The Cloudinary picture fills the frame with a thin `--line-2` border, and the name, title and anime sit below it on `--card`. A character without a title shows no empty line.
-- **Cropping:** ask Cloudinary for a face-centred crop (`c_fill,g_face`), at 3:4 for cards and square for the small cells. The crop is set in one place, `client/src/components/pictureUrl.ts`. Archit chose `g_face` after comparing it with `g_auto` and `g_north` on ten real pictures.
+- **Cropping:** ask Cloudinary for a face-centred crop (`g_face`). There are only two: 3:4 for the large character card, with as much of the picture as fits (`c_fill`), and square and zoomed in on the face for everything small (`c_thumb`). They are set in one place, `client/src/components/pictureUrl.ts`. Archit chose `g_face` after comparing it with `g_auto` and `g_north` on ten real pictures. Where Cloudinary finds no face, it shows the middle of the picture.
 - **While a picture loads, or if it fails:** show the frame in `--bg-2` with the character's initials. Never a stock picture.
+- **The landing page's hand:** 7 cards, or 5 on phones, in a gentle arc just above the horizon. Each is tilted 3.4 degrees more than the one before it. A card shows a real character's face, the name on up to two lines and one attribute in `--highlight`. On phones it shows only the attribute. The characters come from `/api/showcase`. If that fails or returns too few, each card shows an attribute with its kanji instead.
 - **Slot, open on your turn:** `--card` with a `--purple` border, the kanji large in `--highlight`, the attribute name and a short description.
 - **Slot, aimed at:** the slot rises, fills with `--highlight`, shows the current character's picture inside, and says "Take this".
 - **Slot, filled:** the picture, the attribute and the character's name, with a `--line` border.
@@ -62,7 +63,9 @@ A match keeps the attributes it started with. So during a match the list, names 
 
 | Screen | Layout |
 | --- | --- |
-| Landing | Above the horizon: the moon with a fan of cards around it. Nothing stands in front of the moon, so it and the clouds stay visible. One card for each attribute, with its kanji and name. No characters, because there are no real ones to show before a match. Below the horizon, over the sea, one centred column: the title on one line (72px on desktop), one line about the game, and the form. The form is one panel, 560px wide, with two rows of the same width: Your name with Create room, then Room code with Join room. Inputs and buttons are 48px tall. |
+| Landing | Above the horizon: a hand of character cards in front of the moon, which rises behind them. Below the horizon, over the sea, one centred column: the title (58px, one line), one line about the game, the form and a "How to play" link. The form is one panel, 560px wide. First "Your name" with a purple Create room button. Then a divider that says "Have a room code?", and the code field with an outlined Join room button. Inputs and buttons are 48px tall. It never scrolls. |
+| Landing, from an invite link | The same page, but "You're invited to room K7MPQ2" replaces the line about the game. In the form, "Your name" has a purple Join room button. Below the divider "or" is an outlined "Create a new room" button. |
+| How to play | A dialog with three steps: a random character appears each turn, take one attribute from them, and when everyone has filled all their attributes the strongest build wins. It says that ratings stay hidden, and takes the number of attributes from `/api/config`. One button, "Got it". Escape and a click outside close it too. |
 | Lobby | Panel on the left: huge room code, Copy room code, Copy invite link, Leave room, one box per seat, settings (seats and turn time side by side, then the anime as chips with their character counts), Start match and the "keep this page open" note. On the right, a face-down deck in front of the moon, with plain backs. Guests see the settings but can't change them. A taken seat says "Host" or "Joined", never "Ready", because there is no ready button. While someone's connection is lost, it says how long their seat is held. The invite link's text shows only when the browser blocks copying. It doesn't scroll on a 1528 x 732 window, even with 13 anime. |
 | Draft | Your friends' builds top left, one row each: the name and how many they have, then a small cell per attribute. The character card in the middle, in front of the moon. Status, seconds and Leave match top right, and below them one purple line with the newest pick or a lost connection. Your hand of slots along the bottom. It never scrolls. |
 | Friend's turn | Their row is highlighted. Your slots are muted. The card they just took flies to their row while the next turn is already showing. The purple line says what they took. |
@@ -70,16 +73,17 @@ A match keeps the attributes it started with. So during a match the list, names 
 | Session ended | The same grey scene and panel, with the message from `docs/design.md` and one button, "Back to start". |
 | Results | Panel with "You win" or the winner's name, and every player's score. The winner's cards are dealt out below. Clicking a player shows their cards. Best and weakest pick are marked on the cards as words. A walkover shows no scores. A draw says "It's a draw". There's no rematch yet, so the button is "Back to start". |
 
-**Phones (under 620px):** friends' rows on top, the character card and status side by side, the purple line, then the slots in two rows without their descriptions. Tablets under 1024px use the same layout, with the descriptions. The draft fits a 390 x 664 screen without scrolling. In slots too narrow for the display face, the attribute name is in the body face. On the landing page the column fills the width with 16px margins, the title is 40px on two lines, each button goes below its input, and the fan shows only the kanji. On short phones the moon and fan get smaller, so the whole form fits a 390 x 664 screen without scrolling. In the lobby, the deck is small and above the panel (on tablets too), the seats are two by two, and Start match stays at the bottom of the screen while the page scrolls.
+**Phones (under 620px):** friends' rows on top, the character card and status side by side, the purple line, then the slots in two rows without their descriptions. Tablets under 1024px use the same layout, with the descriptions. The draft fits a 390 x 664 screen without scrolling. In slots too narrow for the display face, the attribute name is in the body face. On the landing page the column fills the width with 16px margins, and the title is 40px on two lines. On short phones the horizon is higher and the moon is smaller, so everything fits a 390 x 664 screen without scrolling. In the lobby, the deck is small and above the panel (on tablets too), the seats are two by two, and Start match stays at the bottom of the screen while the page scrolls.
 
 ## Motion
 
 - **Big motion is kept for three moments:** the card arriving, a pick, and the results being dealt.
 - **A pick:** the card flies from the centre into the slot in about 600ms. It never delays anything. The next turn's state shows at once, and the flight finishes on top of it.
 - **Everything else:** under 300ms, using only `transform` and `opacity`.
+- **The landing page's hand:** every 4 seconds one card flips to another character, in 260ms. The picture has loaded before the flip starts.
 - **The moon:** `turn.remainingMs` from `room_state` drives it, for every player's turn. Always show the seconds as a number too. If the turn is paused, the shadow stops where it is.
 - **At 0:** the slots stay pressable until the next `room_state` arrives. The page never ends a turn or picks for anyone.
-- **Reduced motion:** with `prefers-reduced-motion`, cards appear in place without flying, and the clouds and the sea stand still. The moon and colours still change.
+- **Reduced motion:** with `prefers-reduced-motion`, cards appear in place without flying, the landing page's cards don't change, and the clouds and the sea stand still. The moon and colours still change.
 
 ## Three.js
 

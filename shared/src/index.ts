@@ -1,5 +1,6 @@
 // Everything both apps must agree on is exported from here.
 export * from './publicConfig.ts';
+export * from './showcase.ts';
 export * from './health.ts';
 export * from './errors.ts';
 export * from './username.ts';

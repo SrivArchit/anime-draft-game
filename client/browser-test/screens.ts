@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import type { BrowserContext, Page } from 'playwright-core';
 import { Server } from 'socket.io';
 import { startChrome, startPage, turnOffWebgl } from './browser.ts';
-import { makeConfig, makeScreens, otherCode, roomCode, type Screen } from './madeUpRooms.ts';
+import { makeConfig, makeScreens, makeShowcase, otherCode, roomCode, type Screen } from './madeUpRooms.ts';
 
 const wanted = process.argv[2] ?? '';
 const sizes = [
@@ -23,6 +23,7 @@ const sizes = [
   { width: 1280, height: 800 },
   { width: 768, height: 1024 },
   { width: 390, height: 844 },
+  { width: 390, height: 664 },
 ];
 const smallest = { width: 360, height: 740 };
 const folder = fileURLToPath(new URL('./screens/', import.meta.url));
@@ -54,6 +55,7 @@ function drawPicture(url: string): string {
 
 async function prepare(window: BrowserContext, count: number): Promise<void> {
   await window.route('**/api/config', (route) => route.fulfill({ json: makeConfig(count) }));
+  await window.route('**/api/showcase', (route) => route.fulfill({ json: makeShowcase() }));
   await window.route('https://res.cloudinary.com/**', (route) => {
     const url = route.request().url();
     if (url.endsWith('/missing')) return route.fulfill({ status: 404 });
@@ -72,6 +74,7 @@ async function open(window: BrowserContext, screen: Screen): Promise<Page> {
   if (screen.onlySky === 'plain') await page.addInitScript(turnOffWebgl);
   await page.goto(screen.then === 'open another invite' ? `${home}/room/${otherCode}` : home);
   await page.getByRole('heading', { level: 1 }).waitFor();
+  if (screen.then === 'open how to play') await page.getByRole('button', { name: 'How to play' }).click();
   if (screen.then === 'ask to leave') await page.getByRole('button', { name: 'Leave match' }).click();
   if (screen.then === 'lose connection') {
     isDown = true;

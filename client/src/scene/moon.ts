@@ -37,31 +37,35 @@ export type Spot = {
 export const widestRadius = 0.36;
 
 // From the pictures in docs/ui-concept, except the landing page: its form stands over
-// the sea, so the horizon is higher. Each page's own step may move its moon.
+// the sea, so the horizon is higher, and the moon rises above the hand of cards.
 const wide: Record<Place, Spot> = {
-  landing: { x: 0.5, y: 0.425, radius: 0.225, horizon: 0.48 },
+  landing: { x: 0.5, y: 0.26, radius: 0.21, horizon: 0.48 },
   lobby: { x: 0.815, y: 0.437, radius: 0.283, horizon: 0.74 },
   draft: { x: 0.5, y: 0.352, radius: 0.342, horizon: 0.66 },
   results: { x: 0.792, y: 0.226, radius: 0.321, horizon: 0.56 },
 };
 const phone: Record<Place, Spot> = {
-  landing: { x: 0.5, y: 0.255, radius: 0.13, horizon: 0.38 },
+  landing: { x: 0.5, y: 0.22, radius: 0.135, horizon: 0.42 },
   lobby: { x: 0.5, y: 0.105, radius: 0.085, horizon: 0.2 },
   draft: { x: 0.278, y: 0.385, radius: 0.163, horizon: 0.585 },
   results: { x: 0.577, y: 0.154, radius: 0.136, horizon: 0.3 },
 };
 
+/** A tablet is tall, so a moon of the normal size would be far larger than the cards. */
+const tabletLanding: Spot = { x: 0.5, y: 0.2, radius: 0.15, horizon: 0.42 };
+
 /** The lobby's panel needs most of a tablet's width, so its moon goes above it. */
 const tabletLobby: Spot = { x: 0.5, y: 0.16, radius: 0.136, horizon: 0.3 };
 
 /** On a phone, everything on the landing page below the horizon needs this many pixels. */
-const phoneFormHeight = 506;
+const phoneFormHeight = 436;
 
 /** The widths are the same as the breakpoints in styles.css. */
 export function findSpot(place: Place, windowWidth: number, windowHeight: number): Spot {
   const isPhone = windowWidth < 620;
   // The draft has the same layout on phones and tablets.
   const spot = (isPhone || (place === 'draft' && windowWidth < 1024) ? phone : wide)[place];
+  if (place === 'landing' && !isPhone && windowWidth < 1024) return tabletLanding;
   if (place === 'lobby' && !isPhone) {
     if (windowWidth < 1024) return tabletLobby;
     return { ...spot, radius: Math.min(spot.radius, (0.15 * windowWidth) / windowHeight) }; // beside the panel, not behind it

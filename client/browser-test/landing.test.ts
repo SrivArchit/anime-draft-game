@@ -1,45 +1,196 @@
-// The landing page's layout in real Chrome. No game server is needed.
+// The landing page in real Chrome, with a stand-in for the game server.
 
 import assert from 'node:assert/strict';
-import { afterEach, test } from 'node:test';
-import { button, noSidewaysScroll, startChrome, startPage, turnOffWebgl } from './browser.ts';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { after, afterEach, test } from 'node:test';
+import type { Page } from 'playwright-core';
+import { Server } from 'socket.io';
+import { button, noSidewaysScroll, sees, startChrome, startPage, turnOffWebgl, until } from './browser.ts';
+import { makeConfig, makeShowcase, roomCode } from './madeUpRooms.ts';
 
-const home = `http://localhost:${await startPage(1)}`;
+/** Every request that the page sent. The answer is always no. */
+const sent: unknown[] = [];
+const http = createServer((_request, response) => response.writeHead(503).end());
+const io = new Server(http);
+io.on('connection', (socket) =>
+  socket.onAny((event, payload, reply) => {
+    sent.push([event, payload]);
+    reply({ ok: false, error: { code: 'ROOM_NOT_FOUND', message: 'There is no room with that code.' } });
+  }),
+);
+await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+after(() => io.close());
+
+const home = `http://localhost:${await startPage((http.address() as AddressInfo).port)}`;
 const { openWindow, problems } = await startChrome();
 const limit = { timeout: 60_000 };
+const sizes = [[1528, 732], [1280, 800], [768, 1024], [390, 844], [390, 664], [360, 740]] as const;
 
 afterEach(() => assert.deepEqual(problems.splice(0), [], 'the browser console has errors'));
 
-test('the form stands in the middle, with both rows alike, at every size', limit, async () => {
-  const window = await openWindow();
-  const page = await window.newPage();
-  await page.goto(home);
-  const parts = [page.getByLabel('Your name'), button(page, 'Create room'), page.getByLabel('Room code'), button(page, 'Join room')];
+type Options = { path?: string; characters?: number; attributes?: number; isStill?: boolean; before?: (page: Page) => Promise<void> };
 
-  for (const [width, height] of [[1528, 732], [1280, 800], [768, 1024], [390, 844], [390, 664], [360, 740]] as const) {
+/** With 0 characters, the showcase request fails. */
+async function openPage({ path = '/', characters = 12, attributes = 10, isStill = false, before }: Options = {}): Promise<Page> {
+  const window = await openWindow();
+  await window.route('**/api/config', (route) => route.fulfill({ json: makeConfig(attributes) }));
+  await window.route('**/api/showcase', (route) =>
+    characters === 0 ? route.fulfill({ status: 500 }) : route.fulfill({ json: makeShowcase(characters) }),
+  );
+  await window.route('https://res.cloudinary.com/**', (route) =>
+    route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"/>' }),
+  );
+  const page = await window.newPage();
+  if (isStill) await page.emulateMedia({ reducedMotion: 'reduce' });
+  await before?.(page);
+  await page.goto(home + path);
+  await cards(page).first().waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  return page;
+}
+
+const cards = (page: Page) => page.locator('[data-card]');
+const texts = (page: Page) => cards(page).allInnerTexts();
+const boxOf = async (page: Page, selector: string) => (await page.locator(selector).boundingBox())!;
+
+for (const [layout, path] of [['without', '/'], ['with', `/room/${roomCode}`]] as const) {
+  test(`${layout} an invite, everything fits the first screen at every size`, limit, async () => {
+    const page = await openPage({ path });
+    for (const [width, height] of sizes) {
+      const size = `at ${width} x ${height}`;
+      const isPhone = width < 620;
+      await page.setViewportSize({ width, height });
+      await until(`the right number of cards ${size}`, async () => (await cards(page).count()) === (isPhone ? 5 : 7));
+      await noSidewaysScroll(page);
+      const below = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+      assert.ok(below <= 0, `the page scrolls by ${below}px ${size}`);
+
+      const form = await boxOf(page, 'form');
+      assert.equal(form.width, Math.min(560, width - 32), size);
+      assert.ok(Math.abs(form.x * 2 + form.width - width) <= 1, `not in the middle ${size}`);
+
+      // The first row is the name with the main button. Below the divider is the other choice.
+      const name = await boxOf(page, '#username');
+      const main = (await button(page, path === '/' ? 'Create room' : 'Join room').boundingBox())!;
+      const other = (await button(page, path === '/' ? 'Join room' : 'Create a new room').boundingBox())!;
+      assert.deepEqual([name.height, main.height, other.height], [48, 48, 48], size);
+      assert.equal(main.y, name.y, size);
+      assert.ok(other.y > main.y + 48, size);
+      assert.equal(other.x + other.width, main.x + main.width, size);
+
+      const title = await page.locator('h1').evaluate((element) => {
+        const style = getComputedStyle(element);
+        return { lines: Math.round(element.clientHeight / parseFloat(style.lineHeight)), top: element.getBoundingClientRect().top };
+      });
+      assert.equal(title.lines, isPhone ? 2 : 1, size);
+      for (const box of await Promise.all((await cards(page).all()).map((card) => card.boundingBox()))) {
+        assert.ok(box && box.y > 0 && box.y + box.height <= title.top, `a card covers the title ${size}`);
+        assert.ok(box.x >= -4 && box.x + box.width <= width + 4, `a card is outside the window ${size}`);
+      }
+    }
+    await page.context().close();
+  });
+}
+
+test('each card shows a character and an attribute, and no text is cut off', limit, async () => {
+  const page = await openPage({ isStill: true });
+  const names = makeConfig(10).attributes.map(({ name }) => name);
+  for (const [width, height] of sizes) {
     await page.setViewportSize({ width, height });
-    await noSidewaysScroll(page);
-    const [name, create, code, join] = await Promise.all(parts.map(async (part) => (await part.boundingBox())!));
-    const size = `at ${width} x ${height}`;
-    for (const box of [name, create, code, join]) assert.equal(box!.height, 48, size);
-    assert.deepEqual([code!.x, code!.width, join!.x, join!.width], [name!.x, name!.width, create!.x, create!.width], size);
-    const [left, right] = [name!.x, create!.x + create!.width];
-    assert.ok(Math.abs(left + right - width) <= 1, `not in the middle ${size}`);
-    assert.equal(create!.y > name!.y, width < 620, `stacked only on phones, ${size}`);
-    const panel = (await page.locator('form').boundingBox())!;
-    assert.equal(panel.width, Math.min(560, width - 32), size);
-    assert.ok(panel.y + panel.height <= height, `the form ends below the window ${size}`);
+    const isPhone = width < 620;
+    await until('the cards', async () => (await cards(page).count()) === (isPhone ? 5 : 7));
+    const found = await texts(page);
+    const shown = found.map((text) => names.find((name) => name === text.split('\n').at(-1)));
+    assert.ok(!shown.includes(undefined));
+    assert.equal(new Set(shown).size, found.length, 'every card has its own attribute');
+    assert.equal(found.some((text) => text.includes('Nico Robin')), !isPhone, 'phones show only the attribute');
+    // Now with the longest attribute name on every card.
+    const cut = await cards(page).evaluateAll((all) =>
+      all.map((card) => {
+        const attribute = card.firstElementChild!.lastElementChild!;
+        const text = attribute.textContent;
+        attribute.textContent = 'Combat Skills';
+        const overflow = [attribute.scrollWidth - attribute.clientWidth, attribute.scrollHeight - attribute.clientHeight];
+        attribute.textContent = text;
+        return Math.max(...overflow) > 2; // the font's own space around a letter may stick out by a pixel
+      }),
+    );
+    assert.deepEqual(cut, found.map(() => false), `"Combat Skills" is cut off at ${width} x ${height}`);
   }
-  await window.close();
+  await page.context().close();
+});
+
+test('one card at a time changes, and none with reduced motion', limit, async () => {
+  for (const isStill of [false, true]) {
+    const page = await openPage({ isStill, before: (opening) => opening.setViewportSize({ width: 1280, height: 800 }) });
+    const first = await texts(page);
+    await page.waitForTimeout(5_500);
+    const second = await texts(page);
+    assert.equal(second.filter((text, place) => text !== first[place]).length, isStill ? 0 : 1);
+    await page.context().close();
+  }
+});
+
+test('without enough characters, the cards show attributes', limit, async () => {
+  for (const characters of [0, 4]) {
+    const page = await openPage({ characters });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await until('7 cards', async () => (await cards(page).count()) === 7);
+    const expected = makeConfig(10).attributes.slice(0, 7).map(({ name, kanji }) => `${kanji}\n${name}`);
+    assert.deepEqual((await texts(page)).map((text) => text.replace(/\n+/g, '\n')), expected);
+    await page.context().close();
+  }
+});
+
+test('"How to play" counts the attributes, and closes in three ways', limit, async () => {
+  const page = await openPage({ attributes: 8 });
+  const dialog = page.getByRole('dialog', { name: 'How to play' });
+  const ways = [
+    () => button(page, 'Got it').click(),
+    () => page.keyboard.press('Escape'),
+    () => page.mouse.click(5, 5),
+  ];
+  for (const close of ways) {
+    await button(page, 'How to play').click();
+    await dialog.waitFor();
+    await sees(page, /all 8 attributes/);
+    await dialog.getByText('Take one attribute').click(); // a click inside keeps it open
+    assert.equal(await dialog.isVisible(), true);
+    await close();
+    await dialog.waitFor({ state: 'hidden' });
+  }
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'How to play');
+  await page.context().close();
+});
+
+test('Enter means the button that a player expects', limit, async () => {
+  const page = await openPage();
+  const name = page.getByLabel('Your name');
+  await name.fill('Archit');
+  sent.length = 0;
+  await name.press('Enter');
+  await until('a new room', async () => sent.length === 1);
+  await page.getByLabel('Have a room code?').fill(roomCode);
+  await name.press('Enter');
+  await until('a joined room', async () => sent.length === 2);
+  assert.deepEqual(sent, [['create_room', { username: 'Archit' }], ['join_room', { username: 'Archit', roomCode }]]);
+  await page.context().close();
+
+  const invited = await openPage({ path: `/room/${roomCode}` });
+  await invited.getByLabel('Your name').fill('Rin');
+  await invited.getByLabel('Your name').press('Enter');
+  await until('an accepted invite', async () => sent.length === 3);
+  await button(invited, 'Create a new room').click();
+  await until('another room', async () => sent.length === 4);
+  assert.deepEqual(sent.slice(2), [['join_room', { username: 'Rin', roomCode }], ['create_room', { username: 'Rin' }]]);
+  await invited.context().close();
 });
 
 test('without WebGL, the landing page works the same', limit, async () => {
-  const window = await openWindow();
-  const page = await window.newPage();
-  await page.addInitScript(turnOffWebgl);
-  await page.goto(home);
+  const page = await openPage({ before: async (opening) => void (await opening.addInitScript(turnOffWebgl)) });
   await button(page, 'Join room').waitFor();
   await page.waitForTimeout(500);
   assert.equal(await page.locator('[data-moon]').isVisible(), true);
-  await window.close();
+  await page.context().close();
 });

@@ -18,11 +18,11 @@ test('a saved Cloudinary link gets the size and the crop that a page needs', () 
   const start = 'https://res.cloudinary.com/demo/image/upload/';
   const end = 'v1734000000/anime-draft/characters/naruto-minato';
   const card = new RegExp(`^${start}c_fill,g_\\w+,w_480,h_640/f_auto,q_auto/${end}$`);
-  const cell = new RegExp(`^${start}c_fill,g_\\w+,w_160,h_160/f_auto,q_auto/${end}$`);
+  const face = new RegExp(`^${start}c_thumb,g_face,z_0\\.\\d,w_400,h_400/f_auto,q_auto/${end}$`);
   // The first is what the import script saves.
   for (const saved of [`${start}c_limit,w_480/f_auto,q_auto/${end}`, start + end]) {
     assert.match(pictureUrl(saved, 'card'), card);
-    assert.match(pictureUrl(saved, 'cell'), cell);
+    assert.match(pictureUrl(saved, 'face'), face);
   }
   for (const other of ['https://placehold.co/480x640/png?text=Naruto', 'https://example.com/image/upload/v1/a.png']) {
     assert.equal(pictureUrl(other, 'card'), other);

@@ -1,15 +1,29 @@
-import { healthSchema, publicConfigSchema, type Health, type PublicConfig } from '@anime-draft/shared';
+import {
+  healthSchema,
+  publicConfigSchema,
+  showcaseSchema,
+  type Health,
+  type PublicConfig,
+  type Showcase,
+} from '@anime-draft/shared';
 import express, { type ErrorRequestHandler } from 'express';
+import { randomInt as cryptoRandomInt } from 'node:crypto';
 import { attributes, lobbyOptions, timing } from '../config/game.ts';
+import type { RandomInt } from '../domain/match.ts';
 import { errorText } from '../errorText.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
 
 type AppOptions = {
   catalogue: CharacterCatalogue;
   isDatabaseConnected: () => boolean;
+  /** Only tests pass this. */
+  randomInt?: RandomInt;
 };
 
-export function createApp({ catalogue, isDatabaseConnected }: AppOptions) {
+/** More than the landing page shows at once, so that it has others to change to. */
+const showcaseSize = 12;
+
+export function createApp({ catalogue, isDatabaseConnected, randomInt = cryptoRandomInt }: AppOptions) {
   const app = express();
   app.disable('x-powered-by');
 
@@ -34,6 +48,19 @@ export function createApp({ catalogue, isDatabaseConnected }: AppOptions) {
     response.json(publicConfigSchema.parse(config));
   });
 
+  app.get('/api/showcase', (_request, response) => {
+    const showcase: Showcase = {
+      // Copy fields by name. The whole character would leak its ratings.
+      characters: takeRandom(catalogue.characters, showcaseSize, randomInt).map(({ slug, name, anime, imageUrl }) => ({
+        characterId: slug,
+        name,
+        anime,
+        imageUrl,
+      })),
+    };
+    response.json(showcaseSchema.parse(showcase));
+  });
+
   app.use('/api', (_request, response) => {
     response.status(404).json({ error: { code: 'NOT_FOUND', message: 'There is no such endpoint.' } });
   });
@@ -45,4 +72,12 @@ export function createApp({ catalogue, isDatabaseConnected }: AppOptions) {
   app.use(handleError);
 
   return app;
+}
+
+/** Up to `count` different items, in a random order. */
+function takeRandom<Item>(items: readonly Item[], count: number, randomInt: RandomInt): Item[] {
+  const left = [...items];
+  const taken: Item[] = [];
+  while (taken.length < count && left.length > 0) taken.push(...left.splice(randomInt(left.length), 1));
+  return taken;
 }

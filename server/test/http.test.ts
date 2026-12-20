@@ -17,8 +17,8 @@ const catalogue = buildCatalogue([
   },
 ]);
 
-async function startApp(t: TestContext, databaseConnected: boolean) {
-  const server = createServer(createApp({ catalogue, isDatabaseConnected: () => databaseConnected }));
+async function startApp(t: TestContext, databaseConnected: boolean, characters = catalogue) {
+  const server = createServer(createApp({ catalogue: characters, isDatabaseConnected: () => databaseConnected }));
   await new Promise<void>((resolve) => server.listen(0, resolve));
   t.after(() => server.close());
   return `http://localhost:${(server.address() as AddressInfo).port}`;
@@ -30,6 +30,43 @@ test('GET /api/config never contains ratings or weights', async (t) => {
   assert.equal(response.status, 200);
   assert.match(body, /"battleIq"/);
   assert.doesNotMatch(body, /rating|weight/i);
+});
+
+test('GET /api/showcase returns 12 random characters, and only what the landing page shows', async (t) => {
+  const light = catalogue.characters[0]!;
+  const many = buildCatalogue(Array.from({ length: 60 }, (_, index) => ({ ...light, slug: `light-${index}`, name: `Light ${index}` })));
+  const url = `${await startApp(t, true, many)}/api/showcase`;
+
+  const orders = [];
+  for (let visit = 0; visit < 2; visit += 1) {
+    const response = await fetch(url);
+    const body = await response.text();
+    assert.equal(response.status, 200);
+    assert.doesNotMatch(body, /rating|weight|title|tester|strength/i);
+    const { characters } = JSON.parse(body) as { characters: { characterId: string }[] };
+    for (const character of characters) {
+      assert.deepEqual(Object.keys(character).sort(), ['anime', 'characterId', 'imageUrl', 'name']);
+    }
+    const ids = characters.map(({ characterId }) => characterId);
+    assert.equal(new Set(ids).size, 12);
+    orders.push(ids);
+  }
+  // The same 12 out of 60 in the same order would be a chance of one in 10 to the power of 21.
+  assert.notDeepEqual(orders[0], orders[1]);
+});
+
+test('GET /api/showcase returns what there is when the game has few characters', async (t) => {
+  const response = await fetch(`${await startApp(t, true)}/api/showcase`);
+  assert.deepEqual(await response.json(), {
+    characters: [
+      {
+        characterId: 'death-note-light-yagami',
+        name: 'Light Yagami',
+        anime: 'Death Note',
+        imageUrl: 'https://example.com/light.png',
+      },
+    ],
+  });
 });
 
 test('GET /api/health reports a lost database', async (t) => {

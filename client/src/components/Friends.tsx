@@ -41,7 +41,7 @@ export function Friends({ state, myId, kanjiOf }: FriendsProps) {
                     >
                       <span className="sr-only">{text}</span>
                       {pick ? (
-                        <CharacterPicture character={pick.character} shape="cell" />
+                        <CharacterPicture character={pick.character} shape="face" />
                       ) : (
                         <span aria-hidden className="grid size-full place-items-center font-display text-[13px] leading-none text-line desktop:text-[17px]">
                           {kanjiOf(key)}

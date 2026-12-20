@@ -26,12 +26,13 @@ const pool = catalogue.characters;
 
 /** Every HTTP address the game has, and two that it doesn't have. */
 async function visitAll({ visit }: World): Promise<void> {
-  const pages = [await visit('/api/health'), await visit('/api/config'), await visit('/api/ratings'), await visit('/match')];
-  assert.deepEqual(pages.map(({ status }) => status), [200, 200, 404, 404]);
+  const pages = [];
+  for (const path of ['/api/health', '/api/config', '/api/showcase', '/api/ratings', '/match']) pages.push(await visit(path));
+  assert.deepEqual(pages.map(({ status }) => status), [200, 200, 200, 404, 404]);
 
   // /api/config always uses the real weights, such as 10, which are too normal to
-  // search for. So the first two must be exactly what players may see.
-  const [health, config] = pages.map(({ body }) => body);
+  // search for. So the first three must be exactly what players may see.
+  const [health, config, showcase] = pages.map(({ body }) => body);
   assert.deepEqual(JSON.parse(health ?? ''), { status: 'ok', database: 'connected', characters: pool.length });
   assert.deepEqual(JSON.parse(config ?? ''), {
     attributes: realAttributes.map(({ key, name, description, kanji }) => ({ key, name, description, kanji })),
@@ -39,6 +40,16 @@ async function visitAll({ visit }: World): Promise<void> {
     lobbyOptions,
     reconnectSeconds: timing.graceMs / 1_000,
   });
+  const { characters, ...others } = JSON.parse(showcase ?? '') as { characters: { characterId: string }[] };
+  assert.deepEqual(others, {});
+  assert.equal(new Set(characters.map(({ characterId }) => characterId)).size, 12);
+  for (const character of characters) {
+    const source = catalogue.characters.find(({ slug }) => slug === character.characterId);
+    assert.ok(source);
+    // No title either: players see it only in a match.
+    const { slug, name, anime, imageUrl } = source;
+    assert.deepEqual(character, { characterId: slug, name, anime, imageUrl });
+  }
 }
 
 /** The results that everyone must see, worked out without the server. */

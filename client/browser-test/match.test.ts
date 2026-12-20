@@ -294,11 +294,11 @@ test("another room's link in a tab that is in a room: stay, or leave and join", 
   await archit.getByRole('dialog').getByText("You'll forfeit and can't come back.", { exact: true }).waitFor();
   await button(archit, 'Leave').click();
   await heading(archit, 'Anime Attribute Draft').waitFor();
-  assert.equal(await archit.getByLabel('Room code').inputValue(), newCode);
+  await sees(archit, `You’re invited to room ${newCode}`);
   await heading(rin, 'Rin wins, because everyone else left. There are no scores.').waitFor();
 
   await archit.reload(); // the address keeps the code
-  assert.equal(await archit.getByLabel('Room code').inputValue(), newCode);
+  await sees(archit, `You’re invited to room ${newCode}`);
   await enterName(archit, 'Archit');
   await button(archit, 'Join room').click();
   await sees(host, 'Archit joined.');
@@ -308,7 +308,7 @@ test("another room's link in a tab that is in a room: stay, or leave and join", 
   await rin.goto(link);
   await button(rin, `Leave room ${oldCode}`).click();
   await heading(rin, 'Anime Attribute Draft').waitFor();
-  assert.equal(await rin.getByLabel('Room code').inputValue(), newCode);
+  await sees(rin, `You’re invited to room ${newCode}`);
   await window.close();
 });
 
@@ -345,7 +345,7 @@ test('a whole match with only the keyboard', limit, async () => {
   await rin.goto(home);
   await tabTo(rin, 'Your name');
   await rin.keyboard.type('Rin');
-  await tabTo(rin, 'Room code');
+  await tabTo(rin, 'Have a room code?');
   await rin.keyboard.type((await archit.getByLabel('Room code', { exact: true }).inputValue()).toLowerCase());
   await rin.keyboard.press('Enter');
   await heading(rin, 'Lobby').waitFor();
@@ -507,7 +507,7 @@ test('common mistakes get a clear text', limit, async () => {
     'A room code has 6 letters and numbers, such as K7MPQ2.',
   ]);
   await enterName(page, 'Rin');
-  await page.getByLabel('Room code').fill('zzzzzz');
+  await page.getByLabel('Have a room code?').fill('zzzzzz');
   await page.keyboard.press('Enter');
   await sees(page, 'There is no room with that code.');
 
@@ -516,7 +516,7 @@ test('common mistakes get a clear text', limit, async () => {
   await sees(host, 'You need at least two players to start.');
   await host.getByRole('radio', { name: '2', exact: true }).click();
   await enterName(page, 'ARCHIT');
-  await page.getByLabel('Room code').fill(await host.getByLabel('Room code', { exact: true }).inputValue());
+  await page.getByLabel('Have a room code?').fill(await host.getByLabel('Room code', { exact: true }).inputValue());
   await page.keyboard.press('Enter');
   await sees(page, 'Someone in that room already has that name.');
   await window.close();
@@ -534,6 +534,6 @@ test('away for too long: that player reads why, and the other one wins', limit, 
   await rin.goto(address);
   await sees(rin, 'You were away for too long, so you forfeited this match.');
   await button(rin, 'Back to start').click();
-  assert.equal(await rin.getByLabel('Room code').inputValue(), '', 'the code of a lost match must not come back');
+  assert.equal(await rin.getByLabel('Have a room code?').inputValue(), '', 'the code of a lost match must not come back');
   await window.close();
 });

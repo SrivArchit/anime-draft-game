@@ -1,7 +1,7 @@
 // Rooms for the screenshots, one for each thing a page can show. The names are the
 // longest that can happen, and every room has to pass the server's own check.
 
-import { roomStateSchema, type PublicConfig, type RoomState, type SessionEnded } from '@anime-draft/shared';
+import { roomStateSchema, type PublicConfig, type RoomState, type SessionEnded, type Showcase } from '@anime-draft/shared';
 import { attributes as realAttributes, lobbyOptions, timing } from '../../server/src/config/game.ts';
 
 export type Screen = {
@@ -15,7 +15,7 @@ export type Screen = {
   /** Only what is behind the page: the painted sky, or the plain moon for browsers without WebGL. */
   onlySky?: 'painted' | 'plain';
   /** What to do before the picture is taken. */
-  then?: 'lose connection' | 'ask to leave' | 'open another invite';
+  then?: 'lose connection' | 'ask to leave' | 'open another invite' | 'open how to play';
 };
 
 export const roomCode = 'K7MPQ2';
@@ -56,6 +56,15 @@ const characters = [
   imageUrl: `https://res.cloudinary.com/demo/image/upload/c_limit,w_480/f_auto,q_auto/v1/${name === 'Missing Picture' ? 'missing' : index}`,
 }));
 const character = (index: number) => characters[index % characters.length]!;
+
+/** What /api/showcase returns, with enough for 7 cards and others to change to. */
+export function makeShowcase(count = 12): Showcase {
+  const made = Array.from({ length: count }, (_, index) => {
+    const { name, anime, imageUrl } = character(index);
+    return { characterId: `made-up-${index}`, name, anime, imageUrl };
+  });
+  return { characters: made };
+}
 
 export function makeScreens(count: number): Screen[] {
   const config = makeConfig(count);
@@ -128,6 +137,8 @@ export function makeScreens(count: number): Screen[] {
 
   const screens: Screen[] = [
     { name: 'landing', everyCount: true },
+    { name: 'landing-invite', then: 'open another invite' },
+    { name: 'landing-how-to-play', then: 'open how to play' },
     { name: 'lobby-host', myId: me, state: lobby() },
     { name: 'lobby-guest', myId: kabir, state: lobby() },
     {

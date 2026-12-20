@@ -1,7 +1,7 @@
 // The only file in this folder that the pages use. Phase 5b can change every page
 // without touching anything in here.
 
-import { publicConfigSchema, type PublicConfig } from '@anime-draft/shared';
+import { publicConfigSchema, showcaseSchema, type PublicConfig, type ShowcaseCharacter } from '@anime-draft/shared';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { io } from 'socket.io-client';
 import { isOnlyThisComputer, pathTo, readInviteCode } from './address.ts';
@@ -16,6 +16,12 @@ async function loadConfig(): Promise<PublicConfig> {
   const response = await fetch('/api/config');
   if (!response.ok) throw new Error(`The server replied with status ${response.status}.`);
   return publicConfigSchema.parse(await response.json());
+}
+
+async function loadShowcase(): Promise<ShowcaseCharacter[]> {
+  const response = await fetch('/api/showcase');
+  if (!response.ok) throw new Error(`The server replied with status ${response.status}.`);
+  return showcaseSchema.parse(await response.json()).characters;
 }
 
 const showPath = (path: string): void => history.replaceState(null, '', path);
@@ -51,6 +57,21 @@ socket.connect();
 export function useRoom() {
   const view = useSyncExternalStore(store.subscribe, store.read);
   return { ...view, ...store.actions };
+}
+
+/** Random characters for the landing page. Null until the server has answered, and empty if that failed. */
+export function useShowcase(): ShowcaseCharacter[] | null {
+  const { isConnected } = useRoom();
+  const [characters, setCharacters] = useState<ShowcaseCharacter[] | null>(null);
+  const isMissing = !characters?.length;
+  useEffect(() => {
+    if (!isConnected || !isMissing) return;
+    let isOpen = true;
+    const keep = (found: ShowcaseCharacter[]) => void (isOpen && setCharacters(found));
+    loadShowcase().then(keep, () => keep([]));
+    return () => void (isOpen = false);
+  }, [isConnected, isMissing]);
+  return characters;
 }
 
 /** Counts down from a time in the newest room_state. Only for showing: nothing happens at 0. */

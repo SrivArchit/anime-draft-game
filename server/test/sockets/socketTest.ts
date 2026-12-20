@@ -202,7 +202,9 @@ export function socketTest(name: string, run: (world: World) => Promise<void>, t
       return (counter * 7) % max;
     };
 
-    const httpServer = createServer(createApp({ catalogue: numbers.catalogue, isDatabaseConnected: () => true }));
+    // The showcase has its own random numbers, so that opening it never changes the match.
+    const app = createApp({ catalogue: numbers.catalogue, isDatabaseConnected: () => true, randomInt: (max) => 5 % max });
+    const httpServer = createServer(app);
     // Every match is really saved, to a stand-in for MongoDB. A record that doesn't
     // fit its schema is logged, and that fails the test.
     const { collection, find, documents } = makeFakeCollection();

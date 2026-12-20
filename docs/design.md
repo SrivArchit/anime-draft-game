@@ -555,6 +555,7 @@ The schema also checks that there is a turn only while the match is in progress,
 | Endpoint | Returns |
 | --- | --- |
 | `GET /api/config` | Attribute names, descriptions and kanji, anime categories with character counts, the allowed settings, and how many seconds a lost player's seat is held. No ratings or weights. |
+| `GET /api/showcase` | 12 random characters for the cards on the landing page: ID, name, anime and picture. No titles, ratings or weights. With fewer characters in the game, it returns them all. |
 | `GET /api/health` | Server status, for the host's health check |
 
 "All Anime" is a shortcut in the interface that selects every category. The server only ever sees a list of categories.
@@ -689,7 +690,7 @@ Showing:
 - Check whether the host sends addresses with a port, such as `203.0.113.5:8080`. The server can't read those, so it logs a warning and those players share one limit.
 - The host must answer `/room/CODE` with the page itself (`index.html`). Otherwise invite links, and a refresh during a match, give a 404.
 - Once the site has HTTPS, the page can keep phone screens awake during a match (Screen Wake Lock). Browsers don't allow that on plain http.
-- The game doesn't limit how many connections one address opens, or requests to the two HTTP endpoints. Use the host's own limits for those.
+- The game doesn't limit how many connections one address opens, or requests to the three HTTP endpoints. Use the host's own limits for those.
 
 ## Before Phase 3
 
@@ -716,7 +717,7 @@ anime-draft/
     rooms/                  live rooms, timers, room service
     sockets/                event handlers, identity, rate limits
     persistence/            Mongoose models, loading and saving
-    http/                   /api/config and /api/health
+    http/                   /api/config, /api/showcase and /api/health
   server/scripts/           character import
   server/data/              characters.csv (ignored by git) and a small sample
   client/src/
