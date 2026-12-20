@@ -1,4 +1,5 @@
 import { useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { ActionButton } from '../components/ActionButton.tsx';
 import { CardHand } from '../components/CardHand.tsx';
 import { HowToPlay } from '../components/HowToPlay.tsx';
@@ -9,9 +10,10 @@ import { checkCreate, checkJoin, noProblems, useRoom } from '../room/useRoom.ts'
 import { useSpot } from '../scene/useSpot.ts';
 
 const nameField = 'username';
+const codeField = 'room-code';
 
 export function StartPage() {
-  const { isConnected, inviteCode, createRoom, joinRoom } = useRoom();
+  const { isConnected, inviteCode, createRoom, joinRoom, dropInvite } = useRoom();
   const [username, setUsername] = useState('');
   const [typedCode, setTypedCode] = useState('');
   const [problems, setProblems] = useState(noProblems);
@@ -38,6 +40,17 @@ export function StartPage() {
     else join();
   }
 
+  /** The normal form, with the code from the link ready to change. */
+  function changeCode() {
+    const code = inviteCode;
+    flushSync(() => {
+      dropInvite();
+      setTypedCode(code);
+      setProblems(noProblems);
+    });
+    document.getElementById(codeField)?.focus(); // the link it was on is gone
+  }
+
   const { horizon } = useSpot('landing');
 
   return (
@@ -52,7 +65,15 @@ export function StartPage() {
         <p className="mt-2 text-balance tablet:text-[18px]">
           {inviteCode ? (
             <>
-              You’re invited to room <strong className="font-display font-normal text-highlight">{inviteCode}</strong>
+              You’re invited to room <strong className="font-display font-normal text-highlight">{inviteCode}</strong>.{' '}
+              {/* The margins cancel the padding, so the link is easy to tap without making the line taller. */}
+              <button
+                type="button"
+                onClick={changeCode}
+                className="-my-3 cursor-pointer border-0 bg-transparent px-0 py-3 text-[15px] font-bold whitespace-nowrap text-highlight underline decoration-2 underline-offset-4 hover:text-text"
+              >
+                Use a different code
+              </button>
             </>
           ) : (
             'Draw a character, take one attribute, and build a fighter better than your friends’.'
@@ -80,7 +101,7 @@ export function StartPage() {
               </div>
             </>
           ) : (
-            <Field id="room-code" label="Have a room code?" isDivider problem={problems.roomCode} value={typedCode} onChange={setTypedCode} autoComplete="off" autoCapitalize="characters" spellCheck={false}>
+            <Field id={codeField} label="Have a room code?" isDivider problem={problems.roomCode} value={typedCode} onChange={setTypedCode} autoComplete="off" autoCapitalize="characters" spellCheck={false}>
               <ActionButton type="submit" outlined disabled={!isConnected}>
                 Join room
               </ActionButton>

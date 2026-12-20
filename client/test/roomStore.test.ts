@@ -211,6 +211,13 @@ test("leaving for another room keeps that room's code in the address", async () 
   assert.deepEqual(paths, ['/room/ZZZZZZ']);
 });
 
+test('a player with a wrong invite link can type another code, even after a refresh', () => {
+  const { store, paths } = setUp({ inviteCode: 'K7MPQ2' });
+  store.actions.dropInvite();
+  assert.equal(store.read().inviteCode, '');
+  assert.equal(paths.at(-1), '/');
+});
+
 test('a player who stays forgets the invite', () => {
   const { store } = setUp({ saved: true, inviteCode: 'ZZZZZZ' });
   store.actions.ignoreInvite();

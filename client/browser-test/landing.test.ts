@@ -194,6 +194,22 @@ test('Enter means the button that a player expects', limit, async () => {
   await invited.context().close();
 });
 
+test('with a wrong invite link, "Use a different code" opens the normal form', limit, async () => {
+  const page = await openPage({ path: `/room/${roomCode}` });
+  await page.setViewportSize({ width: 390, height: 664 });
+  await noSidewaysScroll(page);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), 'it must still fit');
+  await button(page, 'Use a different code').click();
+  const code = page.getByLabel('Have a room code?');
+  assert.equal(await code.inputValue(), roomCode);
+  assert.equal(await code.evaluate((field) => field === document.activeElement), true);
+  await button(page, 'Create room').waitFor();
+  assert.equal(new URL(page.url()).pathname, '/');
+  await page.reload();
+  await page.getByLabel('Have a room code?').waitFor(); // a refresh doesn't bring the invite back
+  await page.context().close();
+});
+
 test('without WebGL, the landing page works the same', limit, async () => {
   const page = await openPage({ before: async (opening) => void (await opening.addInitScript(turnOffWebgl)) });
   await button(page, 'Join room').waitFor();

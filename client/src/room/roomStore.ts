@@ -233,6 +233,11 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     },
     /** The player doesn't want to go to the room they were invited to. */
     ignoreInvite: () => change({ inviteCode: '' }),
+    /** On the start page: the invite was wrong. The address loses the code, so a refresh doesn't bring it back. */
+    dropInvite(): void {
+      change({ inviteCode: '' });
+      showStart();
+    },
   };
 
   return {
