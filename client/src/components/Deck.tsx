@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
 import { useSpot } from '../scene/useSpot.ts';
+import { CardBack } from './CardBack.tsx';
 
 /** From the lowest card to the top one. `shift` is to the right, in parts of the moon's radius. */
 const cards = [
@@ -21,14 +22,11 @@ export function Deck() {
     <div aria-hidden className="pointer-events-none absolute inset-0 overflow-clip">
       <div className="absolute" style={place}>
         {cards.map(({ shift, angle }) => (
-          <div
+          <CardBack
             key={angle}
-            className="absolute grid h-[calc(var(--unit)*1.69)] w-[calc(var(--unit)*1.14)] place-items-center border border-line-2 bg-card"
+            className="absolute h-[calc(var(--unit)*1.69)] w-[calc(var(--unit)*1.14)]"
             style={{ transform: `translate(-50%, -50%) translateX(calc(var(--unit) * ${shift})) rotate(${angle}deg)` }}
-          >
-            {/* A small moon is the back of every card. */}
-            <div className="size-[calc(var(--unit)*0.3)] rounded-full bg-purple" />
-          </div>
+          />
         ))}
       </div>
     </div>

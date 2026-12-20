@@ -78,7 +78,8 @@ A match keeps the attributes it started with. So during a match the list, names 
 ## Motion
 
 - **Big motion is kept for three moments:** the card arriving, a pick, and the results being dealt.
-- **A pick:** the card flies from the centre into the slot in about 600ms. It never delays anything. The next turn's state shows at once, and the flight finishes on top of it.
+- **The card arriving:** every turn it drops in face down, with the small moon on its back, and turns over, in about 480ms. The status panel already has the name.
+- **A pick:** the card flies from the centre into the slot, or into the small cell in a friend's row, in 600ms. It never delays anything. The next turn's state shows at once, and the flight finishes on top of it. Clicks go through it. Nothing flies after a refresh, or if the page missed the turn. The last pick of a match opens the results at once.
 - **Everything else:** under 300ms, using only `transform` and `opacity`.
 - **The landing page's hand:** every 4 seconds one card flips to another character, in 260ms. The picture has loaded before the flip starts.
 - **The moon:** `turn.remainingMs` from `room_state` drives it, for every player's turn. Always show the seconds as a number too. If the turn is paused, the shadow stops where it is.

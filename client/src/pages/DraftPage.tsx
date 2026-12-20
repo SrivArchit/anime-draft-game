@@ -1,6 +1,7 @@
 import type { RoomState } from '@anime-draft/shared';
 import { useRef } from 'react';
-import { CharacterCard } from '../components/CharacterCard.tsx';
+import { ArrivingCard } from '../components/ArrivingCard.tsx';
+import { Flights } from '../components/Flight.tsx';
 import { Friends } from '../components/Friends.tsx';
 import { Hand } from '../components/Hand.tsx';
 import { News } from '../components/News.tsx';
@@ -28,8 +29,11 @@ export function DraftPage({ state, turn, myId }: DraftPageProps) {
         <div className="flex min-h-0 flex-col justify-center [grid-area:turn] max-tablet:justify-end tablet:max-desktop:[container-type:size] desktop:w-[330px] desktop:max-w-full desktop:justify-self-end">
           <TurnPanel state={state} turn={turn} myId={myId} heading={turnHeading} />
         </div>
-        <div className="flex min-h-0 items-end [grid-area:card] max-desktop:[&>*]:max-h-[46svh]">
-          <CharacterCard character={turn.character} />
+        <div className="flex min-h-0 items-end [grid-area:card]">
+          {/* This box stands still while the card in it arrives, so a flight can start from it. */}
+          <div data-take-off className="size-full max-desktop:max-h-[46svh]">
+            <ArrivingCard key={turn.turnId} character={turn.character} />
+          </div>
         </div>
         <div className="[grid-area:hand]">
           {/* The key gives every turn new buttons, without the last turn's error. */}
@@ -42,6 +46,7 @@ export function DraftPage({ state, turn, myId }: DraftPageProps) {
           <Friends state={state} myId={myId} kanjiOf={kanjiOf} />
         </div>
       </div>
+      <Flights state={state} />
     </div>
   );
 }

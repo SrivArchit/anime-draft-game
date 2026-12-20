@@ -1,5 +1,6 @@
 import type { RoomState } from '@anime-draft/shared';
 import { CharacterPicture } from './CharacterPicture.tsx';
+import { landingMark } from './Flight.tsx';
 import { PlayerStatus } from './Profiles.tsx';
 
 type FriendsProps = { state: RoomState; myId: string; kanjiOf: (key: string) => string };
@@ -36,6 +37,7 @@ export function Friends({ state, myId, kanjiOf }: FriendsProps) {
                   return (
                     <li
                       key={key}
+                      data-landing={landingMark(player.playerId, key)}
                       title={text}
                       className={`relative h-[25px] border-b-[3px] tablet:h-[38px] bg-bg-2 ${pick ? 'border-purple' : 'border-mute'}`}
                     >

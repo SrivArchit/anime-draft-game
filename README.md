@@ -51,7 +51,7 @@ Columns: `Id`, `Anime Name`, `Name`, `Title`, `Strength`, `Speed`, `Durability`,
 | `npm run dev` | Starts the server and the page, and restarts them when you edit code |
 | `npm test` | Runs the tests |
 | `npm run test:browser` | Plays the game in real Chrome. Takes about 2 minutes |
-| `npm run screens` | Takes a picture of every page at four sizes |
+| `npm run screens` | Takes a picture of every page at five sizes |
 | `npm run fonts:kanji` | Makes the small kanji font again, after a kanji changed |
 | `npm run typecheck` | Finds type mistakes in all three folders |
 | `npm run build` | Builds the page for production |

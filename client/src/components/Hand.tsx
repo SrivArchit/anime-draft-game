@@ -2,6 +2,7 @@ import type { RoomState } from '@anime-draft/shared';
 import { useLayoutEffect, useRef, type CSSProperties, type RefObject } from 'react';
 import { useRoom } from '../room/useRoom.ts';
 import { CharacterPicture } from './CharacterPicture.tsx';
+import { landingMark } from './Flight.tsx';
 import { Problem } from './Problem.tsx';
 import { useAction } from './useAction.ts';
 
@@ -44,7 +45,7 @@ export function Hand({ state, turn, myId, kanjiOf, nextFocus }: HandProps) {
           const taken = state.selections.find(({ playerId, attributeKey }) => playerId === myId && attributeKey === key);
           const isOpen = isMyTurn && turn.availableAttributes.includes(key);
           return (
-            <li key={key} className="[container-type:size]">
+            <li key={key} data-landing={landingMark(myId, key)} className="[container-type:size]">
               {taken && (
                 <div className={`${slot} size-full border-line bg-card`}>
                   <SlotPicture character={taken.character} />

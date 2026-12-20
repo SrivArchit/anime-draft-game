@@ -497,6 +497,9 @@ test('the draft never scrolls, and every attribute name fits in its slot', limit
   await pick(pages);
   await pick(pages);
   const [page] = pages as [Page];
+  await page.bringToFront();
+  // The card that is still arriving is turned and higher up, so it would look too small.
+  await page.waitForFunction(() => document.getAnimations().every(({ playState }) => playState !== 'running'));
   for (const [width, height] of [[1528, 732], [1280, 720], [1024, 768], [1920, 1080], [768, 1024], [390, 844], [390, 664], [360, 740]] as const) {
     const size = `at ${width} x ${height}`;
     await page.setViewportSize({ width, height });
@@ -515,12 +518,13 @@ test('the draft never scrolls, and every attribute name fits in its slot', limit
         cut: slots.flatMap((slot) => [...slot.querySelectorAll('p, button > span')].filter(isCut).map((text) => text.textContent)),
         overlaps: [touches(card, friends), touches(card, turn), touches(friends, turn)],
         cardHeight: card.height,
+        boxes: [card, friends, turn].map(({ left, top, right, bottom }) => [left, top, right, bottom].map(Math.round)),
       };
     });
     assert.equal(found.below, 0, `the draft scrolls by ${found.below}px ${size}`);
     assert.equal(found.slots, slots, size);
     assert.deepEqual(found.cut, [], `text is cut off ${size}`);
-    assert.deepEqual(found.overlaps, [false, false, false], `panels cover each other ${size}`);
+    assert.deepEqual(found.overlaps, [false, false, false], `panels cover each other ${size}: ${JSON.stringify(found.boxes)}`);
     const least = width === 768 ? 420 : 190; // a tablet has room for a large card
     assert.ok(found.cardHeight > least, `the card is only ${found.cardHeight}px tall ${size}`);
   }
