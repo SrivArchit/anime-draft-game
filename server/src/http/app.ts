@@ -49,9 +49,10 @@ export function createApp({ catalogue, isDatabaseConnected, randomInt = cryptoRa
   });
 
   app.get('/api/showcase', (_request, response) => {
+    const visible = catalogue.characters.filter(({ isHidden }) => !isHidden);
     const showcase: Showcase = {
       // Copy fields by name. The whole character would leak its ratings.
-      characters: takeRandom(catalogue.characters, showcaseSize, randomInt).map(({ slug, name, anime, imageUrl }) => ({
+      characters: takeRandom(visible, showcaseSize, randomInt).map(({ slug, name, anime, imageUrl }) => ({
         characterId: slug,
         name,
         anime,

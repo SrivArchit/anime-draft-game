@@ -21,9 +21,9 @@ const step = 1;
 export function CardHand() {
   const { config } = useRoom();
   const showcase = useShowcase();
-  const size = useMedia('(min-width: 620px)') ? 7 : 5;
+  const size = useMedia('(min-width: 1024px)') ? 7 : 5;
   if (!config || !showcase) return null; // still loading
-  // The key starts again when the window becomes a phone's, or when characters arrive.
+  // The key starts again when the window becomes narrow or wide, or when characters arrive.
   return showcase.length < size ? (
     <Arc cards={config.attributes.slice(0, size).map((attribute) => ({ character: null, attribute }))} />
   ) : (
@@ -54,7 +54,7 @@ function Arc({ cards, keepElement }: ArcProps) {
   return (
     <div
       aria-hidden
-      className="pointer-events-none absolute inset-x-0 top-0 [--width:min(19vw,17svh)] tablet:[--width:min(13vw,17svh)]"
+      className="pointer-events-none absolute inset-x-0 top-0 [--width:min(19vw,17svh)] desktop:[--width:min(13vw,17svh)]"
       style={{ height: `${horizon * 100}svh` }}
     >
       {cards.map(({ character, attribute, isLoaded }, place) => {

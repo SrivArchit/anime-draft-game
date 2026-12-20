@@ -456,6 +456,41 @@ test('the lobby fits a laptop window, and on a phone Start match is always on th
   await window.close();
 });
 
+test('on a short phone, every setting in the lobby can stand clear above the Start button', limit, async () => {
+  const window = await openWindow();
+  const [host] = (await openLobby(window, ['Archit'])) as [Page];
+  await host.getByRole('checkbox', { name: 'Vagabond (10)' }).waitFor();
+  await button(host, 'Start match').click();
+  await sees(host, 'You need at least two players to start.'); // makes the bar at the bottom taller
+  for (const [width, height] of [[390, 664], [360, 740]] as const) {
+    await host.setViewportSize({ width, height });
+    const covered = await host.evaluate(() => {
+      const start = [...document.querySelectorAll('button')].find((found) => found.textContent === 'Start match')!;
+      const bar = start.closest('[class*=sticky]')!;
+      const settings = [...document.querySelectorAll<HTMLInputElement>('input[type=radio], input[type=checkbox]')];
+      const problems: string[] = [];
+      // With the keyboard, each one scrolls into view by itself.
+      for (const setting of settings) {
+        scrollTo(0, 0);
+        setting.focus();
+        if (document.activeElement !== setting) continue; // this number of seats isn't allowed now
+        const { top, bottom } = setting.getBoundingClientRect();
+        if (top < 0 || bottom > bar.getBoundingClientRect().top) problems.push(`focus: ${setting.labels![0]!.textContent}`);
+      }
+      // With a finger, at the end of the page.
+      scrollTo(0, document.documentElement.scrollHeight);
+      const last = [...document.querySelectorAll('p')].find((found) => found.textContent?.startsWith('The numbers are characters'))!;
+      for (const part of [settings.at(-1)!, last]) {
+        if (part.getBoundingClientRect().bottom > bar.getBoundingClientRect().top) problems.push('the end of the list');
+      }
+      return { problems, checked: settings.length };
+    });
+    assert.ok(covered.checked >= 17);
+    assert.deepEqual(covered.problems, [], `at ${width} x ${height}`);
+  }
+  await window.close();
+});
+
 test('the draft never scrolls, and every attribute name fits in its slot', limit, async () => {
   const window = await openWindow();
   const pages = await openMatch(window, ['WWWWWWWWWWWWWWWW', 'Rin', 'Sora', 'Kai']);

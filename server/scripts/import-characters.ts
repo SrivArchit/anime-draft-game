@@ -57,7 +57,7 @@ async function run(): Promise<number> {
   const report = await saveCharacters(characters, uploadImage);
   console.log(`Added ${report.added.length}, updated ${report.updated.length}, unchanged ${report.unchanged}.`);
   if (report.deactivated.length > 0) {
-    console.log(`Hidden because they are not in this sheet: ${report.deactivated.join(', ')}.`);
+    console.log(`Taken out of the game because they are not in this sheet: ${report.deactivated.join(', ')}.`);
   }
   if (report.failed.length > 0) {
     console.error(`\n${report.failed.length} image(s) could not be uploaded, so these characters were not saved:`);

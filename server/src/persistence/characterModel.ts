@@ -11,7 +11,10 @@ export type CharacterRecord = {
   image: { url: string; publicId: string | null; sourceUrl: string };
   ratings: Record<string, number>;
   ratingVersion: number;
+  /** False for a character that is no longer in the sheet. No match uses it. */
   isActive: boolean;
+  /** Never on the landing page. Characters saved before this existed don't have it. */
+  isHidden?: boolean;
   entryEffect: { video: Media | null; sound: Media | null; durationMs: number } | null;
 };
 
@@ -42,6 +45,7 @@ const characterSchema = new Schema(
     ratings: { type: Map, of: { type: Number, min: 0, max: 100 }, required: true, select: false },
     ratingVersion: { type: Number, default: 1 },
     isActive: { type: Boolean, default: true },
+    isHidden: { type: Boolean, default: false },
 
     // Future scope: an optional intro for famous characters. Nothing reads it yet.
     entryEffect: {

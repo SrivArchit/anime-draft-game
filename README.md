@@ -34,11 +34,12 @@ The sample doesn't need Cloudinary. Your own sheet does: copy the API environmen
 5. Save it to the database: `npm run characters:import`
 6. Restart the server.
 
-Columns: `Id`, `Anime Name`, `Name`, `Title`, `Strength`, `Speed`, `Durability`, `Combat Skills`, `Abilities`, `Support`, `Trash Bin`, `IQ`, `Battle IQ`, `Aura`, `Img Src`, and optionally `Vid Src` and `Sound Src`.
+Columns: `Id`, `Anime Name`, `Name`, `Title`, `Strength`, `Speed`, `Durability`, `Combat Skills`, `Abilities`, `Support`, `Trash Bin`, `IQ`, `Battle IQ`, `Aura`, `Img Src`, and optionally `Hidden`, `Vid Src` and `Sound Src`.
 
 - If any row is wrong, nothing is saved and every problem is listed with its row number.
-- Always import the whole sheet. Characters missing from it are hidden from matches, but not deleted.
+- Always import the whole sheet. Characters missing from it are taken out of the game, but not deleted.
 - `Title` may be blank. It is shown under the name on the card and never affects the score.
+- `Hidden` may be `yes`. Then the character never appears on the landing page, but matches still use it.
 - `Img Src` is the name of a file in `server/data/images/`, such as `kisuke-urahara.jpg`, or an `https://` link. A link must go directly to an image, not to a page that shows one.
 - To change a picture, replace its file and import again. The file can keep its name.
 - Never change an `Id` after importing it.

@@ -55,6 +55,17 @@ test('GET /api/showcase returns 12 random characters, and only what the landing 
   assert.notDeepEqual(orders[0], orders[1]);
 });
 
+test('GET /api/showcase never returns a hidden character', async (t) => {
+  const light = catalogue.characters[0]!;
+  const some = buildCatalogue(
+    Array.from({ length: 12 }, (_, index) => ({ ...light, slug: `light-${index}`, name: `Light ${index}`, isHidden: index < 5 })),
+  );
+  assert.equal(some.characters.length, 12, 'matches still use them');
+  const response = await fetch(`${await startApp(t, true, some)}/api/showcase`);
+  const { characters } = (await response.json()) as { characters: { characterId: string }[] };
+  assert.deepEqual(characters.map(({ characterId }) => characterId).sort(), [5, 6, 7, 8, 9, 10, 11].map((index) => `light-${index}`).sort());
+});
+
 test('GET /api/showcase returns what there is when the game has few characters', async (t) => {
   const response = await fetch(`${await startApp(t, true)}/api/showcase`);
   assert.deepEqual(await response.json(), {

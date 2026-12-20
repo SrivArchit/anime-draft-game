@@ -46,6 +46,19 @@ test('a character without a title is fine', () => {
   assert.equal(characters[0]?.title, '');
 });
 
+test('the Hidden column is optional, and takes yes, no or nothing', () => {
+  assert.equal(readCharacterSheet(sheet(validRow)).characters[0]?.isHidden, false);
+
+  const withHidden = (value: string) => readCharacterSheet(`${header},Hidden\n${validRow},${value}`);
+  for (const [value, isHidden] of [['yes', true], ['Yes', true], ['no', false], ['', false]] as const) {
+    const { characters, errors, notices } = withHidden(value);
+    assert.deepEqual(errors, []);
+    assert.equal(characters[0]?.isHidden, isHidden);
+    assert.deepEqual(notices, isHidden ? ['Hidden from the landing page: Sung Jinwoo. Matches still use them.'] : []);
+  }
+  assert.deepEqual(withHidden('true').errors, ['Row 2 (Sung Jinwoo): Hidden is "true", but it must be yes, no or blank.']);
+});
+
 test('repeated ids and repeated characters are reported', () => {
   const { errors } = readCharacterSheet(sheet(validRow, validRow));
   assert.match(errors.join('\n'), /already used in row 2/);

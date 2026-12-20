@@ -7,7 +7,7 @@ export type SaveReport = {
   added: string[];
   updated: string[];
   unchanged: number;
-  /** In the database but no longer in the sheet. They are hidden from matches, not deleted. */
+  /** In the database but no longer in the sheet. They are out of the game, but not deleted. */
   deactivated: string[];
   /** The image could not be uploaded, so the character was left as it was. */
   failed: { name: string; reason: string }[];
@@ -43,6 +43,7 @@ export async function saveCharacters(sheet: SheetCharacter[], uploadImage: Uploa
       current.name === character.name &&
       (current.title ?? '') === character.title &&
       current.anime === character.anime &&
+      (current.isHidden ?? false) === character.isHidden &&
       current.image.url === image.url;
     if (isUnchanged) {
       report.unchanged += 1;
@@ -58,6 +59,7 @@ export async function saveCharacters(sheet: SheetCharacter[], uploadImage: Uploa
       ratings: character.ratings,
       ratingVersion: current === undefined ? 1 : current.ratingVersion + (ratingsChanged ? 1 : 0),
       isActive: true,
+      isHidden: character.isHidden,
       entryEffect: current?.entryEffect ?? null,
     });
     (current === undefined ? report.added : report.updated).push(character.name);

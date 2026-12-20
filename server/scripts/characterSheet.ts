@@ -11,6 +11,8 @@ export type SheetCharacter = {
   /** A web link, or the name of a file in server/data/images. */
   imageSource: string;
   ratings: Record<string, number>;
+  /** Never on the landing page. Matches still use the character. */
+  isHidden: boolean;
 };
 
 export type SheetResult = {
@@ -21,8 +23,8 @@ export type SheetResult = {
 };
 
 const requiredColumns = ['Id', 'Anime Name', 'Name', 'Title', ...attributes.map(({ name }) => name), 'Img Src'];
-const optionalColumns = ['Vid Src', 'Sound Src'];
-const knownColumns = [...requiredColumns, ...optionalColumns];
+const effectColumns = ['Vid Src', 'Sound Src'];
+const knownColumns = [...requiredColumns, 'Hidden', ...effectColumns]; // only the first ones must be there
 
 /**
  * Reads the sheet's CSV export and checks every row. It never touches the database.
@@ -84,11 +86,16 @@ export function readCharacterSheet(csv: string, imageFiles: ReadonlySet<string>)
       else report(`${attribute.name} is "${value}", but it must be a whole number from 0 to 100.`);
     }
 
-    effectLinks += optionalColumns.filter((column) => cell(column) !== '').length;
-    characters.push({ slug, name, title: cell('Title'), anime, imageSource, ratings });
+    const hidden = cell('Hidden').toLowerCase();
+    if (!['', 'yes', 'no'].includes(hidden)) report(`Hidden is "${cell('Hidden')}", but it must be yes, no or blank.`);
+
+    effectLinks += effectColumns.filter((column) => cell(column) !== '').length;
+    characters.push({ slug, name, title: cell('Title'), anime, imageSource, ratings, isHidden: hidden === 'yes' });
   });
 
   if (characters.length === 0) errors.push('The sheet has no characters below the header row.');
+  const hiddenNames = characters.filter(({ isHidden }) => isHidden).map(({ name }) => name);
+  if (hiddenNames.length > 0) notices.push(`Hidden from the landing page: ${hiddenNames.join(', ')}. Matches still use them.`);
   if (effectLinks > 0) notices.push(`Found ${effectLinks} video or sound links. They are future scope, so they were not imported.`);
 
   return { characters, errors, notices };

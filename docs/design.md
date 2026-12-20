@@ -297,7 +297,8 @@ Two collections are enough: `characters` and `games`. Fields marked PRIVATE neve
     strength: 0, speed: 0            // whole number 0-100 for every attribute
   },
   ratingVersion: 1,                  // goes up with each rating edit
-  isActive: true,
+  isActive: true,                    // false for a character that is no longer in the sheet
+  isHidden: false,                   // true keeps it off the landing page. Matches still use it.
 
   entryEffect: null,                 // OPTIONAL, future scope. When set:
   // {
@@ -335,6 +336,7 @@ A script reads the sheet as a CSV file, uploads the media to Cloudinary and save
 | Title | `title` | The column is required, but a character's title may be blank. Shown under the name on the card. It never affects the score. |
 | One column per attribute | `ratings` | A whole number from 0 to 100, with no blanks |
 | Img Src | `image` | Required. The name of a file in `server/data/images/`, or a link to a picture. Either way the picture is copied to Cloudinary. |
+| Hidden | `isHidden` | Optional, and so is the whole column. "yes" keeps the character off the landing page, but matches still use it. Blank and "no" mean the same. |
 | Vid Src | `entryEffect.video` | Optional |
 | Sound Src (new column) | `entryEffect.sound` | Optional |
 
@@ -342,7 +344,7 @@ The script checks every row first and saves nothing if any row is wrong. Running
 
 The sheet is the source of truth, so always import all of it:
 
-- A character missing from the sheet is hidden from matches, but not deleted.
+- A character missing from the sheet is taken out of the game, but not deleted.
 - An image is uploaded again only when its Img Src or the file itself changes.
 - If an image fails to upload, that character is skipped and listed, and the rest are saved.
 - Video and sound links are skipped until entry effects are built.
@@ -555,7 +557,7 @@ The schema also checks that there is a turn only while the match is in progress,
 | Endpoint | Returns |
 | --- | --- |
 | `GET /api/config` | Attribute names, descriptions and kanji, anime categories with character counts, the allowed settings, and how many seconds a lost player's seat is held. No ratings or weights. |
-| `GET /api/showcase` | 12 random characters for the cards on the landing page: ID, name, anime and picture. No titles, ratings or weights. With fewer characters in the game, it returns them all. |
+| `GET /api/showcase` | 12 random characters for the cards on the landing page: ID, name, anime and picture. No titles, ratings or weights, and never a character marked Hidden in the sheet. With fewer characters in the game, it returns them all. |
 | `GET /api/health` | Server status, for the host's health check |
 
 "All Anime" is a shortcut in the interface that selects every category. The server only ever sees a list of categories.

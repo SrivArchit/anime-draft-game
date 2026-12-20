@@ -12,6 +12,8 @@ export type CatalogueCharacter = {
   imageUrl: string;
   ratings: Record<string, number>;
   ratingVersion: number;
+  /** Never on the landing page. Matches still use the character. */
+  isHidden?: boolean;
 };
 
 export type CharacterCatalogue = {
@@ -43,6 +45,7 @@ export async function loadCatalogue(): Promise<CharacterCatalogue> {
       imageUrl: record.image.url,
       ratings,
       ratingVersion: record.ratingVersion,
+      isHidden: record.isHidden === true,
     });
   }
 

@@ -107,7 +107,7 @@ function Choice({ label, unit, options, value, isAllowed, onChoose }: ChoiceProp
               checked={option === value}
               disabled={!isAllowed(option)}
               onChange={() => onChoose(option)}
-              className="absolute inset-0 m-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
+              className="absolute inset-0 m-0 size-full cursor-pointer scroll-mb-32 opacity-0 disabled:cursor-not-allowed"
             />
             {option}
             {unit && ` ${unit.charAt(0)}`}
@@ -129,7 +129,7 @@ function Chip({ isTicked, isDisabled, onToggle, children }: ChipProps) {
         checked={isTicked}
         disabled={isDisabled}
         onChange={onToggle}
-        className="absolute inset-0 m-0 size-full cursor-pointer scroll-mb-24 opacity-0 disabled:cursor-not-allowed"
+        className="absolute inset-0 m-0 size-full cursor-pointer scroll-mb-32 opacity-0 disabled:cursor-not-allowed"
       />
       <span className="whitespace-pre">{children}</span>
     </label>

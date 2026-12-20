@@ -61,10 +61,12 @@ for (const [layout, path] of [['without', '/'], ['with', `/room/${roomCode}`]] a
       const size = `at ${width} x ${height}`;
       const isPhone = width < 620;
       await page.setViewportSize({ width, height });
-      await until(`the right number of cards ${size}`, async () => (await cards(page).count()) === (isPhone ? 5 : 7));
+      await until(`the right number of cards ${size}`, async () => (await cards(page).count()) === (width < 1024 ? 5 : 7));
       await noSidewaysScroll(page);
-      const below = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
-      assert.ok(below <= 0, `the page scrolls by ${below}px ${size}`);
+      // The horizon moves a moment after the window changed.
+      await until(`a page without scrolling ${size}`, () =>
+        page.evaluate(() => document.documentElement.scrollHeight <= innerHeight),
+      );
 
       const form = await boxOf(page, 'form');
       assert.equal(form.width, Math.min(560, width - 32), size);
@@ -99,7 +101,12 @@ test('each card shows a character and an attribute, and no text is cut off', lim
   for (const [width, height] of sizes) {
     await page.setViewportSize({ width, height });
     const isPhone = width < 620;
-    await until('the cards', async () => (await cards(page).count()) === (isPhone ? 5 : 7));
+    await until('the cards', async () => (await cards(page).count()) === (width < 1024 ? 5 : 7));
+    const smallest = await page.evaluate(() => {
+      const visible = [...document.querySelectorAll('main *')].filter((element) => element.checkVisibility() && element.textContent);
+      return Math.min(...visible.map((element) => parseFloat(getComputedStyle(element).fontSize)));
+    });
+    assert.ok(smallest >= 13, `a text of ${smallest}px at ${width} x ${height}`);
     const found = await texts(page);
     const shown = found.map((text) => names.find((name) => name === text.split('\n').at(-1)));
     assert.ok(!shown.includes(undefined));
