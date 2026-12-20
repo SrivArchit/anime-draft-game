@@ -2,7 +2,7 @@
 
 The locked look of the game. Every screen follows this file, and so does every design skill: it overrides a skill's own themes, fonts, layouts and palettes. Change it on purpose, never as a side effect.
 
-This file is only about how the game looks. The game rules are in `docs/design.md`. If the two disagree, the rules win.
+This file is only about how the game looks. The game rules are in `docs/game-rules.md`. If the two disagree, the rules win.
 
 **References:** `docs/ui-concept/screens/` has a picture of each main screen at 1528 x 732 (Archit's laptop window) and on a 390 x 844 phone. `docs/ui-concept/mock.html#draft` draws them in a browser. Change `#draft` to `#home`, `#lobby`, `#rival`, `#last`, `#end`, `#pdraft`, `#pend` or `#phome`. Reuse its sky shader. Its characters, names, scores and room code are made up, so never copy them. It still has a crystal in front of the moon. The game has none. Its landing page and its sea are replaced by the rules for them below.
 
@@ -70,7 +70,7 @@ A match keeps the attributes it started with. So during a match the list, names 
 | Draft | Your friends' builds top left, one row each: the name and how many they have, then a small cell per attribute. The character card in the middle, in front of the moon. Status, seconds and Leave match top right, and below them a dark panel with a thin purple left edge and normal text, with the newest pick or a lost connection. It is quieter than "Your turn". Your hand of slots along the bottom. It never scrolls. |
 | Friend's turn | Their row is highlighted. Your slots are muted. The card they just took flies to their row while the next turn is already showing. The panel with the purple edge says what they took. |
 | You lost connection | The whole scene loses its colour and turns grey. Panel with "Reconnecting. Your seat is held for about 10 seconds." The 10 comes from `/api/config`. No countdown, because the page can't know the server's exact time. It keeps trying, and says that you forfeited only when the server says so. Colour comes back when you return. |
-| Session ended | The same grey scene and panel, with the message from `docs/design.md` and one button, "Back to start". |
+| Session ended | The same grey scene and panel, with the message from `docs/game-rules.md` and one button, "Back to start". |
 | Results | Panel with "You win" or the winner's name, and every player's score. The winner's cards are dealt out below. Clicking a player shows their cards. Best and weakest pick are marked on the cards as words. A walkover shows no scores. A draw says "It's a draw". There's no rematch yet, so the button is "Back to start". |
 
 **Phones (under 620px):** friends' rows on top, the character card and status side by side, the newest pick, then the slots in two rows without their descriptions. Tablets under 1024px use the same layout, with the descriptions, a larger card and moon, and a status panel about as tall as the card. The draft fits a 390 x 664 screen without scrolling. In slots too narrow for the display face, the attribute name is in the body face. On the landing page the column fills the width with 16px margins, and the title is 40px on two lines. On short phones the horizon is higher and the moon is smaller, so everything fits a 390 x 664 screen without scrolling. In the lobby, the deck is small and above the panel (on tablets too), the seats are two by two, and Start match stays at the bottom of the screen while the page scrolls.

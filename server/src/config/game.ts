@@ -16,7 +16,7 @@ export type ConfiguredAttribute = Attribute & { kanji: string };
 // If this repository becomes public, move the final weights out of this file.
 //
 // The descriptions have to fit on a small card, so keep them to about 25 letters.
-// docs/design.md has the full guide for rating characters.
+// docs/game-rules.md has the full guide for rating characters.
 // After changing a kanji, run "npm run fonts:kanji".
 export const attributes: ConfiguredAttribute[] = [
   { key: 'strength', name: 'Strength', kanji: '力', weight: 10, description: 'Raw physical power' },

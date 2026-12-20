@@ -2,7 +2,7 @@
 
 A real-time multiplayer game. 2 to 4 players take turns. Each turn shows one random anime character, and the active player takes one attribute from it to build their own profile. The highest weighted score wins.
 
-Read `docs/design.md` before changing game behaviour. It holds the approved rules, the database schema and the event contract. If the code and the design disagree, ask me which is right.
+Read `docs/game-rules.md` before changing game behaviour. It holds the approved rules, the database schema and the event contract. If the code and the design disagree, ask me which is right.
 
 ## How to work with me
 
@@ -11,7 +11,7 @@ Read `docs/design.md` before changing game behaviour. It holds the approved rule
 - If a rule is unclear, ask before coding it.
 - I know basic JavaScript and I am learning TypeScript. Keep to simple types and explain new syntax briefly.
 - Don't add libraries, services or future-scope features unless I ask.
-- When a design decision changes, update `docs/design.md` in the same change.
+- When a design decision changes, update `docs/game-rules.md` in the same change.
 
 ## Phases
 
@@ -19,7 +19,7 @@ Read `docs/design.md` before changing game behaviour. It holds the approved rule
 2. Architecture: done
 3. Project setup: works with the real MongoDB Atlas and Cloudinary
 4. Backend game: done
-5. Frontend screens. Read the notes for Phase 5 in `docs/design.md` first
+5. Frontend screens. Read the notes for Phase 5 in `docs/game-rules.md` first
    - 5a: done. Every page works, but plain and unstyled
    - 5b: the visual design, on the `phase-5b` branch. Steps 1 to 6 of 9 are done. Stop for my review after each step:
      1. Colours, fonts, kanji, pictures, screenshots
@@ -59,7 +59,7 @@ Run `npm test` and `npm run typecheck` before saying something is finished.
 
 ## UI design
 
-`DESIGN.md` is the final visual design. `docs/design.md` is the game rules. Windows ignores letter case, so never put a `DESIGN.md` inside `docs/`: it would replace the rules.
+`DESIGN.md` is the final visual design. `docs/game-rules.md` is the game rules, the database schema and the event contract. It used to be `docs/design.md`, which Windows mixed up with `DESIGN.md` because it ignores letter case. Never make a file with either name again.
 
 - All UI work follows `DESIGN.md`, even if a design skill suggests something else.
 - Use Hallmark only for audits.
