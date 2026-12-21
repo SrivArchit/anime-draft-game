@@ -5,10 +5,13 @@ import { CharacterCard } from './CharacterCard.tsx';
 
 type Pick = RoomState['selections'][number];
 
-const flightMs = 600;
+export const flightMs = 600;
 
 /** Marks the slot or the small cell where a pick lands. */
 export const landingMark = (playerId: string, attributeKey: string): string => `${playerId} ${attributeKey}`;
+
+/** True only while the last card of the match flies. Every other pick arrives with the next turn. */
+export const isTaken = ({ selections }: RoomState, turn: { turnId: number }): boolean => selections.at(-1)?.turnId === turn.turnId;
 
 /**
  * The pick that ended the last turn, while its card is still flying. Null for a page that

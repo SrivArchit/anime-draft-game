@@ -1,7 +1,7 @@
 import type { RoomState } from '@anime-draft/shared';
 import { CharacterPicture } from './CharacterPicture.tsx';
 import { landingMark } from './Flight.tsx';
-import { PlayerStatus } from './Profiles.tsx';
+import { PlayerStatus } from './PlayerStatus.tsx';
 
 type FriendsProps = { state: RoomState; myId: string; kanjiOf: (key: string) => string };
 

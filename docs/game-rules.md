@@ -681,6 +681,7 @@ Showing:
 - A paused turn has `paused: true`, and its time left stands still.
 - A player with a full profile can be `offline` and still be ranked. Don't show them as out of the match.
 - When this player's own connection is lost, the page says "Reconnecting. Your seat is held for about 10 seconds.", with the number from `/api/config`. It shows no countdown, because it can't know when the server noticed. It says that the player forfeited only after the server's `session_ended`.
+- After the last pick, the page shows the finished draft for 600 ms more while the card lands. This is only a picture: the match has already ended on the server.
 - `DESIGN.md` describes how every screen looks.
 
 ## Notes for Phase 7 (deployment)

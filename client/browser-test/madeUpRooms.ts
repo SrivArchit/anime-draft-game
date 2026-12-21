@@ -15,7 +15,7 @@ export type Screen = {
   /** Only what is behind the page: the painted sky, or the plain moon for browsers without WebGL. */
   onlySky?: 'painted' | 'plain';
   /** What to do before the picture is taken. */
-  then?: 'lose connection' | 'ask to leave' | 'open another invite' | 'open how to play';
+  then?: 'lose connection' | 'ask to leave' | 'open another invite' | 'open how to play' | 'choose a player';
 };
 
 export const roomCode = 'K7MPQ2';
@@ -130,6 +130,16 @@ export function makeScreens(count: number): Screen[] {
     const state = { endReason: 'completed' as const, winnerIds: [me], ranking, ...changes };
     return { ...base, status: state.endReason === 'abandoned' ? 'abandoned' : 'finished', selections: picks(count), results: state };
   }
+  /** The same scores, but with this player first. */
+  const rankFrom = (first: string) => {
+    const { ranking } = results().results!;
+    const order = [first, ...players.map(({ playerId }) => playerId).filter((id) => id !== first)];
+    return ranking.map((entry, index) => ({ ...entry, playerId: order[index]! }));
+  };
+  const both = players.slice(0, 2);
+  const isInBoth = ({ playerId }: { playerId: string }) => both.some((player) => player.playerId === playerId);
+  const twoPlayers = results({ ranking: results().results!.ranking.filter(isInBoth) });
+  Object.assign(twoPlayers, { players: both, selections: twoPlayers.selections.filter(isInBoth) });
   const noScore = { score: null, bestAttribute: null, weakestAttribute: null };
   const lost = (id: string, changes: Partial<RoomState['players'][number]>) =>
     players.map((player) => (player.playerId === id ? { ...player, ...changes } : player));
@@ -165,6 +175,9 @@ export function makeScreens(count: number): Screen[] {
     { name: 'session-ended', myId: me, ending: 'FORFEITED' },
     { name: 'results-win', everyCount: true, myId: me, state: results() },
     { name: 'results-lose', myId: kabir, state: results() },
+    { name: 'results-other-player', myId: me, state: results(), then: 'choose a player' },
+    { name: 'results-long-name', myId: me, state: results({ winnerIds: [long], ranking: rankFrom(long) }) },
+    { name: 'results-two-players', myId: me, state: twoPlayers },
     {
       name: 'results-draw',
       myId: me,

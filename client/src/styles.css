@@ -101,24 +101,8 @@
   mask-composite: exclude;
 }
 
-/* Until its own step of Phase 5b, a page has only these. Remove each one with the last page
-   that needs it. A page marked data-designed has had its step. */
+/* The plain look of a heading, a field or a button. Most components replace it with their own. */
 @layer base {
-  #root {
-    padding: 16px;
-  }
-
-  /* So that the text can be read in front of the sky. */
-  #root > :is(main:not(:has(> [data-designed])), section, p:not(:empty)) {
-    max-width: 440px;
-    background: var(--card);
-    padding: 16px;
-  }
-
-  h1 {
-    font-size: 32px;
-  }
-
   h2 {
     margin-top: 20px;
     font-size: 22px;

@@ -1,7 +1,7 @@
 import type { RoomState } from '@anime-draft/shared';
 import { useRef } from 'react';
 import { ArrivingCard } from '../components/ArrivingCard.tsx';
-import { Flights } from '../components/Flight.tsx';
+import { Flights, isTaken } from '../components/Flight.tsx';
 import { Friends } from '../components/Friends.tsx';
 import { Hand } from '../components/Hand.tsx';
 import { News } from '../components/News.tsx';
@@ -23,7 +23,7 @@ export function DraftPage({ state, turn, myId }: DraftPageProps) {
   const kanjiOf = (key: string) => config?.attributes.find((attribute) => attribute.key === key)?.kanji ?? '';
 
   return (
-    <div data-designed className="absolute inset-x-0 top-0">
+    <div className="absolute inset-x-0 top-0">
       <PageHeading className="sr-only">Draft</PageHeading>
       <div className="grid h-svh min-h-[600px] grid-cols-[minmax(0,54fr)_minmax(0,46fr)] grid-rows-[auto_minmax(0,1fr)_40px_34svh] gap-x-2.5 gap-y-1.5 p-2 [grid-template-areas:'friends_friends'_'card_turn'_'news_news'_'hand_hand'] tablet:gap-x-6 tablet:gap-y-3 tablet:grid-rows-[auto_minmax(0,1fr)_40px_31svh] tablet:p-6 desktop:min-h-[560px] desktop:grid-cols-[minmax(0,1fr)_36svh_minmax(0,1fr)] desktop:grid-rows-[auto_minmax(0,1fr)_32.2svh] desktop:gap-x-8 desktop:gap-y-4 desktop:px-[26px] desktop:pt-5 desktop:pb-[22px] desktop:[grid-template-areas:'friends_card_turn'_'friends_card_news'_'hand_hand_hand']">
         <div className="flex min-h-0 flex-col justify-center [grid-area:turn] max-tablet:justify-end tablet:max-desktop:[container-type:size] desktop:w-[330px] desktop:max-w-full desktop:justify-self-end">
@@ -32,7 +32,7 @@ export function DraftPage({ state, turn, myId }: DraftPageProps) {
         <div className="flex min-h-0 items-end [grid-area:card]">
           {/* This box stands still while the card in it arrives, so a flight can start from it. */}
           <div data-take-off className="size-full max-desktop:max-h-[46svh]">
-            <ArrivingCard key={turn.turnId} character={turn.character} />
+            {!isTaken(state, turn) && <ArrivingCard key={turn.turnId} character={turn.character} />}
           </div>
         </div>
         <div className="[grid-area:hand]">

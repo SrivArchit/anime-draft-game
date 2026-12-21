@@ -76,6 +76,7 @@ async function open(window: BrowserContext, screen: Screen): Promise<Page> {
   await page.getByRole('heading', { level: 1 }).waitFor();
   if (screen.then === 'open how to play') await page.getByRole('button', { name: 'How to play' }).click();
   if (screen.then === 'ask to leave') await page.getByRole('button', { name: 'Leave match' }).click();
+  if (screen.then === 'choose a player') await page.getByRole('button', { name: 'Kabir' }).click();
   if (screen.then === 'lose connection') {
     isDown = true;
     io.disconnectSockets(true);

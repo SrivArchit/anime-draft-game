@@ -60,6 +60,9 @@ const tabletDraft: Spot = { x: 0.275, y: 0.395, radius: 0.185, horizon: 0.62 };
 /** The lobby's panel needs most of a tablet's width, so its moon goes above it. */
 const tabletLobby: Spot = { x: 0.5, y: 0.16, radius: 0.136, horizon: 0.3 };
 
+/** Above the panel, as on phones. The two rows of cards need the lower half. */
+const tabletResults: Spot = { x: 0.577, y: 0.15, radius: 0.13, horizon: 0.34 };
+
 /** On a phone, everything on the landing page below the horizon needs this many pixels. */
 const phoneFormHeight = 436;
 
@@ -69,6 +72,7 @@ export function findSpot(place: Place, windowWidth: number, windowHeight: number
   const spot = (isPhone ? phone : wide)[place];
   if (place === 'draft' && !isPhone && windowWidth < 1024) return tabletDraft;
   if (place === 'landing' && !isPhone && windowWidth < 1024) return tabletLanding;
+  if (place === 'results' && !isPhone && windowWidth < 1024) return tabletResults;
   if (place === 'lobby' && !isPhone) {
     if (windowWidth < 1024) return tabletLobby;
     return { ...spot, radius: Math.min(spot.radius, (0.15 * windowWidth) / windowHeight) }; // beside the panel, not behind it

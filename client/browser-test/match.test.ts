@@ -132,12 +132,29 @@ test('a full match in three tabs, with a click at 0 seconds and a pick by the se
   await pick(pages);
   await pick(pages);
 
-  for (const page of pages) await heading(page, 'Results').waitFor();
-  const results = await Promise.all(pages.map((page) => page.getByRole('main').innerText()));
-  assert.equal(new Set(results).size, 1, 'everyone sees the same results');
-  assert.match(results[0] ?? '', /Rank 1: .+, \d+\.\d\d points\s+Best pick: .+\. Weakest pick: .+\./);
-  assert.match(results[0] ?? '', /wins!|It's a draw/);
-  for (const page of pages) await noSidewaysScroll(page);
+  const names = ['Archit', 'Rin', 'Sixteen letters!'];
+  const seen: string[][] = [];
+  for (const [index, page] of pages.entries()) {
+    await heading(page, /^Results: (.+ wins?|It's a draw)$/).waitFor();
+    // Only the own name differs: it says "You".
+    const scores = await page.getByRole('button', { name: /points/ }).evaluateAll((all) => all.map((one) => one.textContent ?? ''));
+    seen.push(scores.map((text) => text.replace(/You$/, names[index]!)));
+    await noSidewaysScroll(page);
+  }
+  assert.deepEqual([seen[1], seen[2]], [seen[0], seen[0]], 'everyone sees the same results');
+  assert.equal(seen[0]?.length, 3);
+  for (const text of seen[0] ?? []) assert.match(text, /^\d+\.\d\d points[123]\. .+$/);
+
+  // The cards of whoever is chosen, with one best and one weakest pick.
+  for (const player of await archit.getByRole('button', { name: /points/ }).all()) {
+    await player.click();
+    assert.equal(await player.getAttribute('aria-pressed'), 'true');
+    assert.equal(await archit.locator('[aria-pressed=true]').count(), 1);
+    const name = (await player.getAttribute('data-name'))!;
+    await heading(archit, name === 'You' ? 'Your cards' : `${name}'s cards`).waitFor();
+    assert.equal(await archit.getByRole('main').getByRole('listitem').filter({ hasText: /: Tony Tony Chopper/ }).count(), slots);
+    for (const mark of ['Best pick', 'Weakest pick']) assert.equal(await archit.getByText(mark, { exact: true }).count(), 1, mark);
+  }
   await button(archit, 'Back to start').click();
   await heading(archit, 'Anime Attribute Draft').waitFor();
   assert.equal(new URL(archit.url()).pathname, '/');
@@ -232,7 +249,7 @@ test('a server restart in the middle of a match', limit, async () => {
   }
   assert.deepEqual(await Promise.all(pages.map(turnOn)), turns);
   for (let picks = 4; picks < 3 * slots; picks += 1) await pick(pages);
-  for (const page of pages) await heading(page, 'Results').waitFor();
+  for (const page of pages) await heading(page, /^Results: /).waitFor();
   await window.close();
 });
 
@@ -298,7 +315,8 @@ test("another room's link in a tab that is in a room: stay, or leave and join", 
   await button(archit, 'Leave').click();
   await heading(archit, 'Anime Attribute Draft').waitFor();
   await sees(archit, `You’re invited to room ${newCode}`);
-  await heading(rin, 'Rin wins, because everyone else left. There are no scores.').waitFor();
+  await heading(rin, 'Results: You win').waitFor();
+  await sees(rin, 'Everyone else left, so there are no scores.');
 
   await archit.reload(); // the address keeps the code
   await sees(archit, `You’re invited to room ${newCode}`);
@@ -381,7 +399,7 @@ test('a whole match with only the keyboard', limit, async () => {
     if (picks < 2 * slots - 1) await waitForPicks(pages, picks + 1);
     if (picks < 2 * slots - 2) assert.equal(await focusedTag(active), 'H2', 'the focus moves on with the turn');
   }
-  for (const page of pages) await heading(page, 'Results').waitFor();
+  for (const page of pages) await heading(page, /^Results: /).waitFor();
   assert.equal(await focusedTag(archit), 'H1');
   await tabTo(archit, 'Back to start');
   await archit.keyboard.press('Enter');
@@ -571,8 +589,11 @@ test('away for too long: that player reads why, and the other one wins', limit, 
   const address = rin.url();
   await rin.goto('about:blank'); // the same as closing it, but the tab keeps its session
   await sees(archit, /^Reconnecting, \d+ seconds left$/);
-  await heading(archit, 'Archit wins, because everyone else left. There are no scores.').waitFor();
-  assert.match(await archit.getByRole('main').innerText(), /Not ranked: Rin, forfeited/);
+  await heading(archit, 'Results: You win').waitFor();
+  await sees(archit, 'Everyone else left, so there are no scores.');
+  assert.equal(await archit.getByText(/points|(Best|Weakest) pick/).count(), 0);
+  await button(archit, 'Left Rin').click();
+  assert.equal(await archit.getByText('Not taken').count(), slots, 'Rin took nothing');
 
   await rin.goto(address);
   await sees(rin, 'You were away for too long, so you forfeited this match.');

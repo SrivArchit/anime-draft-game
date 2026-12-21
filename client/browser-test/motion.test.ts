@@ -1,25 +1,27 @@
-// Step 6: the card that arrives each turn, and the one that flies to whoever took it.
+// The card that arrives each turn, the one that flies to whoever took it, and the results being dealt.
 
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import type { Page } from 'playwright-core';
+import { attributes } from '../../server/src/config/game.ts';
 import { button, findActive, heading, pickSection, startChrome, startGameServer, startPage, resize, until } from './browser.ts';
 
 const game = await startGameServer();
 const home = `http://localhost:${await startPage(await game.start())}`;
 const { openWindow, problems } = await startChrome();
 const limit = { timeout: 120_000 };
+const slots = attributes.length;
 
 afterEach(() => assert.deepEqual(problems.splice(0), [], 'the browser console has errors'));
 
 /** What the page showed at the moment a card landed. */
 type Landing = { name: string; target: string; missBy: number; widthOff: number; news: string };
-type Watched = Window & { landings: Landing[]; flights: number; arrivals: number };
+type Watched = Window & { landings: Landing[]; flights: number; arrivals: number; deals: number };
 
 /** Runs in the page. It looks at every flight at the moment before the card fades away. */
 function watchFlights(): void {
   const page = window as unknown as Watched;
-  Object.assign(page, { landings: [], flights: 0, arrivals: 0 });
+  Object.assign(page, { landings: [], flights: 0, arrivals: 0, deals: 0 });
   const seen = new WeakSet<Element>(); // in development, React runs every effect twice
   const animate = Element.prototype.animate;
   Element.prototype.animate = function (...details) {
@@ -28,6 +30,8 @@ function watchFlights(): void {
     seen.add(this);
     const isFlight = this.matches('[data-flight]');
     if (!isFlight && this.querySelector(':scope > * > article')) page.arrivals += 1;
+    // A deal comes from far away. Another player's cards only rise a little.
+    if (this.matches('[data-dealt]') && String((details[0] as Keyframe[])[0]?.transform).includes('rotate')) page.deals += 1;
     if (!isFlight) return animation;
     page.flights += 1;
 
@@ -76,14 +80,15 @@ async function openMatch(isStill = false): Promise<Page[]> {
 
 const read = (page: Page) =>
   page.evaluate(() => {
-    const { landings, flights, arrivals } = window as unknown as Watched;
-    return { landings, flights, arrivals };
+    const { landings, flights, arrivals, deals } = window as unknown as Watched;
+    return { landings, flights, arrivals, deals };
   });
 
 /** The active player takes one attribute. Returns its name. */
 async function pick(pages: Page[]): Promise<string> {
   const active = await findActive(pages);
-  const choice = pickSection(active).getByRole('button').nth(2);
+  const free = pickSection(active).getByRole('button');
+  const choice = free.nth(Math.min(2, (await free.count()) - 1)); // near the end, fewer are left
   const name = (await choice.getAttribute('aria-label'))!;
   await active.bringToFront();
   await choice.click();
@@ -133,6 +138,57 @@ test('two quick picks: the buttons of the next turn work during the flight', lim
   await pages[0]!.context().close();
 });
 
+test('the last card flies to its slot, and then the results are dealt', limit, async () => {
+  const pages = await openMatch();
+  for (let turn = 1; turn < 2 * slots; turn += 1) await pick(pages);
+  const character = await pages[0]!.locator('article h3').first().innerText();
+  const attribute = await pick(pages);
+  for (const page of pages) {
+    await page.bringToFront();
+    await heading(page, /^Results: /).waitFor();
+    const { landings, flights, arrivals, deals } = await read(page);
+    const last = landings.at(-1)!;
+    assert.equal(flights, 2 * slots);
+    assert.equal(arrivals, 2 * slots, 'no card may arrive after the last one');
+    assert.ok(last.target.includes(`${attribute}: ${character}`), `it landed on "${last.target}"`);
+    assert.ok(last.missBy < 2, `it missed by ${last.missBy}px`);
+    assert.ok(last.news.includes('Last card taken'), last.news);
+    assert.equal(deals, slots);
+
+    // Another player's cards, and the page after a refresh, are not dealt again.
+    await page.locator('[aria-pressed=false]').first().click();
+    assert.equal((await read(page)).deals, slots);
+    await page.reload();
+    await heading(page, /^Results: /).waitFor();
+    assert.equal((await read(page)).deals, 0);
+  }
+
+  const [page] = pages as [Page];
+  for (const [width, height] of [[1528, 732], [1280, 800], [1024, 768], [768, 1024], [390, 844], [390, 664]] as const) {
+    const size = `at ${width} x ${height}`;
+    await resize(page, width, height);
+    const found = await page.evaluate(() => {
+      const boxOf = (element: Element) => element.getBoundingClientRect();
+      const cards = [...document.querySelectorAll('[data-dealt]')].map(boxOf);
+      const texts = [...document.querySelectorAll('main *')].filter((element) => element.checkVisibility() && element.textContent);
+      return {
+        tooWide: document.documentElement.scrollWidth - innerWidth,
+        tooTall: document.documentElement.scrollHeight - innerHeight,
+        panelEnds: boxOf(document.querySelector('.punched')!).bottom,
+        cardsStart: Math.min(...cards.map(({ top }) => top)),
+        cardsEnd: Math.max(...cards.map(({ bottom }) => bottom)),
+        buttonStarts: boxOf([...document.querySelectorAll('button')].at(-1)!).top,
+        smallest: Math.min(...texts.map((element) => parseFloat(getComputedStyle(element).fontSize))),
+      };
+    });
+    assert.ok(found.tooWide <= 0 && found.tooTall <= 0, `it scrolls ${size}: ${JSON.stringify(found)}`);
+    assert.ok(found.panelEnds <= found.cardsStart, `a card covers the scores ${size}`);
+    assert.ok(found.cardsEnd <= found.buttonStarts, `a card covers the button ${size}`);
+    assert.ok(found.smallest >= 13, `a text of ${found.smallest}px ${size}`);
+  }
+  await pages[0]!.context().close();
+});
+
 test('with reduced motion, cards change in place', limit, async () => {
   const pages = await openMatch(true);
   const attribute = await pick(pages);
@@ -141,6 +197,13 @@ test('with reduced motion, cards change in place', limit, async () => {
     await page.waitForTimeout(300);
     const { flights, arrivals } = await read(page);
     assert.deepEqual([flights, arrivals], [0, 0]);
+  }
+
+  for (let turn = 2; turn <= 2 * slots; turn += 1) await pick(pages);
+  for (const page of pages) {
+    await heading(page, /^Results: /).waitFor();
+    const { flights, deals } = await read(page);
+    assert.deepEqual([flights, deals], [0, 0]);
   }
   await pages[0]!.context().close();
 });

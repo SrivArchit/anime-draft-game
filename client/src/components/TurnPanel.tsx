@@ -2,6 +2,7 @@ import type { RoomState } from '@anime-draft/shared';
 import type { RefObject } from 'react';
 import { useRoom, useSecondsLeft } from '../room/useRoom.ts';
 import { lastSeconds } from '../scene/moon.ts';
+import { isTaken } from './Flight.tsx';
 import { findLeaveWarning, LeaveButton } from './LeaveButton.tsx';
 
 type TurnPanelProps = {
@@ -12,6 +13,18 @@ type TurnPanelProps = {
   heading: RefObject<HTMLHeadingElement | null>;
 };
 
+/** The last card of the match is flying, and the results come next. */
+function LastPick() {
+  return (
+    <section aria-label="Turn" className="bg-card px-3 py-2.5 tablet:max-desktop:p-6 desktop:px-5 desktop:py-4">
+      <div role="status">
+        <h2 className="m-0 text-[21px] leading-[1.1] tablet:text-[28px]">Last card taken</h2>
+        <p className="mt-1 text-[14px] leading-tight tablet:text-[16px]">Now the results.</p>
+      </div>
+    </section>
+  );
+}
+
 /** Whose turn it is, and how long it still takes. */
 export function TurnPanel({ state, turn, myId, heading }: TurnPanelProps) {
   const { isConnected } = useRoom();
@@ -21,6 +34,8 @@ export function TurnPanel({ state, turn, myId, heading }: TurnPanelProps) {
   const username = state.players.find(({ playerId }) => playerId === turn.playerId)?.username ?? '';
   const isLong = username.length > 10;
   const myPicks = state.selections.filter(({ playerId }) => playerId === myId).length;
+
+  if (isTaken(state, turn)) return <LastPick />;
 
   function describe(): string {
     if (turn.playerId === myId) return `Take one attribute from ${turn.character.name}.`;

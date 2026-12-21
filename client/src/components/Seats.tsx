@@ -1,5 +1,5 @@
 import type { RoomState } from '@anime-draft/shared';
-import { PlayerStatus } from './Profiles.tsx';
+import { PlayerStatus } from './PlayerStatus.tsx';
 
 /** One box for every seat in the lobby, taken or not. */
 export function Seats({ state, myId }: { state: RoomState; myId: string }) {

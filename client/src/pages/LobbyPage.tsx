@@ -17,7 +17,7 @@ export function LobbyPage({ state, myId }: { state: RoomState; myId: string }) {
   const host = players.find(({ playerId }) => playerId === hostId);
 
   return (
-    <div data-designed className="absolute inset-x-0 top-0 min-h-svh">
+    <div className="absolute inset-x-0 top-0 min-h-svh">
       <Deck />
       {/* In a narrow window the deck is above the panel. In a wide one it is on the right, at about two thirds. */}
       <div className="relative flex min-h-svh flex-col px-4 pt-[19svh] pb-4 tablet:px-8 tablet:pt-[29svh] desktop:justify-center desktop:py-2 desktop:pl-[min(4.2vw,64px)]">

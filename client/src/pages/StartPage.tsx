@@ -54,7 +54,7 @@ export function StartPage() {
   const { horizon } = useSpot('landing');
 
   return (
-    <div data-designed className="absolute inset-x-0 top-0 min-h-svh">
+    <div className="absolute inset-x-0 top-0 min-h-svh">
       <CardHand />
       {/* The sea starts at the horizon, and everything below stands in the middle of it. */}
       <div

@@ -1,3 +1,4 @@
+import type { RoomState } from '@anime-draft/shared';
 import { useEffect, useRef } from 'react';
 import { useRoom } from '../room/useRoom.ts';
 import { CssMoon } from './CssMoon.tsx';
@@ -8,8 +9,8 @@ import { useIsStill } from './useMedia.ts';
 import { useSpot } from './useSpot.ts';
 
 /** The sky, the moon and the sea behind every page. Only decoration: the seconds are always a number on the page too. */
-export function Scene() {
-  const { ended, state, stateAt, isConnected } = useRoom();
+export function Scene({ state }: { state: RoomState | null }) {
+  const { ended, stateAt, isConnected } = useRoom();
   const isStill = useIsStill();
   const lastMoon = useRef<Moon>(fullMoon);
 
