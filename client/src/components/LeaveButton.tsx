@@ -1,6 +1,8 @@
 import type { RoomState } from '@anime-draft/shared';
 import { useRef } from 'react';
 import { useRoom } from '../room/useRoom.ts';
+import { ActionButton } from './ActionButton.tsx';
+import { Dialog, panelHeading } from './Dialog.tsx';
 import { LinkButton } from './LinkButton.tsx';
 import { Problem } from './Problem.tsx';
 import { useAction } from './useAction.ts';
@@ -14,34 +16,52 @@ export function findLeaveWarning({ status, selections, attributes }: RoomState, 
     : "You'll forfeit and can't come back.";
 }
 
-/** With a warning, it asks first. */
-export function LeaveButton({ label, warning = null }: { label: string; warning?: string | null }) {
+type LeaveButtonProps = {
+  label: string;
+  warning?: string | null;
+  /** A button with an outline instead of a link. */
+  isOutlined?: boolean;
+};
+
+/** With a warning, it asks first. Stay is the first button, so Enter never leaves by accident. */
+export function LeaveButton({ label, warning = null, isOutlined = false }: LeaveButtonProps) {
   const { leave, isConnected } = useRoom();
   const { problem, run } = useAction();
   const dialog = useRef<HTMLDialogElement>(null);
+  const open = () => (warning === null ? void run(leave) : dialog.current?.showModal());
 
   return (
     <>
-      <LinkButton
-        type="button"
-        disabled={!isConnected}
-        onClick={() => (warning === null ? void run(leave) : dialog.current?.showModal())}
-      >
-        {label}
-      </LinkButton>
+      {isOutlined ? (
+        <ActionButton type="button" outlined disabled={!isConnected} onClick={open}>
+          {label}
+        </ActionButton>
+      ) : (
+        <LinkButton type="button" disabled={!isConnected} onClick={open}>
+          {label}
+        </LinkButton>
+      )}
       {warning === null && <Problem text={problem} />}
       {warning !== null && (
-        <dialog ref={dialog} aria-labelledby="leave-title" aria-describedby="leave-warning">
-          <h2 id="leave-title">Leave the match?</h2>
-          <p id="leave-warning">{warning}</p>
-          <Problem text={problem} />
-          <button type="button" onClick={() => dialog.current?.close()}>
-            Stay
-          </button>{' '}
-          <button type="button" disabled={!isConnected} onClick={() => void run(leave)}>
-            Leave
-          </button>
-        </dialog>
+        <Dialog ref={dialog} labelledBy="leave-title" describedBy="leave-warning">
+          <h2 id="leave-title" className={panelHeading}>
+            Leave the match?
+          </h2>
+          <p id="leave-warning" className="mt-3">
+            {warning}
+          </p>
+          <div className="text-highlight not-empty:mt-3">
+            <Problem text={problem} />
+          </div>
+          <div className="mt-6 grid grid-cols-2 gap-3">
+            <ActionButton type="button" onClick={() => dialog.current?.close()}>
+              Stay
+            </ActionButton>
+            <ActionButton type="button" outlined disabled={!isConnected} onClick={() => void run(leave)}>
+              Leave
+            </ActionButton>
+          </div>
+        </Dialog>
       )}
     </>
   );

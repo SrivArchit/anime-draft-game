@@ -10,12 +10,15 @@ import { useRoom } from './room/useRoom.ts';
 import { Scene } from './scene/Scene.tsx';
 
 export function App() {
+  const { ended, state, isConnected } = useRoom();
+  // Without a connection the room is only a picture of how it was, so it loses its colour.
+  const isLost = !isConnected && state !== null && !ended;
   return (
     <>
       <Scene />
       <ConnectionStatus />
       <OtherRoom />
-      <main>
+      <main className={isLost ? 'grayscale' : ''}>
         <CurrentPage />
       </main>
     </>

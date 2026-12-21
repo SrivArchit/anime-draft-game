@@ -14,6 +14,8 @@ export function Scene() {
   const lastMoon = useRef<Moon>(fullMoon);
 
   const room = ended ? null : state;
+  // A lost connection or an ended session: the room is only how it was.
+  const isGrey = ended !== null || (state !== null && !isConnected);
   const spot = useSpot(findPlace());
 
   function findPlace(): Place {
@@ -41,7 +43,7 @@ export function Scene() {
   });
 
   return (
-    <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-bg [container-type:size]">
+    <div aria-hidden className={`pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-bg [container-type:size] ${isGrey ? 'grayscale' : ''}`}>
       {!isDrawn && <CssMoon spot={spot} readMoon={readMoon} />}
       <canvas ref={canvas} data-sky className={`absolute inset-0 size-full ${isDrawn ? '' : 'invisible'}`} />
     </div>

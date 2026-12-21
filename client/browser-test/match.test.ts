@@ -216,7 +216,8 @@ test('a server restart in the middle of a match', limit, async () => {
 
   await game.kill();
   for (const page of pages) {
-    await sees(page, 'Connection lost. Reconnecting…');
+    await sees(page, 'Your seat is held for about 10 seconds.');
+    assert.equal(await page.locator('main.grayscale').count(), 1, 'the room loses its colour');
     assert.equal(await countPicks(page), 4, 'the match stays visible');
     assert.equal(await button(page, 'Leave match').isEnabled(), false);
   }
@@ -224,7 +225,8 @@ test('a server restart in the middle of a match', limit, async () => {
   await game.start(gamePort);
 
   for (const page of pages) {
-    await until('the connection', async () => (await page.getByText('Connection lost').count()) === 0);
+    await until('the connection', async () => (await page.getByText('Your seat is held').count()) === 0);
+    assert.equal(await page.locator('main.grayscale').count(), 0, 'the colour comes back');
     await until('everyone to return', async () => (await page.getByText(/Reconnecting|Paused/).count()) === 0);
   }
   assert.deepEqual(await Promise.all(pages.map(turnOn)), turns);
