@@ -120,8 +120,8 @@ test('a full match in three tabs, with a click at 0 seconds and a pick by the se
   const [archit, second] = pages as [Page, Page, Page];
   await sees(archit, 'You have picked everything. Wait here for the results.');
   const warnings = [
-    [archit, "You'll still be ranked, but you can't come back to see the results."],
-    [second, "You'll forfeit and can't come back."],
+    [archit, "You’ll still be ranked, but you can’t come back to see the results."],
+    [second, "You’ll forfeit and can’t come back."],
   ] as const;
   for (const [page, text] of warnings) {
     await button(page, 'Leave match').click();
@@ -135,7 +135,7 @@ test('a full match in three tabs, with a click at 0 seconds and a pick by the se
   const names = ['Archit', 'Rin', 'Sixteen letters!'];
   const seen: string[][] = [];
   for (const [index, page] of pages.entries()) {
-    await heading(page, /^Results: (.+ wins?|It's a draw)$/).waitFor();
+    await heading(page, /^Results: (.+ wins?|It’s a draw)$/).waitFor();
     // Only the own name differs: it says "You".
     const scores = await page.getByRole('button', { name: /points/ }).evaluateAll((all) => all.map((one) => one.textContent ?? ''));
     seen.push(scores.map((text) => text.replace(/You$/, names[index]!)));
@@ -151,7 +151,7 @@ test('a full match in three tabs, with a click at 0 seconds and a pick by the se
     assert.equal(await player.getAttribute('aria-pressed'), 'true');
     assert.equal(await archit.locator('[aria-pressed=true]').count(), 1);
     const name = (await player.getAttribute('data-name'))!;
-    await heading(archit, name === 'You' ? 'Your cards' : `${name}'s cards`).waitFor();
+    await heading(archit, name === 'You' ? 'Your cards' : `${name}’s cards`).waitFor();
     assert.equal(await archit.getByRole('main').getByRole('listitem').filter({ hasText: /: Tony Tony Chopper/ }).count(), slots);
     for (const mark of ['Best pick', 'Weakest pick']) assert.equal(await archit.getByText(mark, { exact: true }).count(), 1, mark);
   }
@@ -178,6 +178,34 @@ test('a refresh on your own turn keeps the seat, the turn, the character and the
   assert.equal(await countPicks(active), 2);
   for (const page of pages) if (page !== active) await sees(page, 'Archit is back.');
   await pick(pages);
+  await window.close();
+});
+
+test('turning the phone sideways during a turn and back: the turn and its time go on', limit, async () => {
+  const window = await openWindow();
+  const pages = await openMatch(window, ['Archit', 'Rin']);
+  const active = await findActive(pages);
+  await resize(active, 390, 664);
+  const [turn, seconds, start] = [await turnOn(active), await secondsOn(active), Date.now()];
+  for (const [width, height] of [[844, 390], [390, 664], [844, 390]] as const) {
+    await resize(active, width, height);
+    await noSidewaysScroll(active);
+    assert.equal(await turnOn(active), turn);
+    const free = freeButtons(active);
+    assert.equal(await free.count(), slots);
+    // Every slot is on the screen, with nothing in front of it.
+    const hidden = await free.evaluateAll((all) => all.filter((slot) => {
+      const { left, top, right, bottom } = slot.getBoundingClientRect();
+      return bottom > innerHeight || right > innerWidth || !slot.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+    }).length);
+    assert.equal(hidden, 0, `slots are covered at ${width} x ${height}`);
+  }
+  await until('some time to pass', async () => (await secondsOn(active)) <= seconds - 3);
+  const [left, expected] = [await secondsOn(active), seconds - (Date.now() - start) / 1000];
+  assert.ok(Math.abs(left - expected) <= 1.5, `${left} seconds left instead of ${expected}`);
+  await pick(pages); // while it is still sideways
+  await resize(active, 390, 664);
+  assert.equal(await countPicks(active), 1);
   await window.close();
 });
 
@@ -295,7 +323,7 @@ test("another room's link in a tab that is in a room: stay, or leave and join", 
   const pages = await openMatch(window, ['Archit', 'Rin']);
   const [archit, rin] = pages as [Page, Page];
   const oldCode = archit.url().slice(-6);
-  const message = `You're still in room ${oldCode}. Leave it to join ${newCode}.`;
+  const message = `You’re still in room ${oldCode}. Leave it to join ${newCode}.`;
 
   // Staying: the match goes on as if nothing had happened.
   await archit.goto(link);
@@ -311,7 +339,7 @@ test("another room's link in a tab that is in a room: stay, or leave and join", 
   await sees(archit, message);
   await noSidewaysScroll(archit);
   await button(archit, `Leave room ${oldCode}`).click();
-  await archit.getByRole('dialog').getByText("You'll forfeit and can't come back.", { exact: true }).waitFor();
+  await archit.getByRole('dialog').getByText("You’ll forfeit and can’t come back.", { exact: true }).waitFor();
   await button(archit, 'Leave').click();
   await heading(archit, 'Anime Attribute Draft').waitFor();
   await sees(archit, `You’re invited to room ${newCode}`);
@@ -323,7 +351,7 @@ test("another room's link in a tab that is in a room: stay, or leave and join", 
   await enterName(archit, 'Archit');
   await button(archit, 'Join room').click();
   await sees(host, 'Archit joined.');
-  assert.equal(await archit.getByText("You're still in room").count(), 0);
+  assert.equal(await archit.getByText("You’re still in room").count(), 0);
 
   // After a match there is nothing to lose, so it leaves without a question.
   await rin.goto(link);
@@ -477,6 +505,43 @@ test('the lobby fits a laptop window, and on a phone Start match is always on th
   await window.close();
 });
 
+test('on a touch screen, everything you can tap is at least 44px tall and wide', limit, async () => {
+  const window = await openWindow({ isTouch: true });
+  async function check(page: Page, where: string): Promise<void> {
+    for (const [width, height] of [[390, 664], [768, 1024], [844, 390], [1280, 800]] as const) {
+      await resize(page, width, height);
+      const { count, small } = await page.evaluate(() => {
+        const root = document.querySelector('dialog[open]') ?? document.body;
+        const targets = [...root.querySelectorAll('button, a[href], input:not([readonly])')].filter((target) => target.checkVisibility());
+        const small = targets.flatMap((target) => {
+          // A tap anywhere on the label of a radio button or a checkbox works too.
+          const { width, height } = (target.closest('label') ?? target).getBoundingClientRect();
+          return width < 43.9 || height < 43.9 ? [`${target.getAttribute('aria-label') ?? target.textContent}: ${width} x ${height}`] : [];
+        });
+        return { count: targets.length, small };
+      });
+      assert.ok(count > 0, where);
+      assert.deepEqual(small, [], `${where} at ${width} x ${height}`);
+    }
+  }
+  const start = await window.newPage();
+  await start.goto(home);
+  assert.ok(await start.evaluate(() => matchMedia('(pointer: coarse)').matches));
+  await check(start, 'the start page');
+  await start.close();
+
+  const pages = await openLobby(window, ['Archit', 'Rin']);
+  const [archit] = pages as [Page];
+  await check(archit, 'the lobby');
+  await button(archit, 'Start match').click();
+  await heading(archit, 'Draft').waitFor();
+  const active = await findActive(pages);
+  await check(active, 'the draft');
+  await button(active, 'Leave match').click();
+  await check(active, 'the Leave dialog');
+  await window.close();
+});
+
 test('on a short phone, every setting in the lobby can stand clear above the Start button', limit, async () => {
   const window = await openWindow();
   const [host] = (await openLobby(window, ['Archit'])) as [Page];
@@ -521,7 +586,7 @@ test('the draft never scrolls, and every attribute name fits in its slot', limit
   await page.bringToFront();
   // The card that is still arriving is turned and higher up, so it would look too small.
   await page.waitForFunction(() => document.getAnimations().every(({ playState }) => playState !== 'running'));
-  for (const [width, height] of [[1528, 732], [1280, 720], [1024, 768], [1920, 1080], [768, 1024], [390, 844], [390, 664], [360, 740]] as const) {
+  for (const [width, height] of [[1528, 732], [1280, 720], [1024, 768], [1920, 1080], [768, 1024], [390, 844], [390, 664], [360, 740], [844, 390], [667, 325]] as const) {
     const size = `at ${width} x ${height}`;
     await resize(page, width, height);
     await noSidewaysScroll(page);
@@ -546,7 +611,8 @@ test('the draft never scrolls, and every attribute name fits in its slot', limit
     assert.equal(found.slots, slots, size);
     assert.deepEqual(found.cut, [], `text is cut off ${size}`);
     assert.deepEqual(found.overlaps, [false, false, false], `panels cover each other ${size}: ${JSON.stringify(found.boxes)}`);
-    const least = width === 768 ? 420 : 190; // a tablet has room for a large card
+    // A tablet has room for a large card, and a phone held sideways only for a small one.
+    const least = width === 768 ? 420 : height < 500 ? 145 : 190;
     assert.ok(found.cardHeight > least, `the card is only ${found.cardHeight}px tall ${size}`);
   }
   await window.close();

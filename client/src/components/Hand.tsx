@@ -39,7 +39,7 @@ export function Hand({ state, turn, myId, kanjiOf, nextFocus }: HandProps) {
       {/* In a narrow window the slots take two rows. */}
       <ul
         style={columns}
-        className="grid h-full auto-rows-[minmax(0,1fr)] grid-cols-[repeat(var(--half),minmax(0,1fr))] gap-1.5 tablet:gap-2.5 desktop:grid-cols-[repeat(var(--all),minmax(0,1fr))] desktop:gap-3"
+        className="grid h-full auto-rows-[minmax(0,1fr)] grid-cols-[repeat(var(--half),minmax(0,1fr))] gap-1.5 tablet:gap-2.5 short:grid-cols-[repeat(var(--all),minmax(0,1fr))] short:gap-1 desktop:grid-cols-[repeat(var(--all),minmax(0,1fr))] desktop:gap-3"
       >
         {state.attributes.map(({ key, name, description }) => {
           const taken = state.selections.find(({ playerId, attributeKey }) => playerId === myId && attributeKey === key);
@@ -59,7 +59,7 @@ export function Hand({ state, turn, myId, kanjiOf, nextFocus }: HandProps) {
                 >
                   <Kanji text={kanjiOf(key)} className="text-highlight" />
                   <span className={slotName}>{name}</span>
-                  <span id={`about-${key}`} className={`${slotText} text-text-2 max-tablet:hidden`}>
+                  <span id={`about-${key}`} className={`${slotText} text-text-2 max-tablet:hidden short:hidden`}>
                     {description}
                   </span>
                   {/* Lies on top while the slot is aimed at. It shows what the slot would become. */}
@@ -77,7 +77,7 @@ export function Hand({ state, turn, myId, kanjiOf, nextFocus }: HandProps) {
                 <div className={`${slot} relative size-full border-mute bg-bg-2`}>
                   <Kanji text={kanjiOf(key)} className="text-line" />
                   <p className={slotName}>{name}</p>
-                  <p className={`${slotText} text-text-2 max-tablet:hidden`}>{description}</p>
+                  <p className={`${slotText} text-text-2 max-tablet:hidden short:hidden`}>{description}</p>
                 </div>
               )}
             </li>

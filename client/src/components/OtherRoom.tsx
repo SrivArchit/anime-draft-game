@@ -16,7 +16,7 @@ export function OtherRoom() {
       className="punched fixed inset-x-4 top-4 z-20 mx-auto max-w-[520px] rounded-[3px] border border-line-2 bg-card px-5 pt-7 pb-5"
     >
       <p role="alert" className="text-[17px]">
-        You're still in room <strong className="font-display font-normal text-highlight">{state.roomCode}</strong>. Leave it
+        You’re still in room <strong className="font-display font-normal text-highlight">{state.roomCode}</strong>. Leave it
         to join <strong className="font-display font-normal text-highlight">{inviteCode}</strong>.
       </p>
       {/* Staying changes nothing, so it is the main button. */}

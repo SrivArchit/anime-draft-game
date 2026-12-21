@@ -3,7 +3,7 @@ import { CharacterPicture } from './CharacterPicture.tsx';
 
 // What the slots of the draft and the cards of the results have in common.
 
-export const slot = 'flex flex-col justify-end border-[1.5px] px-0.5 py-1 text-left tablet:p-2';
+export const slot = 'flex flex-col justify-end border-[1.5px] px-0.5 py-1 text-left tablet:p-2 short:px-0.5 short:py-1';
 // The display face needs a slot that is wide enough. "Durability" is its longest word.
 export const slotName = 'block text-[13px] leading-[1.15] font-bold [overflow-wrap:normal] @min-[108px]:font-display @min-[108px]:text-[min(18px,13.2cqw)] @min-[108px]:font-normal';
 export const slotText = 'line-clamp-2 desktop:line-clamp-3 text-[13px] leading-[1.25]';

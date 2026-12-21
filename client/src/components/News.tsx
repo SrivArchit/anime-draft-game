@@ -8,7 +8,7 @@ export function News({ state, myId }: { state: RoomState; myId: string }) {
   // The newest pick says this too, and it is still there after a refresh.
   const hasNotice = notice !== null && notice.type !== 'auto_picked';
   return (
-    <div className="w-fit max-w-full border-l-[3px] border-purple bg-card px-3 py-1 text-[14px] leading-tight not-has-[p:not(:empty)]:hidden desktop:w-full desktop:px-5 desktop:py-2.5 desktop:text-[16px]">
+    <div className="w-fit max-w-full border-l-[3px] border-purple bg-card px-3 py-1 text-[14px] leading-tight short:line-clamp-2 not-has-[p:not(:empty)]:hidden desktop:w-full desktop:px-5 desktop:py-2.5 desktop:text-[16px]">
       {hasNotice ? <NoticeText /> : <p role="status">{describeNewestPick(state, myId)}</p>}
     </div>
   );

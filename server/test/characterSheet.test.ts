@@ -40,6 +40,17 @@ test('every problem in a row is reported with its row number', () => {
   assert.match(errors.join('\n'), /Abilities is blank/);
 });
 
+test("a straight apostrophe in a text that players see becomes a curly one", () => {
+  const row = validRow.replace('Sung Jinwoo', "Jin'woo").replace('Shadow Monarch', "The Monarch's Shadow");
+  const { characters, errors } = readCharacterSheet(sheet(row));
+  assert.deepEqual(errors, []);
+  assert.equal(characters[0]?.name, 'Jin’woo');
+  assert.equal(characters[0]?.title, 'The Monarch’s Shadow');
+  // The same name with the other apostrophe is still the same character.
+  const second = row.replace('solo-leveling-sung-jinwoo', 'another-id').replace("Jin'woo", 'Jin’woo');
+  assert.match(readCharacterSheet(sheet(row, second)).errors.join(), /already in row 2/);
+});
+
 test('a character without a title is fine', () => {
   const { characters, errors } = readCharacterSheet(sheet(validRow.replace('Shadow Monarch', '')));
   assert.deepEqual(errors, []);

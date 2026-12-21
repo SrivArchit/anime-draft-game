@@ -347,6 +347,7 @@ The sheet is the source of truth, so always import all of it:
 - A character missing from the sheet is taken out of the game, but not deleted.
 - An image is uploaded again only when its Img Src or the file itself changes.
 - If an image fails to upload, that character is skipped and listed, and the rest are saved.
+- A straight apostrophe in a name, title or anime name becomes the curly one (’) that the page uses everywhere.
 - Video and sound links are skipped until entry effects are built.
 
 ### Anime categories and special mentions

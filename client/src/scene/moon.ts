@@ -57,6 +57,9 @@ const tabletLanding: Spot = { x: 0.5, y: 0.2, radius: 0.15, horizon: 0.42 };
 /** A larger moon than on phones, for the larger card in front of it. */
 const tabletDraft: Spot = { x: 0.275, y: 0.395, radius: 0.185, horizon: 0.62 };
 
+/** A phone held sideways, with the card in the middle as on a desktop. */
+const sidewaysDraft: Spot = { x: 0.5, y: 0.27, radius: 0.27, horizon: 0.54 };
+
 /** The lobby's panel needs most of a tablet's width, so its moon goes above it. */
 const tabletLobby: Spot = { x: 0.5, y: 0.16, radius: 0.136, horizon: 0.3 };
 
@@ -70,7 +73,7 @@ const phoneFormHeight = 436;
 export function findSpot(place: Place, windowWidth: number, windowHeight: number): Spot {
   const isPhone = windowWidth < 620;
   const spot = (isPhone ? phone : wide)[place];
-  if (place === 'draft' && !isPhone && windowWidth < 1024) return tabletDraft;
+  if (place === 'draft' && !isPhone && windowWidth < 1024) return windowHeight < 500 ? sidewaysDraft : tabletDraft;
   if (place === 'landing' && !isPhone && windowWidth < 1024) return tabletLanding;
   if (place === 'results' && !isPhone && windowWidth < 1024) return tabletResults;
   if (place === 'lobby' && !isPhone) {

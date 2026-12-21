@@ -48,8 +48,8 @@ export function readCharacterSheet(csv: string, imageFiles: ReadonlySet<string>)
     const report = (message: string) => errors.push(`Row ${row} (${cell('Name') || 'no name'}): ${message}`);
 
     const slug = cell('Id');
-    const name = cell('Name');
-    const anime = cell('Anime Name');
+    const name = curly(cell('Name'));
+    const anime = curly(cell('Anime Name'));
     const imageSource = cell('Img Src');
 
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) {
@@ -90,7 +90,7 @@ export function readCharacterSheet(csv: string, imageFiles: ReadonlySet<string>)
     if (!['', 'yes', 'no'].includes(hidden)) report(`Hidden is "${cell('Hidden')}", but it must be yes, no or blank.`);
 
     effectLinks += effectColumns.filter((column) => cell(column) !== '').length;
-    characters.push({ slug, name, title: cell('Title'), anime, imageSource, ratings, isHidden: hidden === 'yes' });
+    characters.push({ slug, name, title: curly(cell('Title')), anime, imageSource, ratings, isHidden: hidden === 'yes' });
   });
 
   if (characters.length === 0) errors.push('The sheet has no characters below the header row.');
@@ -100,6 +100,9 @@ export function readCharacterSheet(csv: string, imageFiles: ReadonlySet<string>)
 
   return { characters, errors, notices };
 }
+
+/** Players see these texts, and every apostrophe on the page is the curly one. */
+const curly = (text: string) => text.replace(/(?<=[\p{L}\p{N}])'/gu, '’');
 
 function readHeader(header: string[]) {
   const columnIndex = new Map<string, number>();

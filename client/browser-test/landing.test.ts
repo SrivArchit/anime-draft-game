@@ -217,3 +217,39 @@ test('without WebGL, the landing page works the same', limit, async () => {
   assert.equal(await page.locator('[data-moon]').isVisible(), true);
   await page.context().close();
 });
+
+// The smallest ones are a phone held sideways, and a phone with its keyboard open.
+for (const [width, height] of [...sizes, [844, 390], [667, 325], [390, 400]] as const) {
+  test(`problems show next to their fields without scrolling at ${width} x ${height}`, limit, async () => {
+    const page = await openPage({ isStill: true });
+    await resize(page, width, height);
+    /** Each problem must be in the window, together with the field it is about, and nothing may cover it. */
+    const findHidden = () => page.evaluate(() =>
+      [...document.querySelectorAll('form [role=alert]')].flatMap((problem) => {
+        const field = document.querySelector(`[aria-describedby="${problem.id}"]`);
+        if (!field) return [`${problem.textContent} has no field`];
+        const [text, box] = [problem.getBoundingClientRect(), field.getBoundingClientRect()];
+        const isNext = text.top >= box.bottom && text.top - box.bottom < 20;
+        const isInside = box.top >= 0 && text.bottom <= innerHeight;
+        const isOnTop = document.elementFromPoint(text.left + 5, text.top + 5) === problem;
+        return isNext && isInside && isOnTop ? [] : [`${problem.textContent}: ${box.top} to ${text.bottom}`];
+      }));
+    const alerts = page.getByRole('alert');
+
+    await page.getByRole('button', { name: 'Join room' }).click();
+    assert.equal(await alerts.count(), 2); // the name and the code
+    assert.deepEqual(await findHidden(), []);
+
+    await page.getByLabel('Your name').fill('Rin');
+    await page.getByLabel('Have a room code?').fill(roomCode);
+    await page.getByRole('button', { name: 'Join room' }).click();
+    await alerts.getByText('There is no room with that code.').waitFor(); // the server's answer
+    assert.equal(await alerts.count(), 1);
+    assert.deepEqual(await findHidden(), []);
+
+    await page.getByLabel('Your name').fill('');
+    await page.getByRole('button', { name: 'Create room' }).click();
+    await alerts.getByText('Your name must have 2 to 16 characters.').waitFor();
+    assert.deepEqual(await findHidden(), []);
+  });
+}

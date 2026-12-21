@@ -55,7 +55,7 @@ export function ResultsPage({ state, results, myId, hasJustEnded }: ResultsPageP
                 }}
                 className={`${tile} ${winnerIds.includes(playerId) ? 'py-2.5 tablet:py-4' : 'py-1.5 tablet:py-2'} ${playerId === shownId ? 'border-purple bg-purple text-bg' : 'border-text bg-transparent text-text hover:border-highlight hover:text-highlight'}`}
               >
-                <span className={`block font-display leading-[1.1] whitespace-nowrap ${winnerIds.includes(playerId) ? 'text-[min(44px,20cqw)]' : 'text-[min(30px,20cqw)]'}`}>
+                <span className={`block font-display leading-[1.1] whitespace-nowrap ${winnerIds.includes(playerId) ? 'text-[clamp(13px,20cqw,44px)]' : 'text-[clamp(13px,20cqw,30px)]'}`}>
                   {describeScore(score, rank)}
                   {score !== null && <span className="sr-only"> points</span>}
                 </span>
@@ -70,7 +70,7 @@ export function ResultsPage({ state, results, myId, hasJustEnded }: ResultsPageP
         {/* The full name, because a long one doesn't fit on its button. */}
         <div className="mt-2.5 text-[14px] leading-tight text-text-2 desktop:mt-4 desktop:text-[16px]">
           <h2 className="m-0 mr-2 inline font-body text-[length:inherit] font-bold text-text" aria-live="polite">
-            {shownId === myId ? 'Your cards' : `${nameOf(shownId)}'s cards`}
+            {shownId === myId ? 'Your cards' : `${nameOf(shownId)}’s cards`}
           </h2>
           <p className="inline">Choose a player to see theirs.</p>
         </div>
@@ -103,7 +103,7 @@ function describeScore(score: number | null, rank: number | null): string {
 
 function describeEnd({ endReason }: Results, winners: string[]): { title: string; text: string } {
   if (endReason === 'abandoned') return { title: 'Nobody wins', text: 'Everyone left the match.' };
-  if (winners.length > 1) return { title: "It's a draw", text: `${winners.slice(0, -1).join(', ')} and ${winners.at(-1)} have the same score.` };
+  if (winners.length > 1) return { title: 'It’s a draw', text: `${winners.slice(0, -1).join(', ')} and ${winners.at(-1)} have the same score.` };
   const [winner = ''] = winners;
   const title = winner === 'You' ? 'You win' : `${winner} wins`;
   return { title, text: endReason === 'walkover' ? 'Everyone else left, so there are no scores.' : '' };

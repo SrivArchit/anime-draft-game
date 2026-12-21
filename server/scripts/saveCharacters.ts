@@ -84,13 +84,14 @@ export async function saveCharacters(sheet: SheetCharacter[], uploadImage: Uploa
 }
 
 /** Uploads an image only if it is new, or if its link or file changed. */
-async function resolveImage(
-  { slug, imageSource }: SheetCharacter,
-  current: CharacterRecord | undefined,
+export async function resolveImage(
+  { slug, imageSource }: Pick<SheetCharacter, 'slug' | 'imageSource'>,
+  current: Pick<CharacterRecord, 'image'> | undefined,
   uploadImage: UploadImage | null,
+  imagesFolder?: string,
 ): Promise<CharacterRecord['image']> {
   if (uploadImage === null) return { url: imageSource, publicId: null, sourceUrl: imageSource };
-  const { from, sourceUrl } = await findImage(imageSource);
+  const { from, sourceUrl } = await findImage(imageSource, imagesFolder);
   if (current && current.image.publicId !== null && current.image.sourceUrl === sourceUrl) return current.image;
   return { ...(await uploadImage(from, slug)), sourceUrl };
 }

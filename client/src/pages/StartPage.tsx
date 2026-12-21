@@ -1,4 +1,5 @@
-import { useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
+import type { ErrorCode } from '@anime-draft/shared';
+import { useLayoutEffect, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { ActionButton } from '../components/ActionButton.tsx';
 import { CardHand } from '../components/CardHand.tsx';
@@ -11,14 +12,31 @@ import { useSpot } from '../scene/useSpot.ts';
 
 const nameField = 'username';
 const codeField = 'room-code';
+/** The server's answers that are about the room code. */
+const aboutTheCode: (ErrorCode | null)[] = ['ROOM_NOT_FOUND', 'ROOM_FULL', 'GAME_ALREADY_STARTED'];
 
 export function StartPage() {
   const { isConnected, inviteCode, createRoom, joinRoom, dropInvite } = useRoom();
   const [username, setUsername] = useState('');
   const [typedCode, setTypedCode] = useState('');
   const [problems, setProblems] = useState(noProblems);
-  const { problem, run } = useAction();
+  const { problem, code: errorCode, run } = useAction();
+  const form = useRef<HTMLFormElement>(null);
   const roomCode = inviteCode || typedCode;
+
+  // Every problem stands next to the field it is about. The rest go to the end of the form.
+  const isAboutName = errorCode === 'USERNAME_TAKEN';
+  const isAboutCode = !inviteCode && aboutTheCode.includes(errorCode); // an invite has no code field
+  const nameProblem = problems.username ?? (isAboutName ? problem : null);
+  const codeProblem = problems.roomCode ?? (isAboutCode ? problem : null);
+  const otherProblem = isAboutName || isAboutCode ? null : problem;
+
+  // On a small screen, or with the keyboard open, a new text can be outside the window.
+  // The first one is moved into view last, in case they don't all fit.
+  useLayoutEffect(() => {
+    const texts = [...(form.current?.querySelectorAll('[role=alert]') ?? [])];
+    for (const text of texts.reverse()) text.scrollIntoView({ block: 'nearest' });
+  }, [problems, problem]);
 
   function create() {
     const found = checkCreate(username);
@@ -79,8 +97,8 @@ export function StartPage() {
             'Draw a character, take one attribute, and build a fighter better than your friends’.'
           )}
         </p>
-        <form onSubmit={submit} noValidate className="punched mt-3 w-full max-w-[560px] rounded-[3px] bg-card px-5 pt-6 pb-5 text-left">
-          <Field id={nameField} label="Your name" problem={problems.username} value={username} onChange={setUsername} autoComplete="nickname">
+        <form ref={form} onSubmit={submit} noValidate className="punched mt-3 w-full max-w-[560px] rounded-[3px] bg-card px-5 pt-6 pb-5 text-left">
+          <Field id={nameField} label="Your name" problem={nameProblem} value={username} onChange={setUsername} autoComplete="nickname">
             {inviteCode ? (
               <ActionButton type="submit" disabled={!isConnected}>
                 Join room
@@ -101,14 +119,14 @@ export function StartPage() {
               </div>
             </>
           ) : (
-            <Field id={codeField} label="Have a room code?" isDivider problem={problems.roomCode} value={typedCode} onChange={setTypedCode} autoComplete="off" autoCapitalize="characters" spellCheck={false}>
+            <Field id={codeField} label="Have a room code?" isDivider problem={codeProblem} value={typedCode} onChange={setTypedCode} autoComplete="off" autoCapitalize="characters" spellCheck={false}>
               <ActionButton type="submit" outlined disabled={!isConnected}>
                 Join room
               </ActionButton>
             </Field>
           )}
-          <div className="text-highlight not-empty:mt-3">
-            <Problem text={problem} />
+          <div className="text-highlight not-empty:mt-3 *:scroll-mb-3">
+            <Problem text={otherProblem} />
           </div>
         </form>
         <div className="mt-1 tablet:mt-2">
@@ -152,9 +170,9 @@ function Field({ id, label, isDivider = false, problem, onChange, children, ...i
   );
 }
 
-/** What is wrong with the field above it. */
+/** What is wrong with the field above it. When it moves into view, the margins bring the field along. */
 const FieldProblem = ({ id, text }: { id: string; text: string | null }) => (
-  <div className="text-[15px] text-highlight not-empty:mt-2">
+  <div className="text-[15px] text-highlight not-empty:mt-2 *:scroll-mt-20 *:scroll-mb-3">
     <Problem id={`${id}-problem`} text={text} />
   </div>
 );

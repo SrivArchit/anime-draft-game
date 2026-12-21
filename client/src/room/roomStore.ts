@@ -69,8 +69,8 @@ const done: ActionResult = { ok: true };
 const failed = (message: string): ActionResult => ({ ok: false, code: null, message });
 
 export const messages = {
-  notConnected: "You're not connected. Try again in a moment.",
-  noReply: "The server didn't answer. Try again.",
+  notConnected: 'You’re not connected. Try again in a moment.',
+  noReply: 'The server didn’t answer. Try again.',
   noCategory: 'Choose at least one anime.',
 };
 

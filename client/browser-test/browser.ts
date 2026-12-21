@@ -87,8 +87,9 @@ export async function startChrome() {
   });
 
   /** One browser window. Its tabs each have their own sessionStorage, so each can be a player. */
-  async function openWindow(): Promise<BrowserContext> {
-    const context = await browser.newContext({ viewport: { width: 360, height: 740 } });
+  /** `isTouch` is a phone or a tablet, where a finger is the pointer. */
+  async function openWindow({ isTouch = false } = {}): Promise<BrowserContext> {
+    const context = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: isTouch, hasTouch: isTouch });
     windows.add(context);
     context.on('close', () => void windows.delete(context));
     context.setDefaultTimeout(15_000);

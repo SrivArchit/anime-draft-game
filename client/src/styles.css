@@ -57,6 +57,10 @@
   --breakpoint-desktop: 1024px;
 }
 
+/* A phone held sideways. The rows of a tablet don't fit in its height. It is the last
+   variant, so its classes win over those of tablet. */
+@custom-variant short (@media (width >= 620px) and (width < 1024px) and (height < 500px));
+
 @layer base {
   body {
     background: var(--bg);
@@ -71,6 +75,7 @@
   h3 {
     font-family: var(--font-display);
     line-height: 1.1;
+    text-wrap: balance;
   }
 
   :focus-visible {

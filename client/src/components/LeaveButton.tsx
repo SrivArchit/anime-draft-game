@@ -12,8 +12,8 @@ export function findLeaveWarning({ status, selections, attributes }: RoomState, 
   if (status !== 'in_progress') return null;
   const picks = selections.filter(({ playerId }) => playerId === myId).length;
   return picks === attributes.length
-    ? "You'll still be ranked, but you can't come back to see the results."
-    : "You'll forfeit and can't come back.";
+    ? 'You’ll still be ranked, but you can’t come back to see the results.'
+    : 'You’ll forfeit and can’t come back.';
 }
 
 type LeaveButtonProps = {

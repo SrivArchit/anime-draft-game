@@ -54,7 +54,7 @@ function Arc({ cards, keepElement }: ArcProps) {
   return (
     <div
       aria-hidden
-      className="pointer-events-none absolute inset-x-0 top-0 [--width:min(19vw,17svh)] desktop:[--width:min(13vw,17svh)]"
+      className="pointer-events-none absolute inset-x-0 top-0 [--width:min(19vw,17svh)] short:[--width:74px] desktop:[--width:min(13vw,17svh)]"
       style={{ height: `${horizon * 100}svh` }}
     >
       {cards.map(({ character, attribute, isLoaded }, place) => {
@@ -68,9 +68,9 @@ function Arc({ cards, keepElement }: ArcProps) {
           <div key={place} data-card className="@container absolute w-(--width) perspective-[600px]" style={style}>
             <div
               ref={keepElement?.(place)}
-              className="punched flex flex-col items-center gap-1 border border-line-2 bg-card p-[5px] pt-[15px] text-center leading-[1.15] max-tablet:[--hole-gap:17px] max-tablet:[--hole-top:5px] max-tablet:[--hole:7px] tablet:gap-1.5 tablet:p-1.5 tablet:pt-[21px]"
+              className="punched flex flex-col items-center gap-1 border border-line-2 bg-card p-[5px] pt-[15px] text-center leading-[1.15] max-tablet:[--hole-gap:17px] max-tablet:[--hole-top:5px] max-tablet:[--hole:7px] tablet:gap-1.5 tablet:p-1.5 tablet:pt-[21px] short:gap-1 short:px-[3px] short:pt-[15px] short:pb-[3px] short:[--hole-gap:17px] short:[--hole-top:5px] short:[--hole:7px]"
             >
-              <div className="aspect-square w-full">
+              <div className="aspect-square w-full short:aspect-[4/3]">
                 {character ? (
                   <CharacterPicture character={character} shape="face" isLoaded={isLoaded} />
                 ) : (
@@ -81,7 +81,7 @@ function Arc({ cards, keepElement }: ArcProps) {
               </div>
               {/* Two lines of space for every name, so that all cards are equally tall. */}
               {character && (
-                <div className="grid h-[2.3em] w-full place-items-center text-[clamp(13px,calc(var(--width)*0.115),16px)] font-bold max-tablet:hidden">
+                <div className="grid h-[2.3em] w-full place-items-center text-[clamp(13px,calc(var(--width)*0.115),16px)] font-bold max-tablet:hidden short:hidden">
                   <span className="line-clamp-2">{character.name}</span>
                 </div>
               )}

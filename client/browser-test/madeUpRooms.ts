@@ -42,7 +42,7 @@ export function makeConfig(count: number): PublicConfig {
 
 const characters = [
   ['Nico Robin', 'One Piece', 'Devil Child'],
-  ['Bertholdt Hoover (Colossal Titan)', 'Attack on Titan', "Humanity's Greatest Enemy"],
+  ['Bertholdt Hoover (Colossal Titan)', 'Attack on Titan', 'Humanity’s Greatest Enemy'],
   ['Tony Tony Chopper', 'One Piece', 'Cotton Candy Lover'],
   ['L', 'Death Note', ''],
   ['Minato Namikaze', 'Naruto', 'Yellow Flash'],

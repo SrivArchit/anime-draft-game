@@ -42,7 +42,7 @@ export function HostSettings({ state: { settings, players }, config }: Props) {
       <Problem text={problem} />
 
       <div role="group" aria-labelledby="anime-label" className={tallRow}>
-        <span id="anime-label" className="font-bold tablet:py-1">
+        <span id="anime-label" className="font-bold tablet:py-1 pointer-coarse:tablet:py-3">
           Anime
         </span>
         <div>
@@ -56,7 +56,7 @@ export function HostSettings({ state: { settings, players }, config }: Props) {
             </Chip>
             {animeCategories.map(({ key, name, characterCount }) => (
               <Chip key={key} isTicked={chosen.includes(key)} isDisabled={!isConnected} onToggle={() => toggle(key)}>
-                {name} <span className="font-medium opacity-75">({characterCount})</span>
+                {name} <span className="font-medium">({characterCount})</span>
               </Chip>
             ))}
           </div>
@@ -98,7 +98,7 @@ function Choice({ label, unit, options, value, isAllowed, onChoose }: ChoiceProp
         {options.map((option) => (
           <label
             key={option}
-            className="relative grid h-9 min-w-14 place-items-center px-4 font-bold outline-offset-3 outline-highlight not-has-disabled:not-has-checked:hover:bg-mute has-checked:bg-purple has-checked:text-bg has-focus-visible:z-10 has-focus-visible:outline-3 has-disabled:opacity-50 max-tablet:h-11"
+            className="relative grid h-9 min-w-14 place-items-center px-4 font-bold outline-offset-3 outline-highlight not-has-disabled:not-has-checked:hover:bg-mute has-checked:bg-purple has-checked:text-bg has-focus-visible:z-10 has-focus-visible:outline-3 has-disabled:opacity-50 max-tablet:h-11 pointer-coarse:h-11"
           >
             <input
               type="radio"
@@ -123,7 +123,7 @@ type ChipProps = { isTicked: boolean; isDisabled: boolean; onToggle: () => void;
 /** A checkbox that looks like a chip. It has a purple edge and fill while it is chosen. */
 function Chip({ isTicked, isDisabled, onToggle, children }: ChipProps) {
   return (
-    <label className="relative flex h-7 items-center rounded-[3px] border-[1.5px] border-line px-2 text-[14px] font-bold text-text-2 outline-offset-2 outline-highlight not-has-disabled:not-has-checked:hover:bg-mute has-checked:border-purple has-checked:bg-purple/25 has-checked:text-text has-focus-visible:outline-3 has-disabled:opacity-50 max-tablet:h-10 max-tablet:px-3 max-tablet:text-[15px]">
+    <label className="relative flex h-7 items-center rounded-[3px] border-[1.5px] border-line px-2 text-[14px] font-bold text-text-2 outline-offset-2 outline-highlight not-has-disabled:not-has-checked:hover:bg-mute has-checked:border-purple has-checked:bg-purple/25 has-checked:text-text has-focus-visible:outline-3 has-disabled:opacity-50 max-tablet:h-11 max-tablet:px-3 pointer-coarse:h-11 pointer-coarse:px-3 max-tablet:text-[15px]">
       <input
         type="checkbox"
         checked={isTicked}

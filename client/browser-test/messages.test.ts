@@ -44,7 +44,7 @@ test('every error code shows its text, and no answer has a text too', limit, asy
 
   nextCode = null;
   await button(page, 'Create room').click();
-  await sees(page, "The server didn't answer. Try again.");
+  await sees(page, "The server didn’t answer. Try again.");
   await page.close();
 });
 
@@ -60,7 +60,7 @@ test('every ending has its own text, and a way back to the start', limit, async 
     await page.goto(home);
     await page.evaluate((saved) => sessionStorage.setItem('anime-draft-session', saved), JSON.stringify(session));
     await page.reload();
-    await heading(page, "You're no longer in this room").waitFor();
+    await heading(page, "You’re no longer in this room").waitFor();
     texts.add(await page.getByRole('main').innerText());
     assert.equal(await page.evaluate(() => sessionStorage.length), 0, 'the session must be deleted');
     await button(page, 'Back to start').click();
@@ -68,5 +68,5 @@ test('every ending has its own text, and a way back to the start', limit, async 
     await page.close();
   }
   assert.equal(texts.size, 4);
-  assert.ok([...texts].some((text) => text.includes("We couldn't find your seat. The room may have closed.")));
+  assert.ok([...texts].some((text) => text.includes("We couldn’t find your seat. The room may have closed.")));
 });
