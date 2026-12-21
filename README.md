@@ -18,12 +18,35 @@ You need [Node.js](https://nodejs.org) 22.18 or newer. Run every command in this
 ## Play with a phone
 
 1. Connect the phone to the same Wi-Fi as the PC.
-2. Run `npm run dev:phone` instead of `npm run dev`.
+2. Run `npm run dev:phone` instead of `npm run dev`. It builds the page first, so restart it after you change code.
 3. Open the address it prints, such as `http://192.168.1.5:5173`, on the PC **and** on the phone. Don't use `localhost` on the PC, because its invite links don't work on the phone.
 
 If the phone can't open it, Windows Firewall is probably blocking Node. Use this only on a network you trust, because everyone on it can open the page.
 
 The sample doesn't need Cloudinary. Your own sheet does: copy the API environment variable from the Cloudinary dashboard into `CLOUDINARY_URL`.
+
+## Play with a friend far away
+
+A Cloudflare quick tunnel gives the page a public address while it runs. It is free and needs no account. Install [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) once.
+
+1. Start the game in this folder:
+
+   ```
+   npm run dev:phone
+   ```
+
+2. Start the tunnel in a second terminal:
+
+   ```
+   cloudflared tunnel --url http://localhost:5173
+   ```
+
+3. Wait for "Registered tunnel connection", then scroll up to the address that ends in `.trycloudflare.com`. Open it on the PC, create the room there, and send your friend the invite link.
+
+Keep both terminals open and the PC awake. Afterwards, press Ctrl+C in both, because anyone with the address can open the page. A new tunnel gets a new address, and nobody can return to their seat from it.
+
+- **Error 522:** Cloudflare has a bad route to your tunnel. On the PC, open http://localhost:5173 instead, and send your friend the tunnel's address and the room code. An invite link from `localhost` works only on the PC. If your friend gets the error, they can switch between Wi-Fi and mobile data.
+- **"Blocked request":** `npm run dev` is running instead of `npm run dev:phone`. Don't change its settings to let people in: it hands out the project's files, including the hidden ratings.
 
 ## Your character sheet
 
@@ -49,6 +72,7 @@ Columns: `Id`, `Anime Name`, `Name`, `Title`, `Strength`, `Speed`, `Durability`,
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Starts the server and the page, and restarts them when you edit code |
+| `npm run dev:phone` | Starts the server and the finished page, for phones and for a friend far away |
 | `npm test` | Runs the tests |
 | `npm run test:browser` | Plays the game in real Chrome. Takes about 2 minutes |
 | `npm run screens` | Takes a picture of every page at five sizes |

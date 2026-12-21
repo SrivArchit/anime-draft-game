@@ -23,7 +23,7 @@ test('an invite link gives its room code, and other addresses give none', () => 
 
 test('only an address of this computer gets the warning about the invite link', () => {
   for (const name of ['localhost', '127.0.0.1', '[::1]']) assert.equal(isOnlyThisComputer(name), true);
-  for (const name of ['192.168.29.106', 'anime.example', 'localhost.example']) assert.equal(isOnlyThisComputer(name), false);
+  for (const name of ['192.168.29.106', 'two-words.trycloudflare.com', 'anime.example', 'localhost.example']) assert.equal(isOnlyThisComputer(name), false);
 });
 
 test('the form accepts and refuses the same names as the server, and says why', () => {

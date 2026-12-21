@@ -3,10 +3,13 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 
-/** For npm run dev:phone. An invite link made at localhost would lead nowhere on a phone. */
+/** Where npm run dev:phone serves the page. README.md names it in the tunnel's command. */
+const phonePort = 5173;
+
+/** For npm run dev:phone. An invite link made at localhost would lead nowhere for anyone else. */
 const explainPhoneAddress: Plugin = {
   name: 'explain-phone-address',
-  configureServer(server) {
+  configurePreviewServer(server) {
     const printUrls = server.printUrls;
     server.printUrls = () => {
       printUrls();
@@ -14,7 +17,9 @@ const explainPhoneAddress: Plugin = {
       if (addresses.length === 0) return;
       console.log('\n  To play with a phone on the same Wi-Fi, open this address on the phone AND on this PC:');
       for (const address of addresses) console.log(`    ${address}`);
-      console.log("  Don't use localhost on this PC. Its invite links don't work on the phone.\n");
+      console.log('\n  To play with someone far away, run this in a second terminal. Open its address on this PC too:');
+      console.log(`    cloudflared tunnel --url http://localhost:${phonePort}`);
+      console.log("\n  Don't use localhost on this PC. Its invite links work for nobody else.\n");
     };
   },
 };
@@ -35,6 +40,19 @@ export default defineConfig(({ mode }) => {
       proxy: {
         '/api': server,
         '/socket.io': { target: server, ws: true },
+      },
+    },
+    // Only npm run dev:phone uses this. It serves the built page to other people's devices.
+    // Never let them reach the dev server above: it hands out this project's files, and so
+    // the sheet with the ratings. It also reloads the page after a lost connection.
+    preview: {
+      port: phonePort,
+      strictPort: true, // on another port, the tunnel would lead to some other program
+      allowedHosts: ['.trycloudflare.com'],
+      proxy: {
+        '/api': server,
+        // xfwd adds the address of whoever connected, so that players don't share one limit.
+        '/socket.io': { target: server, ws: true, xfwd: true },
       },
     },
   };

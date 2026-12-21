@@ -11,10 +11,11 @@ import { join } from 'node:path';
 import { after, afterEach } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium, type BrowserContext, type Page } from 'playwright-core';
-import { createServer } from 'vite';
+import { build, createServer, preview } from 'vite';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const serverFile = fileURLToPath(new URL('./gameServer.ts', import.meta.url));
+const phoneSettings = fileURLToPath(new URL('../../server/phone.env', import.meta.url));
 const failures = fileURLToPath(new URL('./failures', import.meta.url));
 const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
 
@@ -23,6 +24,8 @@ type EndedTest = { name: string; passed: boolean; error: Error | null };
 
 /** Chrome opens this name on this computer, but treats it like any plain http address, as it would 192.168.x.x. */
 export const phoneHost = 'phone.test';
+/** The same for an address like the ones that a Cloudflare quick tunnel gets. */
+export const tunnelHost = 'made-up-words.trycloudflare.com';
 
 /** Serves the page, and passes requests on to a game server at this port. */
 export async function startPage(gamePort: number): Promise<number> {
@@ -39,12 +42,28 @@ export async function startPage(gamePort: number): Promise<number> {
   return port;
 }
 
-export async function startGameServer() {
+/** Builds the page and serves it as npm run dev:phone does. */
+export async function startPhonePage(gamePort: number): Promise<number> {
+  process.env.PORT = String(gamePort);
+  const outDir = await mkdtemp(join(tmpdir(), 'anime-draft-page-')); // someone may be playing from client/dist
+  const config = { root, configFile: join(root, 'vite.config.ts'), logLevel: 'silent', build: { outDir, emptyOutDir: true } } as const;
+  await build(config);
+  const vite = await preview({ ...config, preview: { host: '127.0.0.1', port: 5_400, strictPort: false } });
+  after(async () => {
+    await vite.close();
+    await rm(outDir, { recursive: true, force: true, maxRetries: 5 });
+  });
+  const { port } = vite.httpServer.address() as { port: number };
+  return port;
+}
+
+/** `isPhoneMode` gives the server the settings of npm run dev:phone. */
+export async function startGameServer({ isPhoneMode = false } = {}) {
   const folder = await mkdtemp(join(tmpdir(), 'anime-draft-browser-'));
   let child: ChildProcess | null = null;
 
   async function start(port = 0): Promise<number> {
-    const started = spawn(process.execPath, [serverFile, folder, String(port)]);
+    const started = spawn(process.execPath, [...(isPhoneMode ? [`--env-file=${phoneSettings}`] : []), serverFile, folder, String(port)]);
     child = started;
     let output = '';
     started.stderr.on('data', (data: Buffer) => void (output += data.toString()));
@@ -74,7 +93,7 @@ export async function startGameServer() {
 }
 
 export async function startChrome() {
-  const browser = await chromium.launch({ channel: 'chrome', args: [`--host-resolver-rules=MAP ${phoneHost} 127.0.0.1`] });
+  const browser = await chromium.launch({ channel: 'chrome', args: [`--host-resolver-rules=MAP ${phoneHost} 127.0.0.1,MAP ${tunnelHost} 127.0.0.1`] });
   after(() => browser.close());
   const problems: string[] = [];
   const windows = new Set<BrowserContext>();
@@ -86,8 +105,10 @@ export async function startChrome() {
     for (const window of windows) await window.close();
   });
 
-  /** One browser window. Its tabs each have their own sessionStorage, so each can be a player. */
-  /** `isTouch` is a phone or a tablet, where a finger is the pointer. */
+  /**
+   * One browser window. Its tabs each have their own sessionStorage, so each can be a player.
+   * `isTouch` is a phone or a tablet, where a finger is the pointer.
+   */
   async function openWindow({ isTouch = false } = {}): Promise<BrowserContext> {
     const context = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: isTouch, hasTouch: isTouch });
     windows.add(context);

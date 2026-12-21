@@ -13,7 +13,7 @@
   ],
   "scripts": {
     "dev": "concurrently -k -n server,client -c blue,magenta \"npm run dev -w server\" \"npm run dev -w client\"",
-    "dev:phone": "concurrently -k -n server,client -c blue,magenta \"npm run dev -w server\" \"npm run dev:phone -w client\"",
+    "dev:phone": "concurrently -k -n server,client -c blue,magenta \"npm run dev:phone -w server\" \"npm run dev:phone -w client\"",
     "test": "npm test -w server && npm test -w client",
     "test:browser": "npm run test:browser -w client",
     "screens": "npm run screens -w client --",

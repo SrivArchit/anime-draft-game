@@ -2,6 +2,7 @@
 // MongoDB, so a test can kill this process and start it again.
 
 import { attributes } from '../../server/src/config/game.ts';
+import { readTrustedProxies } from '../../server/src/config/env.ts';
 import { startServer } from '../../server/src/startServer.ts';
 import { makeFileDatabase } from '../../server/test/restart/fileDatabase.ts';
 
@@ -27,5 +28,5 @@ const catalogue = {
 };
 
 const database = { ...makeFileDatabase(folder), loadCatalogue: async () => catalogue };
-const server = await startServer({ host: '127.0.0.1', port: Number(port), database, trustedProxies: null });
+const server = await startServer({ host: '127.0.0.1', port: Number(port), database, trustedProxies: readTrustedProxies() });
 console.log(`ready ${server.port}`);

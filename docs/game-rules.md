@@ -587,6 +587,7 @@ The numbers are in `config/game.ts`. Each count starts with the first event and 
 - **What counts as one address:** one IPv4 address, or one IPv6 /64 block, which is normally one home or network. An IPv4 address written as `::ffff:203.0.113.5` is turned into plain IPv4 first. Otherwise all IPv4 players would share one count.
 - **Behind a hosting proxy:** anyone can send a forwarded header with any address in it. The server ignores it unless the connection comes from a proxy named in `TRUSTED_PROXY`, a comma-separated list of addresses and ranges. It then reads the header from the right and takes the first address that isn't a trusted proxy. If the header is missing or broken, it uses the connection's own address. A header that can't be read also gives one warning in the log, without the address.
 - **A missing setting:** if a forwarded header arrives and `TRUSTED_PROXY` isn't set, the server warns once in its log.
+- **In `npm run dev:phone`:** everyone reaches the server through Vite, which runs on the same computer. So `server/phone.env` trusts only this computer, and Vite adds the address it saw. Players who come through a Cloudflare tunnel then each count by their own address.
 - **Memory:** ended counts are deleted once a minute. Addresses are never saved or logged.
 
 ## Scoring, results and hidden ratings
