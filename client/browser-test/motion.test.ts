@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import type { Page } from 'playwright-core';
-import { button, findActive, heading, pickSection, startChrome, startGameServer, startPage, until } from './browser.ts';
+import { button, findActive, heading, pickSection, startChrome, startGameServer, startPage, resize, until } from './browser.ts';
 
 const game = await startGameServer();
 const home = `http://localhost:${await startPage(await game.start())}`;
@@ -94,7 +94,7 @@ async function pick(pages: Page[]): Promise<string> {
 test('a taken card flies to the right place on every page, and never holds up the next turn', limit, async () => {
   const pages = await openMatch();
   for (const [turn, [width, height]] of ([[1528, 732], [1280, 800], [768, 1024], [390, 664]] as const).entries()) {
-    for (const page of pages) await page.setViewportSize({ width, height });
+    for (const page of pages) await resize(page, width, height);
     const character = await pages[0]!.locator('article h3').first().innerText();
     const attribute = await pick(pages);
     for (const page of pages) {

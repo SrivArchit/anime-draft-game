@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { after, afterEach, test } from 'node:test';
 import type { Page } from 'playwright-core';
 import { Server } from 'socket.io';
-import { button, noSidewaysScroll, sees, startChrome, startPage, turnOffWebgl, until } from './browser.ts';
+import { button, noSidewaysScroll, sees, startChrome, startPage, turnOffWebgl, resize, until } from './browser.ts';
 import { makeConfig, makeShowcase, roomCode } from './madeUpRooms.ts';
 
 /** Every request that the page sent. The answer is always no. */
@@ -60,7 +60,7 @@ for (const [layout, path] of [['without', '/'], ['with', `/room/${roomCode}`]] a
     for (const [width, height] of sizes) {
       const size = `at ${width} x ${height}`;
       const isPhone = width < 620;
-      await page.setViewportSize({ width, height });
+      await resize(page, width, height);
       await until(`the right number of cards ${size}`, async () => (await cards(page).count()) === (width < 1024 ? 5 : 7));
       await noSidewaysScroll(page);
       // The horizon moves a moment after the window changed.
@@ -99,7 +99,7 @@ test('each card shows a character and an attribute, and no text is cut off', lim
   const page = await openPage({ isStill: true });
   const names = makeConfig(10).attributes.map(({ name }) => name);
   for (const [width, height] of sizes) {
-    await page.setViewportSize({ width, height });
+    await resize(page, width, height);
     const isPhone = width < 620;
     await until('the cards', async () => (await cards(page).count()) === (width < 1024 ? 5 : 7));
     const smallest = await page.evaluate(() => {
@@ -130,7 +130,7 @@ test('each card shows a character and an attribute, and no text is cut off', lim
 
 test('one card at a time changes, and none with reduced motion', limit, async () => {
   for (const isStill of [false, true]) {
-    const page = await openPage({ isStill, before: (opening) => opening.setViewportSize({ width: 1280, height: 800 }) });
+    const page = await openPage({ isStill, before: (opening) => resize(opening, 1280, 800) });
     const first = await texts(page);
     await page.waitForTimeout(5_500);
     const second = await texts(page);
@@ -142,7 +142,7 @@ test('one card at a time changes, and none with reduced motion', limit, async ()
 test('without enough characters, the cards show attributes', limit, async () => {
   for (const characters of [0, 4]) {
     const page = await openPage({ characters });
-    await page.setViewportSize({ width: 1280, height: 800 });
+    await resize(page, 1280, 800);
     await until('7 cards', async () => (await cards(page).count()) === 7);
     const expected = makeConfig(10).attributes.slice(0, 7).map(({ name, kanji }) => `${kanji}\n${name}`);
     assert.deepEqual((await texts(page)).map((text) => text.replace(/\n+/g, '\n')), expected);
@@ -196,7 +196,7 @@ test('Enter means the button that a player expects', limit, async () => {
 
 test('with a wrong invite link, "Use a different code" opens the normal form', limit, async () => {
   const page = await openPage({ path: `/room/${roomCode}` });
-  await page.setViewportSize({ width: 390, height: 664 });
+  await resize(page, 390, 664);
   await noSidewaysScroll(page);
   assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), 'it must still fit');
   await button(page, 'Use a different code').click();

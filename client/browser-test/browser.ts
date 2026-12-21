@@ -5,17 +5,21 @@
 
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after } from 'node:test';
+import { after, afterEach } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium, type BrowserContext, type Page } from 'playwright-core';
 import { createServer } from 'vite';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const serverFile = fileURLToPath(new URL('./gameServer.ts', import.meta.url));
+const failures = fileURLToPath(new URL('./failures', import.meta.url));
 const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+
+/** A test that has ended. Node gives these two fields, but its types don't have them yet. */
+type EndedTest = { name: string; passed: boolean; error: Error | null };
 
 /** Chrome opens this name on this computer, but treats it like any plain http address, as it would 192.168.x.x. */
 export const phoneHost = 'phone.test';
@@ -73,10 +77,20 @@ export async function startChrome() {
   const browser = await chromium.launch({ channel: 'chrome', args: [`--host-resolver-rules=MAP ${phoneHost} 127.0.0.1`] });
   after(() => browser.close());
   const problems: string[] = [];
+  const windows = new Set<BrowserContext>();
+
+  // A failed test stops before it closes its window, so its pages are still as they were.
+  afterEach(async (context) => {
+    const test = context as unknown as EndedTest;
+    if (!test.passed) await saveFailure(test, [...windows].flatMap((window) => window.pages()));
+    for (const window of windows) await window.close();
+  });
 
   /** One browser window. Its tabs each have their own sessionStorage, so each can be a player. */
   async function openWindow(): Promise<BrowserContext> {
     const context = await browser.newContext({ viewport: { width: 360, height: 740 } });
+    windows.add(context);
+    context.on('close', () => void windows.delete(context));
     context.setDefaultTimeout(15_000);
     await context.route('https://example.com/**', (route) => route.fulfill({ contentType: 'image/png', body: pixel }));
     context.on('page', (page) => {
@@ -91,6 +105,25 @@ export async function startChrome() {
     return context;
   }
   return { openWindow, problems };
+}
+
+/** Keeps the error, and for every open page its picture, address and window size, in browser-test/failures. */
+async function saveFailure({ name, error }: EndedTest, pages: Page[]): Promise<void> {
+  const time = new Date().toISOString().slice(0, 19).replaceAll(':', '-');
+  const file = join(failures, `${time} ${name.replace(/[^a-z0-9]+/gi, '-').slice(0, 60)}`);
+  const cause = error?.cause instanceof Error ? error.cause : error;
+  const lines = [name, '', cause?.stack ?? String(cause), ''];
+  await mkdir(failures, { recursive: true });
+  for (const [index, page] of pages.entries()) {
+    const size = page.viewportSize();
+    lines.push(`Page ${index + 1}: ${size?.width} x ${size?.height}, ${page.url()}`);
+    // A page that crashed has no picture, but the error must still be saved.
+    await page.screenshot({ path: `${file} page-${index + 1}.png`, timeout: 5_000 }).catch((problem: unknown) => {
+      lines.push(`No picture: ${String(problem)}`);
+    });
+  }
+  await writeFile(`${file}.txt`, lines.join('\n'));
+  console.error(`Saved the failure in ${file}.txt`);
 }
 
 /** Runs inside the page, before its own code. The page then finds no WebGL, as on an old device. */
@@ -131,6 +164,22 @@ export async function until(what: string, isReady: () => Promise<boolean>, limit
     assert.ok(Date.now() < giveUpAt, `waited too long for ${what}`);
     await new Promise((resolve) => setTimeout(resolve, 30));
   }
+}
+
+/**
+ * Changes the window, and waits until the page has drawn itself in the new size. A test
+ * that measures sooner can find half of the old layout, but only on a busy computer.
+ */
+export async function resize(page: Page, width: number, height: number): Promise<void> {
+  await page.bringToFront(); // Chrome doesn't draw a tab behind another one
+  await page.setViewportSize({ width, height });
+  await page.evaluate(async ([wantedWidth, wantedHeight]) => {
+    const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    while (innerWidth !== wantedWidth || innerHeight !== wantedHeight) await nextFrame();
+    // The page hears about the new size just before a frame, so after two it has drawn it.
+    await nextFrame();
+    await nextFrame();
+  }, [width, height] as const);
 }
 
 export async function noSidewaysScroll(page: Page): Promise<void> {

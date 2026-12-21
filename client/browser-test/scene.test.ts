@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import type { BrowserContext, Page } from 'playwright-core';
-import { startChrome, startPage, until } from './browser.ts';
+import { startChrome, startPage, resize, until } from './browser.ts';
 
 const home = `http://localhost:${await startPage(1)}`; // no game server, so this is the start page
 const { openWindow, problems } = await startChrome();
@@ -67,7 +67,7 @@ test('with less motion, a sky where nothing happens is not drawn again', limit, 
   const page = await openSky(window);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await until('the sky to stand still', async () => (await countDrawings(page)) === 0);
-  await page.setViewportSize({ width: 800, height: 600 });
+  await resize(page, 800, 600);
   await until('the new size', () => page.evaluate(() => document.querySelector<HTMLCanvasElement>('[data-sky]')?.width === 800));
   await window.close();
 });

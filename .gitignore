@@ -14,3 +14,6 @@ server/data/images/
 
 # Made by npm run screens
 client/browser-test/screens/
+
+# Made when a browser test fails
+client/browser-test/failures/

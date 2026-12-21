@@ -19,6 +19,7 @@ import {
   turnOffWebgl,
   until,
   waitForPicks,
+  resize,
 } from './browser.ts';
 
 const game = await startGameServer();
@@ -445,7 +446,7 @@ test('the lobby fits a laptop window, and on a phone Start match is always on th
   await button(host, 'Start match').click();
   await sees(host, 'You need at least two players to start.'); // the panel is at its tallest with an error
   for (const [width, height] of [[1528, 732], [1280, 800], [1024, 768], [768, 1024], [390, 844], [390, 664], [360, 740]] as const) {
-    await host.setViewportSize({ width, height });
+    await resize(host, width, height);
     await noSidewaysScroll(host);
     const start = (await button(host, 'Start match').boundingBox())!;
     assert.ok(start.y >= 0 && start.y + start.height <= height, `Start match is outside the window at ${width} x ${height}`);
@@ -465,7 +466,7 @@ test('on a short phone, every setting in the lobby can stand clear above the Sta
   await button(host, 'Start match').click();
   await sees(host, 'You need at least two players to start.'); // makes the bar at the bottom taller
   for (const [width, height] of [[390, 664], [360, 740]] as const) {
-    await host.setViewportSize({ width, height });
+    await resize(host, width, height);
     const covered = await host.evaluate(() => {
       const start = [...document.querySelectorAll('button')].find((found) => found.textContent === 'Start match')!;
       const bar = start.closest('[class*=sticky]')!;
@@ -504,7 +505,7 @@ test('the draft never scrolls, and every attribute name fits in its slot', limit
   await page.waitForFunction(() => document.getAnimations().every(({ playState }) => playState !== 'running'));
   for (const [width, height] of [[1528, 732], [1280, 720], [1024, 768], [1920, 1080], [768, 1024], [390, 844], [390, 664], [360, 740]] as const) {
     const size = `at ${width} x ${height}`;
-    await page.setViewportSize({ width, height });
+    await resize(page, width, height);
     await noSidewaysScroll(page);
     const found = await page.evaluate(() => {
       const root = document.documentElement;
