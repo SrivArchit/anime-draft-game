@@ -82,6 +82,7 @@ Columns: `Id`, `Anime Name`, `Name`, `Title`, `Strength`, `Speed`, `Durability`,
 | `npm run characters:check` | Checks your sheet and changes nothing |
 | `npm run characters:import` | Uploads images and saves your sheet |
 | `npm run characters:sample` | Loads the sample characters |
+| `npm run characters:restore -- <file>` | Puts back a character backup from `server/data/backups/` |
 
 ## Folders
 

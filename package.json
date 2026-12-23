@@ -22,7 +22,8 @@
     "build": "npm run build -w client",
     "characters:check": "node server/scripts/import-characters.ts --check",
     "characters:import": "node server/scripts/import-characters.ts",
-    "characters:sample": "node server/scripts/import-characters.ts --file characters.sample.csv --no-upload"
+    "characters:sample": "node server/scripts/import-characters.ts --file characters.sample.csv --no-upload",
+    "characters:restore": "node server/scripts/import-characters.ts --restore"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

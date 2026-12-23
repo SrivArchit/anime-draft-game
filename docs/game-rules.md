@@ -330,7 +330,7 @@ A script reads the sheet as a CSV file, uploads the media to Cloudinary and save
 
 | Sheet column | Field | Rule |
 | --- | --- | --- |
-| Id | `slug` | Required, unique and never reused, such as `naruto-minato-namikaze` |
+| Id | `slug` | Required, unique and never reused, such as `naruto-minato-namikaze`. A normal import saves nothing if a saved Id now has a different anime or name. The one exception is below. |
 | Anime Name | `anime` | Required. The real anime, spelled the same way in every row. |
 | Name | `name` | Required. Two characters of one anime can't share a name, so add what sets them apart, such as Naruto Uzumaki (Hokage). |
 | Title | `title` | The column is required, but a character's title may be blank. Shown under the name on the card. It never affects the score. |
@@ -345,10 +345,29 @@ The script checks every row first and saves nothing if any row is wrong. Running
 The sheet is the source of truth, so always import all of it:
 
 - A character missing from the sheet is taken out of the game, but not deleted.
-- An image is uploaded again only when its Img Src or the file itself changes.
+- An image is uploaded again only when the picture itself changes. A file that only got a new name counts as unchanged, because files are compared by their contents.
+- Each uploaded picture is named `<Id>-<first 12 characters of its fingerprint>` in Cloudinary and never overwrites another. Pictures uploaded before December 2026 are named only by their old Id, so a new name can't match one of them either.
+- After the save, a replaced picture is deleted from Cloudinary, unless a character still uses it or an unfinished match shows it. The next import deletes those. A character taken out of the game keeps its picture.
 - If an image fails to upload, that character is skipped and listed, and the rest are saved.
+- The characters are saved together after the uploads. If an import stops before that, the next run finds the pictures it uploaded in Cloudinary by their names and doesn't upload them again.
 - A straight apostrophe in a name, title or anime name becomes the curly one (’) that the page uses everywhere.
 - Video and sound links are skipped until entry effects are built.
+
+### One-time Id change (December 2026)
+
+The sheet was renumbered once, and the new Ids 1 to 94 already belonged to other characters. Old Id 1 was Frieza, for example, and new Id 1 is Akame. This was a one-time exception to "never reused", run with `npm run characters:import -- --change-ids`. `npm run characters:check -- --change-ids` was its dry run. Don't use the option for anything else.
+
+- It matched every character in the game to exactly one sheet row by anime + name, before looking at any Id. Apostrophes, capitals and spaces don't matter. If any had no match or more than one, nothing changed.
+- Characters already out of the game, such as the 24 from the old sample, kept their Ids and stayed out. No new Id could be one they hold.
+- It refused to run during an unfinished match or while the game server was running on this computer.
+- It backed up every character to `server/data/backups/` first, read the backup back and checked that it matched the database exactly, before changing any Id.
+- It changed every Id in one MongoDB transaction, through temporary `__moving-<old Id>` Ids, because the old and new Ids overlap and two characters can never share an Id, even for a moment. A failure undoes all of it.
+- Running it again sees that the Ids were already changed and carries on with the import.
+- Characters keep their ratings, `ratingVersion`, Hidden setting and picture. Matches that finished before the change keep full copies of their characters, so their results are unaffected, but their `characterId` is the old Id.
+
+### Backups and restore
+
+`npm run characters:restore -- <file>` puts back a backup from `server/data/backups/`, in one transaction. It refuses to run during an unfinished match or while the game server runs, and it backs up the current characters first. Backups hold the ratings, so git ignores them and nothing prints their contents. A restore can't bring back pictures that were deleted from Cloudinary since the backup. Import again to upload them.
 
 ### Anime categories and special mentions
 

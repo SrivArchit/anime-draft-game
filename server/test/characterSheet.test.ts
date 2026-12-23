@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { readCharacterSheet as readSheet } from '../scripts/characterSheet.ts';
-import { findImage, listImageFiles } from '../scripts/imageFiles.ts';
+import { findImage, fingerprintOf, listImageFiles } from '../scripts/imageFiles.ts';
 
 const header = 'Id,Anime Name,Name,Title,Strength,Speed,Durability,Combat Skills,Abilities,Support,Trash Bin,IQ,Battle IQ,Aura,Img Src,Vid Src,Sound Src';
 const readCharacterSheet = (csv: string, ...imageFiles: string[]) => readSheet(csv, new Set(imageFiles));
@@ -125,8 +125,17 @@ test('a picture file counts as changed when its contents change, not only its na
   assert.equal(first.from, path);
   assert.deepEqual(await findImage('a.jpg', folder), first);
   writeFileSync(path, 'second');
-  assert.notEqual((await findImage('a.jpg', folder)).sourceUrl, first.sourceUrl);
+  const second = await findImage('a.jpg', folder);
+  assert.notEqual(second.sourceUrl, first.sourceUrl);
+  assert.notEqual(second.fingerprint, first.fingerprint);
+
+  // A new name with the same contents keeps the fingerprint, and so the uploaded picture.
+  writeFileSync(join(folder, 'b.jpg'), 'second');
+  assert.equal((await findImage('b.jpg', folder)).fingerprint, second.fingerprint);
+  assert.equal(fingerprintOf(second.sourceUrl), second.fingerprint);
 
   const link = 'https://example.com/a.png';
-  assert.deepEqual(await findImage(link, folder), { from: link, sourceUrl: link });
+  const linked = await findImage(link, folder);
+  assert.deepEqual({ from: linked.from, sourceUrl: linked.sourceUrl }, { from: link, sourceUrl: link });
+  assert.equal(fingerprintOf(link), linked.fingerprint);
 });
