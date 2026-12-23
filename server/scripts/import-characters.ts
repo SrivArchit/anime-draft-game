@@ -1,6 +1,7 @@
 // Loads the character sheet into MongoDB.
 //
 //   npm run characters:check    checks the sheet and changes nothing
+//   npm run characters:check -- --estimate   also reads the database: what an import would upload, and roughly what it costs
 //   npm run characters:import   uploads images and saves the characters
 //   npm run characters:sample   loads the sample sheet, with no Cloudinary account needed
 //   npm run characters:restore -- <file>   puts back a backup from server/data/backups
@@ -19,10 +20,11 @@ import { minCategorySize } from '../src/config/game.ts';
 import { errorText } from '../src/errorText.ts';
 import { CharacterModel, type CharacterRecord } from '../src/persistence/characterModel.ts';
 import { connectDatabase, disconnectDatabase } from '../src/persistence/database.ts';
-import { applyIdChange, planIdChange, type IdPlan, type StoredDocument } from './changeIds.ts';
+import { applyIdChange, planIdChange, type IdPlan } from './changeIds.ts';
 import { readCharacterSheet, type SheetCharacter } from './characterSheet.ts';
 import { checkBackup, mongoCharacterTable, readBackup, restoreBackup, writeBackup } from './characterTable.ts';
-import { isWebLink, listImageFiles } from './imageFiles.ts';
+import { countUsedPositions, readFacePositions, type FacePositions } from './facePositions.ts';
+import { fingerprintOf, isWebLink, listImageFiles } from './imageFiles.ts';
 import { createCloudinary, publicIdOfUrl } from './imageUploader.ts';
 import { planImage, saveCharacters, type SaveReport } from './saveCharacters.ts';
 
@@ -42,6 +44,7 @@ async function run(): Promise<number> {
       'no-upload': { type: 'boolean', default: false },
       file: { type: 'string', default: 'characters.csv' },
       'change-ids': { type: 'boolean', default: false },
+      estimate: { type: 'boolean', default: false },
       restore: { type: 'string' },
     },
   });
@@ -57,7 +60,9 @@ async function run(): Promise<number> {
   }
   printAnimeCounts(characters);
   for (const notice of notices) console.log(`\n${notice}`);
-  if (values.check && !changeIds) {
+  const facePositions = values['no-upload'] ? new Map<string, string>() : readFacePositions();
+  await printFacePositions(characters, facePositions);
+  if (values.check && !changeIds && !values.estimate) {
     console.log('\nThe sheet is valid. Nothing was saved, because this was only a check.');
     return 0;
   }
@@ -75,7 +80,9 @@ async function run(): Promise<number> {
     if (plan.errors.length > 0) return 1;
     const isBusy = await reportWhatIsRunning();
     if (values.check) {
-      await printUploadEstimate(characters, saved, plan);
+      const newId = new Map(plan.matched.map(({ from, to }) => [from, to]));
+      const byNewId = new Map(saved.map((character) => [newId.get(character.slug) ?? character.slug, character as unknown as CharacterRecord]));
+      await printUploadEstimate(characters, byNewId, facePositions);
       console.log('\nThis was a dry run. Nothing was saved to the database or Cloudinary.');
       return 0;
     }
@@ -92,9 +99,16 @@ async function run(): Promise<number> {
     );
   }
 
+  if (values.check) {
+    const saved = (await CharacterModel.find().lean()) as unknown as CharacterRecord[];
+    await printUploadEstimate(characters, new Map(saved.map((character) => [character.slug, character])), facePositions);
+    console.log('\nThis was only an estimate. Nothing was saved to the database or Cloudinary.');
+    return 0;
+  }
+
   const images = cloudinary && { ...cloudinary, inUnfinishedMatches: await picturesInUnfinishedMatches() };
   console.log(`\nSaving ${characters.length} characters...`);
-  const report = await saveCharacters(characters, images);
+  const report = await saveCharacters(characters, images, facePositions);
   return printSaveReport(report);
 }
 
@@ -181,19 +195,27 @@ async function picturesInUnfinishedMatches(): Promise<Set<string>> {
   return found;
 }
 
-/** For the dry run: what the import would upload and roughly what that costs. */
-async function printUploadEstimate(sheet: SheetCharacter[], saved: StoredDocument[], plan: IdPlan): Promise<void> {
-  const newId = new Map(plan.matched.map(({ from, to }) => [from, to]));
-  const byNewId = new Map(saved.map((character) => [newId.get(character.slug) ?? character.slug, character as unknown as CharacterRecord]));
+/** How many face positions there are, and whether each belongs to a picture in the sheet. */
+async function printFacePositions(sheet: SheetCharacter[], positions: FacePositions): Promise<void> {
+  if (positions.size === 0) return;
+  const { used, unused } = await countUsedPositions(sheet.map(({ imageSource }) => imageSource), positions);
+  console.log(`\nFace positions in server/data/face-positions.json: ${positions.size}, for ${used} picture(s) in the sheet.`);
+  if (unused > 0) console.log(`${unused} of them belong to no picture in the sheet any more, so the import ignores them.`);
+}
+
+/** For a dry run: what the import would upload and roughly what that costs. `current` is by the sheet's Id. */
+async function printUploadEstimate(sheet: SheetCharacter[], current: ReadonlyMap<string, CharacterRecord>, facePositions: FacePositions): Promise<void> {
   let uploads = 0;
   let bytes = 0;
   let replaced = 0;
+  let newPositions = 0;
   for (const character of sheet) {
-    const current = byNewId.get(character.slug);
-    const image = await planImage(character, current);
+    const saved = current.get(character.slug);
+    const image = await planImage(character, saved, { facePositions });
     if ('keep' in image) continue;
     uploads += 1;
-    if (current?.image.publicId) replaced += 1;
+    if (saved?.image.publicId) replaced += 1;
+    if (saved && fingerprintOf(saved.image.sourceUrl) === fingerprintOf(image.upload.sourceUrl)) newPositions += 1;
     if (!isWebLink(image.upload.from)) bytes += statSync(image.upload.from).size;
   }
   const megabytes = bytes / 1_000_000;
@@ -201,6 +223,7 @@ async function printUploadEstimate(sheet: SheetCharacter[], saved: StoredDocumen
   // when it is first shown, once for each image format that browsers ask for, usually 1 or 2.
   const [fewest, most] = [uploads * 2, uploads * 4];
   console.log(`\nPictures to upload: ${uploads} (${megabytes.toFixed(1)} MB). Kept as they are: ${sheet.length - uploads}.`);
+  if (newPositions > 0) console.log(`Of these, ${newPositions} are the same picture again, only with a new face position.`);
   console.log(`Old pictures that would be deleted after the save: ${replaced}.`);
   console.log('\nEstimated Cloudinary credits (1 credit = 1 GB stored, 1 GB delivered, or 1,000 transformations):');
   console.log(`  Storage: ${megabytes.toFixed(1)} MB, about ${(megabytes / 1000).toFixed(2)} credits.`);

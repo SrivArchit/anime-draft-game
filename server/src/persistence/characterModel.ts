@@ -7,8 +7,12 @@ export type CharacterRecord = {
   name: string;
   title: string;
   anime: string;
-  /** publicId is null when the image was linked directly instead of uploaded to Cloudinary. */
-  image: { url: string; publicId: string | null; sourceUrl: string };
+  /**
+   * publicId is null when the image was linked directly instead of uploaded to Cloudinary.
+   * faceCoordinates is the face position the picture was uploaded with, "x,y,width,height",
+   * only for pictures where Cloudinary misses the face.
+   */
+  image: { url: string; publicId: string | null; sourceUrl: string; faceCoordinates?: string };
   ratings: Record<string, number>;
   ratingVersion: number;
   /** False for a character that is no longer in the sheet. No match uses it. */
@@ -28,6 +32,7 @@ const imageSchema = new Schema(
     url: { type: String, required: true },
     publicId: { type: String, default: null },
     sourceUrl: { type: String, required: true }, // the sheet's Img Src, plus a fingerprint for a file, so unchanged images are not uploaded again
+    faceCoordinates: { type: String }, // only when server/data/face-positions.json gives the picture one
   },
   { _id: false },
 );

@@ -1,8 +1,11 @@
 import { v2 as cloudinary } from 'cloudinary';
 
 export type UploadedImage = { url: string; publicId: string };
-/** `name` is the picture's Cloudinary name, without the folder. */
-export type UploadImage = (from: string, name: string) => Promise<UploadedImage>;
+/**
+ * `name` is the picture's Cloudinary name, without the folder. `face` is where the face
+ * is, "x,y,width,height", for a picture in which Cloudinary misses it. Otherwise null.
+ */
+export type UploadImage = (from: string, name: string, face: string | null) => Promise<UploadedImage>;
 export type RemoveImage = (publicId: string) => Promise<void>;
 /** The pictures already in Cloudinary under these names, by name. */
 export type FindUploaded = (names: string[]) => Promise<ReadonlyMap<string, UploadedImage>>;
@@ -45,12 +48,14 @@ export function createCloudinary(cloudinaryUrl: string): { upload: UploadImage; 
   });
 
   return {
-    upload: async (from, name) => {
+    upload: async (from, name, face) => {
       const uploaded = await cloudinary.uploader.upload(from, {
         public_id: `${folder}${name}`,
-        // Each name includes the picture's fingerprint, so a name that exists already
-        // holds this same picture. Never replace it: another character may use it.
+        // Each name includes the picture's fingerprint and face position, so a name that
+        // exists already holds this same picture. Never replace it: another character may use it.
         overwrite: false,
+        // Both crops in pictureUrl.ts then centre on this face instead of the one Cloudinary finds.
+        ...(face === null ? {} : { face_coordinates: face }),
       });
       return linkTo(uploaded.public_id, uploaded.version);
     },

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { after, afterEach } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium, type BrowserContext, type Page } from 'playwright-core';
@@ -27,12 +27,21 @@ export const phoneHost = 'phone.test';
 /** The same for an address like the ones that a Cloudflare quick tunnel gets. */
 export const tunnelHost = 'made-up-words.trycloudflare.com';
 
+/**
+ * Where this test file's Vite keeps the page's libraries, ready to serve. node --test runs
+ * every test file in its own process at the same time, and each starts its own Vite. When
+ * they all rebuilt one shared folder at once, they broke each other's pages, which then
+ * stayed blank. So each file has its own folder, named after it and kept between runs.
+ */
+const cacheDir = join(root, 'node_modules', '.vite-browser-test', basename(process.argv[1] ?? 'other', '.ts'));
+
 /** Serves the page, and passes requests on to a game server at this port. */
 export async function startPage(gamePort: number): Promise<number> {
   process.env.PORT = String(gamePort); // vite.config.ts reads it
   const vite = await createServer({
     root,
     configFile: join(root, 'vite.config.ts'),
+    cacheDir,
     logLevel: 'silent',
     server: { host: '127.0.0.1', port: 5_300, allowedHosts: [phoneHost], hmr: false },
   });

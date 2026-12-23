@@ -292,7 +292,8 @@ Two collections are enough: `characters` and `games`. Fields marked PRIVATE neve
   name: "Minato Namikaze",
   title: "Yellow Flash",             // shown under the name, "" if there is none. Never affects the score.
   anime: "Naruto",                   // real anime name, shown to players
-  image: { url: String, publicId: String, sourceUrl: String },   // Cloudinary, plus the sheet's Img Src and a file's fingerprint
+  image: { url: String, publicId: String, sourceUrl: String,     // Cloudinary, plus the sheet's Img Src and a file's fingerprint
+           faceCoordinates: String },                            // optional: "x,y,width,height" of the face, see Face positions
   ratings: {                         // PRIVATE, select: false
     strength: 0, speed: 0            // whole number 0-100 for every attribute
   },
@@ -346,12 +347,29 @@ The sheet is the source of truth, so always import all of it:
 
 - A character missing from the sheet is taken out of the game, but not deleted.
 - An image is uploaded again only when the picture itself changes. A file that only got a new name counts as unchanged, because files are compared by their contents.
-- Each uploaded picture is named `<Id>-<first 12 characters of its fingerprint>` in Cloudinary and never overwrites another. Pictures uploaded before December 2026 are named only by their old Id, so a new name can't match one of them either.
+- Each uploaded picture is named `<Id>-<first 12 characters of its fingerprint>` in Cloudinary, plus `-face-<x>-<y>-<width>-<height>` if it has a face position, and never overwrites another. Pictures uploaded before December 2026 are named only by their old Id, so a new name can't match one of them either.
 - After the save, a replaced picture is deleted from Cloudinary, unless a character still uses it or an unfinished match shows it. The next import deletes those. A character taken out of the game keeps its picture.
 - If an image fails to upload, that character is skipped and listed, and the rest are saved.
 - The characters are saved together after the uploads. If an import stops before that, the next run finds the pictures it uploaded in Cloudinary by their names and doesn't upload them again.
 - A straight apostrophe in a name, title or anime name becomes the curly one (’) that the page uses everywhere.
 - Video and sound links are skipped until entry effects are built.
+
+### Face positions
+
+Both crops in `client/src/components/pictureUrl.ts` centre on the largest face that Cloudinary finds. In some pictures it finds none, or the wrong one: a Stand, a statue, a hand. For those, `server/data/face-positions.json` says where the character is, and the crops centre there instead. The two crop sizes and the page stay the same.
+
+```json
+[
+  { "file": "yamcha.jpg", "fingerprint": "<64 characters>", "face": [143, 333, 380, 380] }
+]
+```
+
+- `face` is left, top, width and height in pixels of the original picture, read by eye. Where no face is visible, it frames the character: Yamcha lying face down, Dio seen from behind. Where someone else is in the picture, it frames the character named on the card.
+- The square crop shows at least 400 x 400 pixels of the original, or the face's larger side divided by 0.7. So a larger box shows more around the face.
+- A position belongs to the picture's fingerprint, not its file name. A replaced picture has a new fingerprint, so it gets Cloudinary's own face again until it is given a position of its own. `characters:check` says how many positions belong to no picture in the sheet.
+- The importer uploads a picture with its position, under a name that includes it. A new or changed position uploads the same picture again under the new name, and the old copy is deleted like any replaced picture. The applied position is saved as `image.faceCoordinates`.
+- Git ignores the file, like the pictures it belongs to.
+- `npm run characters:check -- --estimate` reads the database and shows what an import would upload, and roughly what it would cost, without saving anything.
 
 ### One-time Id change (December 2026)
 

@@ -80,6 +80,7 @@ Columns: `Id`, `Anime Name`, `Name`, `Title`, `Strength`, `Speed`, `Durability`,
 | `npm run typecheck` | Finds type mistakes in all three folders |
 | `npm run build` | Builds the page for production |
 | `npm run characters:check` | Checks your sheet and changes nothing |
+| `npm run characters:check -- --estimate` | Also shows what an import would upload, and roughly what it would cost |
 | `npm run characters:import` | Uploads images and saves your sheet |
 | `npm run characters:sample` | Loads the sample characters |
 | `npm run characters:restore -- <file>` | Puts back a character backup from `server/data/backups/` |
