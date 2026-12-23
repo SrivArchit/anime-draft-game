@@ -1,7 +1,7 @@
 // The only file in this folder that the pages use. Phase 5b can change every page
 // without touching anything in here.
 
-import { publicConfigSchema, showcaseSchema, type PublicConfig, type ShowcaseCharacter } from '@anime-draft/shared';
+import { publicConfigSchema, showcasePath, showcaseSchema, type PublicConfig, type ShowcaseCharacter } from '@anime-draft/shared';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { io } from 'socket.io-client';
 import { isOnlyThisComputer, pathTo, readInviteCode } from './address.ts';
@@ -18,8 +18,8 @@ async function loadConfig(): Promise<PublicConfig> {
   return publicConfigSchema.parse(await response.json());
 }
 
-async function loadShowcase(): Promise<ShowcaseCharacter[]> {
-  const response = await fetch('/api/showcase');
+async function loadShowcase(path: string): Promise<ShowcaseCharacter[]> {
+  const response = await fetch(path);
   if (!response.ok) throw new Error(`The server replied with status ${response.status}.`);
   return showcaseSchema.parse(await response.json()).characters;
 }
@@ -59,18 +59,29 @@ export function useRoom() {
   return { ...view, ...store.actions };
 }
 
-/** Random characters for the landing page. Null until the server has answered, and empty if that failed. */
-export function useShowcase(): ShowcaseCharacter[] | null {
+/**
+ * Random characters for the landing page, or only from these anime for the lobby. Null
+ * until the server has answered, and empty if that failed. They come from /api/showcase,
+ * never from the room, so room messages never name a character before it is dealt.
+ */
+export function useShowcase(categories?: readonly string[]): ShowcaseCharacter[] | null {
   const { isConnected } = useRoom();
-  const [characters, setCharacters] = useState<ShowcaseCharacter[] | null>(null);
+  const path = showcasePath(categories);
+  const [found, setFound] = useState<{ path: string; characters: ShowcaseCharacter[] } | null>(null);
+  // Characters for other anime are never shown, not even while the new ones load.
+  const characters = found?.path === path ? found.characters : null;
   const isMissing = !characters?.length;
   useEffect(() => {
     if (!isConnected || !isMissing) return;
     let isOpen = true;
-    const keep = (found: ShowcaseCharacter[]) => void (isOpen && setCharacters(found));
-    loadShowcase().then(keep, () => keep([]));
-    return () => void (isOpen = false);
-  }, [isConnected, isMissing]);
+    const keep = (list: ShowcaseCharacter[]) => void (isOpen && setFound({ path, characters: list }));
+    // A host often ticks several anime in a row. Only the last list is asked for.
+    const timer = setTimeout(() => loadShowcase(path).then(keep, () => keep([])), path === showcasePath() ? 0 : 300);
+    return () => {
+      isOpen = false;
+      clearTimeout(timer);
+    };
+  }, [isConnected, isMissing, path]);
   return characters;
 }
 

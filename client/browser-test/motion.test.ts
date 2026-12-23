@@ -177,7 +177,7 @@ test('the last card flies to its slot, and then the results are dealt', limit, a
         panelEnds: boxOf(document.querySelector('.punched')!).bottom,
         cardsStart: Math.min(...cards.map(({ top }) => top)),
         cardsEnd: Math.max(...cards.map(({ bottom }) => bottom)),
-        buttonStarts: boxOf([...document.querySelectorAll('button')].at(-1)!).top,
+        buttonStarts: boxOf([...document.querySelectorAll('main button')].at(-1)!).top, // Back to start
         smallest: Math.min(...texts.map((element) => parseFloat(getComputedStyle(element).fontSize))),
       };
     });

@@ -5,12 +5,14 @@ import { useIsStill } from '../scene/useMedia.ts';
 import { pictureUrl } from './pictureUrl.ts';
 
 type Attribute = PublicConfig['attributes'][number];
-export type HandCard = {
+
+/** A card that shows a character from /api/showcase. */
+export type FlippingCard = {
   character: ShowcaseCharacter;
-  attribute: Attribute;
   /** Its picture was loaded before the card was shown. */
   isLoaded?: boolean;
 };
+export type HandCard = FlippingCard & { attribute: Attribute };
 
 const changeEveryMs = 4_000;
 /** Half of a flip. The card is changed while it stands on its edge. */
@@ -33,16 +35,42 @@ function dealCards(size: number, showcase: ShowcaseCharacter[], attributes: Attr
 
 type Options = { size: number; showcase: ShowcaseCharacter[]; attributes: Attribute[] };
 
-/** Deals the first cards. Then one card flips to another character every few seconds. */
+/** The landing page's hand: each card shows a character and an attribute that no other card shows. */
 export function useChangingCards({ size, showcase, attributes }: Options) {
-  const [cards, setCards] = useState(() => dealCards(size, showcase, attributes));
+  const [first] = useState(() => dealCards(size, showcase, attributes));
+  return useFlippingCards({
+    first,
+    makeCard: (character, cards, old) => ({ character, attribute: freeAttribute(cards, attributes) ?? old.attribute, isLoaded: true }),
+    showcase,
+  });
+}
+
+type FlipOptions<Card extends FlippingCard> = {
+  /** The cards at the start. */
+  first: Card[];
+  /** Every character that may be shown. Those not on a card wait for their turn. */
+  showcase: ShowcaseCharacter[];
+  /** What a card shows after the flip. `old` is the card that it replaces. */
+  makeCard: (character: ShowcaseCharacter, cards: Card[], old: Card) => Card;
+};
+
+/**
+ * Every few seconds one card flips to a character that isn't showing, never the same card
+ * twice in a row. With reduced motion the cards stay as they are. The options are read
+ * once, so a new list of characters needs a new component (a new `key`).
+ */
+export function useFlippingCards<Card extends FlippingCard>({ first, showcase, makeCard }: FlipOptions<Card>) {
+  const [cards, setCards] = useState(first);
   const elements = useRef<(HTMLDivElement | null)[]>([]);
+  const start = useRef({ showcase, makeCard });
+  /** The cards on the page now, for an effect that starts again. */
+  const shown = useRef(first);
   const isStill = useIsStill();
 
   useEffect(() => {
     if (isStill) return;
-    let newest = cards;
-    let waiting = showcase.filter((character) => !cards.some((card) => card.character === character));
+    let newest = shown.current;
+    let waiting = start.current.showcase.filter((character) => !newest.some((card) => card.character === character));
     let lastPlace = -1;
     let isOpen = true;
 
@@ -52,8 +80,7 @@ export function useChangingCards({ size, showcase, attributes }: Options) {
       if (document.hidden || place === undefined || !character) return;
       const old = newest[place];
       const element = elements.current[place];
-      const attribute = freeAttribute(newest, attributes) ?? old?.attribute;
-      if (!old || !element || !attribute) return;
+      if (!old || !element) return;
 
       // With the picture already here, the flip never shows an empty card.
       const image = new Image();
@@ -63,7 +90,9 @@ export function useChangingCards({ size, showcase, attributes }: Options) {
       if (!isOpen) return;
       lastPlace = place;
       waiting = [...others, old.character];
-      newest = newest.map((card, index) => (index === place ? { character, attribute, isLoaded: true } : card));
+      const card = start.current.makeCard(character, newest, old);
+      newest = newest.map((current, index) => (index === place ? card : current));
+      shown.current = newest;
       flushSync(() => setCards(newest)); // before the second half starts
       await turn(element, -90, 0);
     }
@@ -73,8 +102,7 @@ export function useChangingCards({ size, showcase, attributes }: Options) {
       isOpen = false;
       clearInterval(timer);
     };
-    // The cards are only read at the start. After that, this effect is what changes them.
-  }, [isStill, showcase, attributes]);
+  }, [isStill]);
 
   const keepElement = (place: number) => (element: HTMLDivElement | null) => void (elements.current[place] = element);
   return { cards, keepElement };

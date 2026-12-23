@@ -3,6 +3,7 @@
 //   npm run screens                  every page
 //   npm run screens -- draft         only pages with "draft" in their name
 //   npm run screens -- sky           only the sky, without the page in front of it
+//   npm run screens -- draft 826x690 only those pages, and only at that size
 //
 // The pictures go to client/browser-test/screens, which git ignores. Every run empties
 // that folder first. It also says which pages scroll sideways, at these sizes and on a
@@ -18,13 +19,16 @@ import { startChrome, startPage, turnOffWebgl } from './browser.ts';
 import { makeConfig, makeScreens, makeShowcase, otherCode, roomCode, type Screen } from './madeUpRooms.ts';
 
 const wanted = process.argv[2] ?? '';
-const sizes = [
-  { width: 1528, height: 732 },
-  { width: 1280, height: 800 },
-  { width: 768, height: 1024 },
-  { width: 390, height: 844 },
-  { width: 390, height: 664 },
-];
+const [, onlyWidth, onlyHeight] = /^(\d+)x(\d+)$/.exec(process.argv[3] ?? '') ?? [];
+const sizes = onlyWidth
+  ? [{ width: Number(onlyWidth), height: Number(onlyHeight) }]
+  : [
+      { width: 1528, height: 732 },
+      { width: 1280, height: 800 },
+      { width: 768, height: 1024 },
+      { width: 390, height: 844 },
+      { width: 390, height: 664 },
+    ];
 const smallest = { width: 360, height: 740 };
 const folder = fileURLToPath(new URL('./screens/', import.meta.url));
 
@@ -55,7 +59,7 @@ function drawPicture(url: string): string {
 
 async function prepare(window: BrowserContext, count: number): Promise<void> {
   await window.route('**/api/config', (route) => route.fulfill({ json: makeConfig(count) }));
-  await window.route('**/api/showcase', (route) => route.fulfill({ json: makeShowcase() }));
+  await window.route('**/api/showcase**', (route) => route.fulfill({ json: makeShowcase() })); // the lobby asks with its anime
   await window.route('https://res.cloudinary.com/**', (route) => {
     const url = route.request().url();
     if (url.endsWith('/missing')) return route.fulfill({ status: 404 });
@@ -99,13 +103,13 @@ await mkdir(folder, { recursive: true });
 
 let pictures = 0;
 for (const count of [10, 9, 8]) {
-  const window = await openWindow();
+  const window = await openWindow({ hasSound: true }); // so the sound button looks as it first does
   await prepare(window, count);
   for (const screen of makeScreens(count)) {
     if (!screen.name.includes(wanted) || (count < 10 && !screen.everyCount)) continue;
     if (screen.onlySky && !wanted.startsWith('sky')) continue; // the other pictures show the sky too
     const name = screen.everyCount ? `${screen.name}-${count}` : screen.name;
-    for (const size of [...sizes, smallest]) {
+    for (const size of onlyWidth ? sizes : [...sizes, smallest]) {
       const page = await open(window, screen); // a new page each time, so every countdown starts again
       await page.setViewportSize(size);
       await page.waitForTimeout(400); // the moon moves to its new place

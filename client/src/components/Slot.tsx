@@ -8,14 +8,25 @@ export const slot = 'flex flex-col justify-end border-[1.5px] px-0.5 py-1 text-l
 export const slotName = 'block text-[13px] leading-[1.15] font-bold [overflow-wrap:normal] @min-[108px]:font-display @min-[108px]:text-[min(18px,13.2cqw)] @min-[108px]:font-normal';
 export const slotText = 'line-clamp-2 desktop:line-clamp-3 text-[13px] leading-[1.25]';
 
+/**
+ * Fills the space above the attribute's text and never covers it. That text has a fixed
+ * height (see kanjiSlotName and kanjiSlotText), so the kanji stands at the same height
+ * in every slot of a row. Where the space is too small, it is left out.
+ */
 export function Kanji({ text, className }: { text: string; className: string }) {
   return (
-    // At the same height in every slot, however many lines the text below has.
-    <span aria-hidden className={`absolute inset-x-0 top-[38%] -translate-y-1/2 text-center font-display text-[min(52cqw,34cqh)] leading-none ${className}`}>
-      {text}
+    <span aria-hidden className="grid min-h-0 flex-1 place-items-center [container-type:size]">
+      <span data-kanji className={`font-display text-[min(52cqw,88cqh)] leading-none [@container(height<20px)]:hidden ${className}`}>
+        {text}
+      </span>
     </span>
   );
 }
+
+/** Under a kanji: two lines for every attribute name, so that the kanji stays level. */
+export const kanjiSlotName = 'flex min-h-[2.3em] flex-col justify-end';
+/** Under a kanji: two lines for every description. A slot too short for them leaves them out. */
+export const kanjiSlotText = 'min-h-[2.5em] [@container(height<120px)]:hidden';
 
 /** Zoomed in on the face, because a slot is too small for a whole body. */
 export function SlotPicture({ character }: { character: RoomState['selections'][number]['character'] }) {

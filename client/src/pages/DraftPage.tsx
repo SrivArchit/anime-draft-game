@@ -26,23 +26,23 @@ export function DraftPage({ state, turn, myId }: DraftPageProps) {
     <div className="absolute inset-x-0 top-0">
       <PageHeading className="sr-only">Draft</PageHeading>
       <div className="grid h-svh min-h-[600px] grid-cols-[minmax(0,54fr)_minmax(0,46fr)] grid-rows-[auto_minmax(0,1fr)_40px_34svh] gap-x-2.5 gap-y-1.5 p-2 [grid-template-areas:'friends_friends'_'card_turn'_'news_news'_'hand_hand'] tablet:gap-x-6 tablet:gap-y-3 tablet:grid-rows-[auto_minmax(0,1fr)_40px_31svh] tablet:p-6 desktop:min-h-[560px] desktop:grid-cols-[minmax(0,1fr)_36svh_minmax(0,1fr)] desktop:grid-rows-[auto_minmax(0,1fr)_32.2svh] desktop:gap-x-8 desktop:gap-y-4 desktop:px-[26px] desktop:pt-5 desktop:pb-[22px] desktop:[grid-template-areas:'friends_card_turn'_'friends_card_news'_'hand_hand_hand'] short:min-h-[310px] short:grid-cols-[minmax(0,1fr)_30svh_minmax(0,1fr)] short:grid-rows-[minmax(0,1fr)_auto_43svh] short:gap-x-3 short:gap-y-1.5 short:p-2 short:[grid-template-areas:'friends_card_turn'_'friends_card_news'_'hand_hand_hand']">
-        <div className="flex min-h-0 flex-col justify-center [grid-area:turn] max-tablet:justify-end tablet:max-desktop:[container-type:size] short:justify-start short:[container-type:normal] desktop:w-[330px] desktop:max-w-full desktop:justify-self-end">
+        <div data-region="turn" className="flex min-h-0 flex-col justify-center [grid-area:turn] max-tablet:justify-end tablet:max-desktop:[container-type:size] short:justify-start short:[container-type:normal] desktop:w-[330px] desktop:max-w-full desktop:justify-self-end">
           <TurnPanel state={state} turn={turn} myId={myId} heading={turnHeading} />
         </div>
-        <div className="flex min-h-0 items-end [grid-area:card]">
+        <div data-region="card" className="flex min-h-0 items-end [grid-area:card]">
           {/* This box stands still while the card in it arrives, so a flight can start from it. */}
           <div data-take-off className="size-full max-desktop:max-h-[46svh]">
             {!isTaken(state, turn) && <ArrivingCard key={turn.turnId} character={turn.character} />}
           </div>
         </div>
-        <div className="[grid-area:hand]">
+        <div data-region="hand" className="[grid-area:hand]">
           {/* The key gives every turn new buttons, without the last turn's error. */}
           <Hand key={turn.turnId} state={state} turn={turn} myId={myId} kanjiOf={kanjiOf} nextFocus={turnHeading} />
         </div>
-        <div className="[grid-area:news] max-desktop:self-end desktop:w-[330px] desktop:max-w-full desktop:justify-self-end">
+        <div data-region="news" className="[grid-area:news] max-desktop:self-end desktop:w-[330px] desktop:max-w-full desktop:justify-self-end">
           <News state={state} myId={myId} />
         </div>
-        <div className="[grid-area:friends]">
+        <div data-region="friends" className="[grid-area:friends]">
           <Friends state={state} myId={myId} kanjiOf={kanjiOf} />
         </div>
       </div>

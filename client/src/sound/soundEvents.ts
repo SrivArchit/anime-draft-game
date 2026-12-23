@@ -1,0 +1,80 @@
+// Which sounds a room has earned. Only what room_state already shows: the page has no
+// game rules, and these never decide anything.
+//
+// Every event has a key that stays the same when the same state comes again, after a
+// reload or a reconnect too. A key that has played never plays again (see soundSettings.ts).
+
+import type { RoomState } from '@anime-draft/shared';
+
+export const effectNames = [
+  'button',
+  'player-join',
+  'player-leave',
+  'match-start',
+  'card-reveal',
+  'your-turn',
+  'pick',
+  'friend-pick',
+  'timer-tick',
+  'time-up',
+  'win',
+  'lose',
+  'tie',
+] as const;
+export type SoundName = (typeof effectNames)[number];
+
+export type SoundEvent = { key: string; sound: SoundName };
+
+/** The last seconds of your own turn tick, once a second. */
+export const tickFrom = 5;
+
+/** Everything in this state that has a sound, in the order it happened. */
+export function eventsIn(state: RoomState, myId: string): SoundEvent[] {
+  const events: SoundEvent[] = [];
+  for (const { playerId, status } of state.players) {
+    if (playerId === myId) continue;
+    events.push({ key: `join:${playerId}`, sound: 'player-join' });
+    if (status === 'forfeited') events.push({ key: `leave:${playerId}`, sound: 'player-leave' });
+  }
+  if (state.status !== 'lobby') events.push({ key: 'start', sound: 'match-start' });
+  for (const { turnId, playerId, source } of state.selections) {
+    const sound = playerId !== myId ? 'friend-pick' : source === 'auto' ? 'time-up' : 'pick';
+    events.push({ key: `pick:${turnId}`, sound });
+  }
+  if (state.turn) {
+    events.push({ key: `card:${state.turn.turnId}`, sound: 'card-reveal' });
+    if (state.turn.playerId === myId) events.push({ key: `your-turn:${state.turn.turnId}`, sound: 'your-turn' });
+  }
+  const ending = resultSound(state, myId);
+  if (ending) events.push({ key: 'result', sound: ending });
+  return events;
+}
+
+/** In a lobby, someone who leaves is gone from the next state, so only the change shows it. */
+export function leaversSince(previous: RoomState | null, next: RoomState, myId: string): SoundEvent[] {
+  if (previous?.roomCode !== next.roomCode) return [];
+  return previous.players
+    .filter(({ playerId }) => playerId !== myId && !next.players.some((player) => player.playerId === playerId))
+    .map(({ playerId }) => ({ key: `leave:${playerId}`, sound: 'player-leave' }));
+}
+
+/** Win, lose or tie, for the player looking. A match that everyone left has none. */
+export function resultSound(state: RoomState, myId: string): 'win' | 'lose' | 'tie' | null {
+  const { results } = state;
+  if (!results || results.endReason === 'abandoned') return null;
+  if (!results.winnerIds.includes(myId)) return 'lose';
+  return results.winnerIds.length > 1 ? 'tie' : 'win';
+}
+
+/** A tick for each of the last seconds of your own running turn. */
+export function tickEvent(state: RoomState | null, myId: string, seconds: number, isConnected: boolean): SoundEvent | null {
+  const turn = state?.turn;
+  if (!turn || turn.playerId !== myId || turn.paused || !isConnected) return null;
+  if (seconds < 1 || seconds > tickFrom) return null;
+  return { key: `tick:${turn.turnId}:${seconds}`, sound: 'timer-tick' };
+}
+
+/** How loud the theme is on each page, before the player's own Music volume. */
+export function musicLevelFor(state: RoomState | null): number {
+  return state?.status === 'in_progress' ? 0.2 : 0.35;
+}

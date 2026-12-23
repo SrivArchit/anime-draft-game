@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, type CSSProperties, type RefObject } from 'rea
 import { useRoom } from '../room/useRoom.ts';
 import { landingMark } from './Flight.tsx';
 import { Problem } from './Problem.tsx';
-import { FilledSlot, Kanji, slot, slotName, SlotPicture, slotText } from './Slot.tsx';
+import { FilledSlot, Kanji, kanjiSlotName, kanjiSlotText, slot, slotName, SlotPicture, slotText } from './Slot.tsx';
 import { useAction } from './useAction.ts';
 
 type HandProps = {
@@ -51,6 +51,7 @@ export function Hand({ state, turn, myId, kanjiOf, nextFocus }: HandProps) {
                 // These stay active at 0 seconds, because the server still accepts a pick for a moment.
                 <button
                   type="button"
+                  data-own-sound // it plays "pick" when the server takes it, not a click
                   aria-label={name}
                   aria-describedby={`about-${key}`}
                   disabled={!isConnected}
@@ -58,8 +59,8 @@ export function Hand({ state, turn, myId, kanjiOf, nextFocus }: HandProps) {
                   className={`${slot} group relative m-0 size-full cursor-pointer rounded-none border-purple bg-card text-text transition-transform duration-150 disabled:cursor-not-allowed enabled:hover:-translate-y-2 enabled:focus-visible:-translate-y-2 enabled:active:-translate-y-2 motion-reduce:transition-none desktop:enabled:hover:-translate-y-[18px] desktop:enabled:focus-visible:-translate-y-[18px]`}
                 >
                   <Kanji text={kanjiOf(key)} className="text-highlight" />
-                  <span className={slotName}>{name}</span>
-                  <span id={`about-${key}`} className={`${slotText} text-text-2 max-tablet:hidden short:hidden`}>
+                  <span className={`${slotName} ${kanjiSlotName}`}>{name}</span>
+                  <span id={`about-${key}`} className={`${slotText} ${kanjiSlotText} text-text-2 max-tablet:hidden short:hidden`}>
                     {description}
                   </span>
                   {/* Lies on top while the slot is aimed at. It shows what the slot would become. */}
@@ -76,8 +77,8 @@ export function Hand({ state, turn, myId, kanjiOf, nextFocus }: HandProps) {
               {!taken && !isOpen && (
                 <div className={`${slot} relative size-full border-mute bg-bg-2`}>
                   <Kanji text={kanjiOf(key)} className="text-line" />
-                  <p className={slotName}>{name}</p>
-                  <p className={`${slotText} text-text-2 max-tablet:hidden short:hidden`}>{description}</p>
+                  <p className={`${slotName} ${kanjiSlotName}`}>{name}</p>
+                  <p className={`${slotText} ${kanjiSlotText} text-text-2 max-tablet:hidden short:hidden`}>{description}</p>
                 </div>
               )}
             </li>

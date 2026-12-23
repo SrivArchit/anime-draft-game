@@ -117,9 +117,14 @@ export async function startChrome() {
   /**
    * One browser window. Its tabs each have their own sessionStorage, so each can be a player.
    * `isTouch` is a phone or a tablet, where a finger is the pointer.
+   *
+   * Its sound starts muted, unless `hasSound`. A muted page decodes no sound and runs no
+   * audio. Ten Chromes with twenty pages, each holding 30 MB of sound and playing the
+   * theme, ran this computer out of memory, and pages stopped loading.
    */
-  async function openWindow({ isTouch = false } = {}): Promise<BrowserContext> {
+  async function openWindow({ isTouch = false, hasSound = false } = {}): Promise<BrowserContext> {
     const context = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: isTouch, hasTouch: isTouch });
+    if (!hasSound) await context.addInitScript(muteSound);
     windows.add(context);
     context.on('close', () => void windows.delete(context));
     context.setDefaultTimeout(15_000);
@@ -155,6 +160,16 @@ async function saveFailure({ name, error }: EndedTest, pages: Page[]): Promise<v
   }
   await writeFile(`${file}.txt`, lines.join('\n'));
   console.error(`Saved the failure in ${file}.txt`);
+}
+
+/** Runs inside the page, before its own code: the player has muted the sound, unless they chose otherwise. */
+function muteSound(): void {
+  try {
+    const key = 'anime-draft-sound';
+    if (localStorage.getItem(key) === null) localStorage.setItem(key, JSON.stringify({ music: 100, effects: 100, muted: true }));
+  } catch {
+    // about:blank has no storage
+  }
 }
 
 /** Runs inside the page, before its own code. The page then finds no WebGL, as on an old device. */

@@ -1,7 +1,7 @@
 // What the look depends on: the kanji font, the picture links and the initials.
 
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { attributes } from '../../server/src/config/game.ts';
 import { kanjiFiles, makeKanjiFont } from '../scripts/kanjiFont.ts';
@@ -40,4 +40,21 @@ test('initials for a picture that is missing', () => {
     '***': '',
   };
   for (const [name, initials] of Object.entries(names)) assert.equal(initialsOf(name), initials);
+});
+
+test('no component sets a variable that a colour or font is named after', async () => {
+  // Tailwind's bg-card reads var(--card). A card width saved as --card turned the cards see-through.
+  const styles = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
+  const root = /:root \{([^}]*)\}/.exec(styles)?.[1] ?? '';
+  const taken = [...root.matchAll(/(--[\w-]+):/g)].map(([, name]) => name);
+  assert.ok(taken.includes('--card') && taken.includes('--purple'));
+  const folder = new URL('../src/', import.meta.url);
+  for (const file of await readdir(folder, { recursive: true })) {
+    if (!/\.tsx?$/.test(file)) continue;
+    const code = await readFile(new URL(file.replaceAll('\\', '/'), folder), 'utf8');
+    for (const name of taken) {
+      const set = new RegExp(`['"\`]${name}['"\`]\\s*:|${name}:\\s*[^;)]`);
+      assert.doesNotMatch(code, set, `${file} sets ${name}, which a colour or font uses`);
+    }
+  }
 });

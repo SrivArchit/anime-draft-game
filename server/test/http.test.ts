@@ -66,6 +66,41 @@ test('GET /api/showcase never returns a hidden character', async (t) => {
   assert.deepEqual(characters.map(({ characterId }) => characterId).sort(), [5, 6, 7, 8, 9, 10, 11].map((index) => `light-${index}`).sort());
 });
 
+test('GET /api/showcase?categories= has only the anime that the lobby ticked', async (t) => {
+  const light = catalogue.characters[0]!;
+  const make = (anime: string, count: number, hidden = 0) =>
+    Array.from({ length: count }, (_, index) => ({
+      ...light,
+      slug: `${anime.toLowerCase()}-${index}`,
+      name: `${anime} ${index}`,
+      anime,
+      isHidden: index < hidden,
+    }));
+  // Monster has too few characters for its own button, so it is in Special Mentions.
+  const many = buildCatalogue([...make('Naruto', 12, 2), ...make('Bleach', 12), ...make('Monster', 3)]);
+  const base = await startApp(t, true, many);
+  const idsFor = async (query: string) => {
+    const response = await fetch(`${base}/api/showcase${query}`);
+    assert.equal(response.status, 200);
+    const { characters } = (await response.json()) as { characters: { characterId: string }[] };
+    return characters.map(({ characterId }) => characterId).sort();
+  };
+  const naruto = Array.from({ length: 10 }, (_, index) => `naruto-${index + 2}`).sort(); // without the 2 hidden
+
+  assert.deepEqual(await idsFor('?categories=naruto'), naruto);
+  assert.deepEqual(await idsFor('?categories=special-mentions'), ['monster-0', 'monster-1', 'monster-2']);
+  const both = await idsFor('?categories=naruto,special-mentions');
+  assert.equal(both.length, 12);
+  assert.ok(both.every((id) => naruto.includes(id) || id.startsWith('monster-')), 'no Bleach, no hidden');
+  assert.deepEqual(await idsFor('?categories=naruto,no-such-anime'), naruto, 'an unknown key is ignored');
+
+  // A list that can't be read gives nobody, never every anime.
+  for (const broken of ['?categories=', '?categories=,', '?categories=naruto&categories=bleach', `?categories=${'a'.repeat(2_001)}`]) {
+    assert.deepEqual(await idsFor(broken), [], broken.slice(0, 40));
+  }
+  assert.equal((await idsFor('')).length, 12, 'without the list, every anime');
+});
+
 test('GET /api/showcase returns what there is when the game has few characters', async (t) => {
   const response = await fetch(`${await startApp(t, true)}/api/showcase`);
   assert.deepEqual(await response.json(), {

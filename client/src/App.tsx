@@ -1,5 +1,6 @@
 import { ConnectionStatus } from './components/ConnectionStatus.tsx';
 import { OtherRoom } from './components/OtherRoom.tsx';
+import { SoundButton } from './components/SoundButton.tsx';
 import { useShownRoom } from './components/useShownRoom.ts';
 import { DraftPage } from './pages/DraftPage.tsx';
 import { LobbyPage } from './pages/LobbyPage.tsx';
@@ -9,11 +10,15 @@ import { SessionEndedPage } from './pages/SessionEndedPage.tsx';
 import { StartPage } from './pages/StartPage.tsx';
 import { useRoom } from './room/useRoom.ts';
 import { Scene } from './scene/Scene.tsx';
+import { useSounds } from './sound/useSounds.ts';
 
 export function App() {
-  const { ended, isConnected } = useRoom();
+  const { ended, isConnected, session } = useRoom();
   const room = useShownRoom();
   const { state } = room;
+  useSounds(state, session?.playerId ?? null, isConnected);
+  // The draft has its sound button in the status panel. See CurrentPage.
+  const isDraft = !ended && session !== null && state?.status !== 'lobby' && state?.turn != null;
   // Without a connection the room is only a picture of how it was, so it loses its colour.
   const isLost = !isConnected && state !== null && !ended;
   return (
@@ -24,6 +29,7 @@ export function App() {
       <main className={isLost ? 'grayscale' : ''}>
         <CurrentPage {...room} />
       </main>
+      {!isDraft && <SoundButton isFloating />}
     </>
   );
 }

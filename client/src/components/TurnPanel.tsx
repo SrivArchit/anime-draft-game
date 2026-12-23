@@ -4,6 +4,7 @@ import { useRoom, useSecondsLeft } from '../room/useRoom.ts';
 import { lastSeconds } from '../scene/moon.ts';
 import { isTaken } from './Flight.tsx';
 import { findLeaveWarning, LeaveButton } from './LeaveButton.tsx';
+import { SoundButton } from './SoundButton.tsx';
 
 type TurnPanelProps = {
   state: RoomState;
@@ -12,6 +13,13 @@ type TurnPanelProps = {
   /** The focus comes here when the slots of a turn go away. */
   heading: RefObject<HTMLHeadingElement | null>;
 };
+
+/**
+ * A tablet's turn area is as tall as the space between the friends and the slots. With
+ * four players in a window about 700px tall, that is only about 200px, so the panel
+ * gets smaller there, like on a short phone.
+ */
+const whenShort = 'tablet:max-desktop:[@container(height<300px)]:sr-only';
 
 /** The last card of the match is flying, and the results come next. */
 function LastPick() {
@@ -29,7 +37,7 @@ function LastPick() {
 function PausedText({ username }: { username: string }) {
   return (
     <>
-      <span className="max-tablet:[@media(height<720px)]:sr-only short:sr-only">seconds left. </span>Paused<span className="wrap-anywhere max-tablet:sr-only short:sr-only"> while {username} reconnects.</span>
+      <span className={`max-tablet:[@media(height<720px)]:sr-only ${whenShort} short:sr-only`}>seconds left. </span>Paused<span className={`wrap-anywhere max-tablet:sr-only ${whenShort} short:sr-only`}> while {username} reconnects.</span>
     </>
   );
 }
@@ -56,7 +64,7 @@ export function TurnPanel({ state, turn, myId, heading }: TurnPanelProps) {
   return (
     <section
       aria-label="Turn"
-      className={`flex flex-col px-3 py-2.5 tablet:max-desktop:min-h-[92cqh] tablet:max-desktop:justify-between tablet:max-desktop:p-6 short:min-h-0 short:px-3 short:py-2 desktop:px-5 desktop:pt-4 desktop:pb-3 ${isEnding ? 'bg-crimson' : 'bg-card'}`}
+      className={`flex flex-col px-3 py-2.5 tablet:max-desktop:min-h-[92cqh] tablet:max-desktop:justify-between tablet:max-desktop:p-6 tablet:max-desktop:[@container(height<300px)]:p-3 short:min-h-0 short:px-3 short:py-2 desktop:px-5 desktop:pt-4 desktop:pb-3 ${isEnding ? 'bg-crimson' : 'bg-card'}`}
     >
       <div role="status">
         <h2
@@ -66,18 +74,19 @@ export function TurnPanel({ state, turn, myId, heading }: TurnPanelProps) {
         >
           {isMine ? 'Your turn' : `${username} is picking`}
         </h2>
-        <p className={`mt-1 text-[14px] leading-tight tablet:text-[16px] tablet:max-desktop:mt-2 tablet:max-desktop:text-[18px] short:mt-0.5 short:text-[14px] desktop:min-h-[2lh] max-tablet:[@media(height<720px)]:line-clamp-2 ${isLong ? 'short:line-clamp-1' : 'short:line-clamp-2'}`}>{describe()}</p>
+        <p className={`mt-1 text-[14px] leading-tight tablet:text-[16px] tablet:max-desktop:mt-2 tablet:max-desktop:text-[18px] tablet:max-desktop:[@container(height<300px)]:line-clamp-2 tablet:max-desktop:[@container(height<300px)]:text-[16px] tablet:max-desktop:[@container(height<180px)]:line-clamp-1 short:mt-0.5 short:text-[14px] desktop:min-h-[2lh] max-tablet:[@media(height<720px)]:line-clamp-2 ${isLong ? 'short:line-clamp-1' : 'short:line-clamp-2'}`}>{describe()}</p>
       </div>
       <div className="mt-1.5 flex flex-wrap items-end justify-between gap-x-4 short:mt-0.5 desktop:mt-3">
         {/* Without a connection, the page can't know the time. A short phone has no room for the words. */}
         {isConnected && (
           <p role="timer" className="text-[14px] leading-tight">
-            <span className="block font-display text-[56px] leading-none tablet:max-desktop:text-[clamp(44px,42cqh,168px)] desktop:text-[88px] max-tablet:[@media(height<720px)]:text-[44px] short:text-[44px]">{seconds}</span>{' '}
-            {turn.paused ? <PausedText username={username} /> : <span className="max-tablet:[@media(height<720px)]:sr-only short:sr-only">seconds left</span>}
+            <span className="block font-display text-[56px] leading-none tablet:max-desktop:text-[clamp(44px,42cqh,168px)] tablet:max-desktop:[@container(height<300px)]:text-[clamp(40px,30cqh,168px)] desktop:text-[88px] max-tablet:[@media(height<720px)]:text-[44px] short:text-[44px]">{seconds}</span>{' '}
+            {turn.paused ? <PausedText username={username} /> : <span className={`max-tablet:[@media(height<720px)]:sr-only ${whenShort} short:sr-only`}>seconds left</span>}
           </p>
         )}
-        <div className={isEnding ? '[&>button]:text-text' : ''}>
+        <div className={`flex items-center gap-3 ${isEnding ? '[&>button]:text-text' : ''}`}>
           <LeaveButton label="Leave match" warning={findLeaveWarning(state, myId)} />
+          <SoundButton />
         </div>
       </div>
     </section>

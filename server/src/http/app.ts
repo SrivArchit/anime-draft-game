@@ -1,6 +1,7 @@
 import {
   healthSchema,
   publicConfigSchema,
+  readShowcaseCategories,
   showcaseSchema,
   type Health,
   type PublicConfig,
@@ -20,7 +21,7 @@ type AppOptions = {
   randomInt?: RandomInt;
 };
 
-/** More than the landing page shows at once, so that it has others to change to. */
+/** More than the landing page or the lobby shows at once, so that they have others to change to. */
 const showcaseSize = 12;
 
 export function createApp({ catalogue, isDatabaseConnected, randomInt = cryptoRandomInt }: AppOptions) {
@@ -48,8 +49,12 @@ export function createApp({ catalogue, isDatabaseConnected, randomInt = cryptoRa
     response.json(publicConfigSchema.parse(config));
   });
 
-  app.get('/api/showcase', (_request, response) => {
-    const visible = catalogue.characters.filter(({ isHidden }) => !isHidden);
+  app.get('/api/showcase', (request, response) => {
+    // The lobby asks for the anime that its room has ticked. The landing page asks for all.
+    const chosen = readShowcaseCategories(request.query.categories);
+    const visible = catalogue.characters.filter(
+      ({ isHidden, categoryKey }) => !isHidden && (chosen === null || chosen.has(categoryKey)),
+    );
     const showcase: Showcase = {
       // Copy fields by name. The whole character would leak its ratings.
       characters: takeRandom(visible, showcaseSize, randomInt).map(({ slug, name, anime, imageUrl }) => ({

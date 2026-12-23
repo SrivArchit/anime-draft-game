@@ -2,7 +2,7 @@ import type { RoomState } from '@anime-draft/shared';
 import { useLayoutEffect, useRef, type CSSProperties } from 'react';
 import { useIsStill } from '../scene/useMedia.ts';
 import { CardBack } from './CardBack.tsx';
-import { FilledSlot, Kanji, slot, slotName, slotText } from './Slot.tsx';
+import { FilledSlot, Kanji, kanjiSlotName, slot, slotName, slotText } from './Slot.tsx';
 
 const dealMs = 420;
 /** From one card to the next. */
@@ -63,7 +63,7 @@ export function ResultCards({ state, playerId, bestAttribute, weakestAttribute, 
                   ) : (
                     <div className={`${slot} relative size-full border-mute bg-bg-2`}>
                       <Kanji text={kanjiOf(key)} className="text-line" />
-                      <p className={slotName}>
+                      <p className={`${slotName} ${kanjiSlotName}`}>
                         {name}
                         <span className="sr-only">: </span>
                       </p>

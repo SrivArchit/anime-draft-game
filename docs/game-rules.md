@@ -87,7 +87,7 @@ The game rules are plain functions with no sockets, database or clock inside the
 - **Addresses:** the store's data decides which page shows, not the address. An invite link only fills in the room code. A tab that is already in a room stays there, and the page offers to leave it for the other one.
 - **Rules:** none. The server sends the list of available attributes, so the client never works it out.
 - **Countdown:** starts from the `remainingMs` in each update and is only a display. When it shows 0, the pick buttons stay active until the next `room_state` arrives, because the server still accepts picks during the hidden 1.5-second buffer.
-- **Images:** each one loads when its character appears, then stays cached. The page asks Cloudinary for two crops of it: 480 x 640 for cards, and 160 x 160 for small cells. At 40 KB per image, a match downloads 1.6 MB at most. Preloading a 300-character pool would cost every player about 12 MB.
+- **Images:** each one loads when its character appears, then stays cached. The page asks Cloudinary for two crops of it: 480 x 640 for cards, and 400 x 400 for small cells. At 40 KB per image, a match downloads 1.6 MB at most. Preloading a 300-character pool would cost every player about 12 MB.
 
 ## Game lifecycle
 
@@ -608,7 +608,7 @@ The schema also checks that there is a turn only while the match is in progress,
 | Endpoint | Returns |
 | --- | --- |
 | `GET /api/config` | Attribute names, descriptions and kanji, anime categories with character counts, the allowed settings, and how many seconds a lost player's seat is held. No ratings or weights. |
-| `GET /api/showcase` | 12 random characters for the cards on the landing page: ID, name, anime and picture. No titles, ratings or weights, and never a character marked Hidden in the sheet. With fewer characters in the game, it returns them all. |
+| `GET /api/showcase` | 12 random characters for the cards on the landing page and in the lobby: ID, name, anime and picture. No titles, ratings or weights, and never a character marked Hidden in the sheet. With fewer characters in the game, it returns them all. `?categories=naruto,bleach` keeps only those anime, as ticked in the lobby. A list that can't be read, or names no anime, returns no characters. It never uses a match's deck: the lobby's cards say nothing about which characters a match will deal. |
 | `GET /api/health` | Server status, for the host's health check |
 
 "All Anime" is a shortcut in the interface that selects every category. The server only ever sees a list of categories.
@@ -734,6 +734,7 @@ Showing:
 - A player with a full profile can be `offline` and still be ranked. Don't show them as out of the match.
 - When this player's own connection is lost, the page says "Reconnecting. Your seat is held for about 10 seconds.", with the number from `/api/config`. It shows no countdown, because it can't know when the server noticed. It says that the player forfeited only after the server's `session_ended`.
 - After the last pick, the page shows the finished draft for 600 ms more while the card lands. This is only a picture: the match has already ended on the server.
+- Sounds come only from what `room_state` shows, and never decide anything. Each event has a key that stays the same in every copy of the state, such as `pick:<turnId>`, and a tab keeps the keys it has played in `sessionStorage`. So a refresh or a reconnect plays nothing again. The first state a tab sees in a room plays nothing: that happened before the player arrived. Ticks play only on this player's own running turn, and "time up" when the server picked for them. The sound files are in `client/public/sounds`.
 - `DESIGN.md` describes how every screen looks.
 
 ## Notes for Phase 7 (deployment)
