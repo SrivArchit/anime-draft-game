@@ -48,15 +48,16 @@ export const catalogue = buildCatalogue([
   ...makeCharacters('Monster', 3, 736_455_001),
 ]);
 
-const privateNumbers = [
+const privateNumbersOf = (characters: CharacterCatalogue) => [
   700_000_001,
   ...attributes.map(({ weight }) => weight),
-  ...catalogue.characters.flatMap(({ ratings }) => Object.values(ratings)),
+  ...characters.characters.flatMap(({ ratings }) => Object.values(ratings)),
 ];
 
 const privateNames = [
   ...['rating', 'ratings', 'ratingVersion', 'weight', 'weights', 'tokenHash'],
   ...['isHidden', 'isActive', 'pool', 'poolSize', 'poolTotals', 'poolAverages', 'deadlineAt', 'pauseUsed', 'graceEndsAt'],
+  ...['deck', 'recentlyDealt'],
 ];
 
 // --- Clients ------------------------------------------------------------------
@@ -170,6 +171,8 @@ type Options = {
   randomInt?: RandomInt;
   /** Ratings and weights in the real range. The leak check can't search for those. */
   realNumbers?: { catalogue: CharacterCatalogue; attributes: Attribute[] };
+  /** Other characters, with ratings as easy to recognise as the usual ones. The leak check searches for them. */
+  catalogue?: CharacterCatalogue;
 };
 
 // These tests send events much faster than a person could, on a clock that stands
@@ -179,7 +182,7 @@ const noLimits: Limits = { eventsPerConnection: none, roomsPerAddress: none, joi
 
 export function socketTest(name: string, run: (world: World) => Promise<void>, testOptions: Options = {}): void {
   const { buildState, limits = noLimits, trustedProxy, realNumbers } = testOptions;
-  const numbers = realNumbers ?? { catalogue, attributes };
+  const numbers = realNumbers ?? { catalogue: testOptions.catalogue ?? catalogue, attributes };
   test(name, { timeout: 20_000 }, async (t) => {
     const errors: string[] = [];
     t.mock.method(console, 'error', (...parts: unknown[]) => void errors.push(parts.map(String).join(' ')));
@@ -248,7 +251,8 @@ export function socketTest(name: string, run: (world: World) => Promise<void>, t
       });
       for (const { client } of records) if (client.isConnected()) await client.flush();
       const saved = [...documents.values()] as SavedMatch[];
-      checkForLeaks(records, pages, saved, realNumbers ? [] : privateNumbers);
+      checkForLeaks(records, pages, saved, realNumbers ? [] : privateNumbersOf(numbers.catalogue));
+      checkNoUpcomingCharacters(records, numbers.catalogue);
       assert.deepEqual(errors, [], 'the server logged errors that the test did not expect');
     } finally {
       for (const { client } of records) await client.disconnect();
@@ -287,6 +291,28 @@ function checkForLeaks(records: ClientRecord[], pages: HttpReply[], saved: Saved
   }
   for (const { headers, body } of pages) if (headers.includes('application/json')) checkNumbers(JSON.parse(body));
   checkTokens(records, packets);
+}
+
+/**
+ * The deck is private, so a message may name a character only as the turn's own or as
+ * a pick that was made. Any other Id, in any field or text, would give away what comes next.
+ */
+function checkNoUpcomingCharacters(records: ClientRecord[], characters: CharacterCatalogue): void {
+  const ids = characters.characters.map(({ slug }) => slug);
+  for (const { client } of records) {
+    for (const { event, payload } of client.messages) {
+      const state = event === null ? (payload as Reply | undefined)?.data?.state : event === 'room_state' ? (payload as RoomState) : undefined;
+      const allowed = new Set([
+        ...(state?.turn ? [state.turn.character.characterId] : []),
+        ...(state?.selections ?? []).map(({ character }) => character.characterId),
+      ]);
+      const text = JSON.stringify(payload);
+      for (const id of ids) {
+        const isNamed = text.includes(`"${id}"`);
+        assert.ok(!isNamed || allowed.has(id), `LEAK CHECK: a message names ${id}, which is not dealt or picked`);
+      }
+    }
+  }
 }
 
 /**

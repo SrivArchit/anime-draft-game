@@ -311,16 +311,19 @@ socketTest('if no free room code is found, create_room gives SERVER_ERROR', asyn
 });
 
 socketTest('an error in the middle of a match closes that room, and other rooms play on', async (world) => {
-  const { host, players } = await makeRoom(world, 'Archit', 'Rin', 'Yui');
+  const { host, players, roomCode } = await makeRoom(world, 'Archit', 'Rin', 'Yui');
   const other = await makeRoom(world, 'Kai', 'Sora');
   await host.client.ask('start_game');
   await other.host.client.ask('start_game');
 
-  world.breakNextRandomNumber(); // the pick is recorded, but the next turn can't begin
+  // The pick is recorded, but the next turn can't deal a character.
+  const match = world.server.rooms.findRoom(roomCode)?.match;
+  assert.ok(match);
+  match.deck = ['not-in-the-pool'];
   const reply = await host.client.ask('select_attribute', { turnId: 1, attributeKey: 'speed' });
   assert.equal(codeOf(reply), 'SERVER_ERROR');
   assert.equal(world.errors.length, 1);
-  assert.match(world.errors.splice(0)[0] ?? '', /^A pick failed\..*broken on purpose/s);
+  assert.match(world.errors.splice(0)[0] ?? '', /^A pick failed\..*not in the pool/s);
   for (const { client } of players) {
     await client.flush();
     assert.deepEqual(client.endings(), [{ reason: 'ROOM_CLOSED' }]);

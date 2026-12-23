@@ -63,6 +63,7 @@ type Simulation = {
   players: PlayerRecord[]; // in seat order
   picks: PickRecord[];
   pauses: Map<number, number>; // turnId -> how many times it paused
+  dealt: string[]; // every character dealt, in order
   snapshot: string | null; // the match as text, kept until something changes it
 };
 
@@ -159,6 +160,7 @@ function setUp(seed: number, coverage: Coverage): Simulation {
     })),
     picks: [],
     pauses: new Map(),
+    dealt: [],
     snapshot: null,
   };
   sim.turn = expectedNewTurn(sim, null);
@@ -545,6 +547,7 @@ const clockRules: Record<TurnChange, string> = {
 /** Compares the match's turn with the test's own record: whose it is, and its clock. */
 function checkTurn(sim: Simulation, change: TurnChange): void {
   const actual = sim.match.turn;
+  if (actual && actual.turnId > sim.dealt.length) checkDeal(sim, actual.character.slug);
   const expected = sim.turn;
   if (!actual || !expected) return; // the end reason check covers a match that ended wrongly
 
@@ -558,6 +561,27 @@ function checkTurn(sim: Simulation, change: TurnChange): void {
     deadlineAt === null ? `paused with ${pausedRemainingMs} ms` : `running with ${deadlineAt - sim.now} ms`;
   check(isRight, clockRules[change], `${got} is ${timeLeft(actual)}, expected ${timeLeft(expected)}`);
   if (change !== 'none') count(sim.coverage, `turn ${change}`);
+}
+
+/**
+ * Checks the deck rules from the characters dealt so far, without looking at the deck.
+ * Each deck deals every character once. A new deck doesn't start with the last few dealt.
+ */
+function checkDeal(sim: Simulation, slug: string): void {
+  const groupSize = sim.pool.length;
+  const place = sim.dealt.length % groupSize; // how far into its deck this character is
+  const deckStart = sim.dealt.length - place;
+  const label = `turn ${sim.dealt.length + 1} dealt ${slug}`;
+  check(sim.pool.some((character) => character.slug === slug), 'every character comes from the pool', label);
+  check(!sim.dealt.slice(deckStart).includes(slug), 'no character comes twice in one deck', label);
+
+  const keepAway = Math.min(5, Math.floor(groupSize / 2));
+  if (deckStart > 0 && place < keepAway) {
+    const lastDealt = sim.dealt.slice(deckStart - keepAway, deckStart);
+    check(!lastDealt.includes(slug), 'a new deck does not start with the last characters dealt', label);
+    count(sim.coverage, 'new deck');
+  }
+  sim.dealt.push(slug);
 }
 
 /** Adds a new pick to the test's own record. */

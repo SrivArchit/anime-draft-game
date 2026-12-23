@@ -71,12 +71,28 @@ test('a pick records the character, the rating and the source', () => {
   ]);
 });
 
-test('each turn draws from the whole pool, and characters can repeat', () => {
-  const pool = [makeCharacter('one', 1, 1, 1), makeCharacter('two', 2, 2, 2)];
-  const match = makeMatch(2, { pool, randomInt: sequence(1) });
-  assert.equal(currentTurn(match).character.slug, 'two');
-  pick(match, 'strength', startTime, sequence(1));
-  assert.equal(currentTurn(match).character.slug, 'two');
+test('each turn deals the next character from the deck, and a used-up deck is shuffled again', () => {
+  const pool = ['one', 'two', 'three'].map((slug) => makeCharacter(slug, 1, 1, 1));
+  // The random numbers 2 and 1 shuffle the first deck into three, one, two.
+  const match = makeMatch(2, { pool, randomInt: sequence(2, 1) });
+  assert.deepEqual(match.deck, ['one', 'two']);
+  const dealt: string[] = [];
+  for (const key of ['strength', 'strength', 'speed', 'speed', 'iq', 'iq']) {
+    dealt.push(currentTurn(match).character.slug);
+    pick(match, key);
+  }
+  // In a group of 3, the second deck doesn't start with the last one dealt, which was two.
+  assert.deepEqual(dealt, ['three', 'one', 'two', 'one', 'three', 'two']);
+  assert.deepEqual(match.recentlyDealt, ['one', 'two', 'one', 'three', 'two'], 'the last 5');
+});
+
+test('a pick takes no random numbers until the deck runs out', () => {
+  const pool = ['one', 'two', 'three'].map((slug) => makeCharacter(slug, 1, 1, 1));
+  const match = makeMatch(2, { pool });
+  const broken = () => assert.fail('no random number was needed');
+  pick(match, 'strength', startTime, broken);
+  pick(match, 'strength', startTime, broken);
+  assert.throws(() => pick(match, 'speed', startTime, broken), /no random number was needed/);
 });
 
 test('a forfeited player is skipped', () => {

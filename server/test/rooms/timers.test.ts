@@ -386,12 +386,19 @@ test('if a pick, a leave, a drop, a reconnect or a timer throws, only that room 
   const cases: { action: string; run: (world: World, game: Game) => unknown; expected: unknown }[] = [
     {
       action: 'A pick',
-      run: ({ service }, { session }) => service.selectAttribute(session(0), { turnId: 1, attributeKey: 'speed' }),
+      // The next turn needs no random number while the deck lasts, so this breaks the deck.
+      run: ({ service }, { match, session }) => {
+        match.deck = ['not-in-the-pool'];
+        return service.selectAttribute(session(0), { turnId: 1, attributeKey: 'speed' });
+      },
       expected: { ok: false, code: 'SERVER_ERROR' },
     },
     {
       action: 'Leaving',
-      run: ({ service }, { session }) => service.leaveRoom(session(0)),
+      run: ({ service }, { match, session }) => {
+        match.deck = ['not-in-the-pool'];
+        return service.leaveRoom(session(0));
+      },
       expected: { ok: false, code: 'SERVER_ERROR' },
     },
     {

@@ -13,12 +13,13 @@ import {
   type RandomInt,
   type Turn,
 } from './match.ts';
+import { freshStart, newDeck } from './deck.ts';
 import { finishIfOver } from './results.ts';
 
 export type MatchSetup = {
   players: { playerId: string; seat: number }[];
   attributes: Attribute[];
-  /** Every character in the chosen categories. */
+  /** Every character in the chosen categories, each once. */
   pool: DraftCharacter[];
   turnSeconds: number;
 };
@@ -55,6 +56,12 @@ export function startMatch(setup: MatchSetup, now: number, randomInt: RandomInt)
     pool: [...setup.pool],
     poolTotals,
     poolSize: setup.pool.length,
+    deck: newDeck(
+      setup.pool.map(({ slug }) => slug),
+      [],
+      randomInt,
+    ),
+    recentlyDealt: [],
     players,
     turn: null,
     selections: [],
@@ -151,8 +158,7 @@ function nextPlayer(match: Match, currentSeat: number | null): MatchPlayer {
 }
 
 function createTurn(match: Match, turnId: number, player: MatchPlayer, now: number, randomInt: RandomInt): Turn {
-  const character = match.pool[randomInt(match.pool.length)];
-  if (!character) throw new Error('The random function returned a number outside the pool.');
+  const character = deal(match, randomInt);
 
   // A turn that starts paused has used its one pause.
   const startsPaused = player.connection === 'reconnecting';
@@ -164,6 +170,23 @@ function createTurn(match: Match, turnId: number, player: MatchPlayer, now: numb
     pausedRemainingMs: startsPaused ? match.turnMs : null,
     pauseUsed: startsPaused,
   };
+}
+
+/** The next character from the deck. A finished deck is replaced by a newly shuffled one. */
+function deal(match: Match, randomInt: RandomInt): DraftCharacter {
+  if (match.deck.length === 0) {
+    match.deck = newDeck(
+      match.pool.map(({ slug }) => slug),
+      match.recentlyDealt,
+      randomInt,
+    );
+  }
+  const slug = match.deck.shift();
+  const character = match.pool.find((candidate) => candidate.slug === slug);
+  // A restored match keeps only the Ids that are still in its pool, so this is a bug.
+  if (!character) throw new Error('The deck holds a character that is not in the pool.');
+  match.recentlyDealt = [...match.recentlyDealt, character.slug].slice(-freshStart);
+  return character;
 }
 
 /** Stops the clock, at most once per turn. After that the turn keeps running. */

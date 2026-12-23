@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { attributes as realAttributes, limits, lobbyOptions, timing } from '../../src/config/game.ts';
+import { buildCatalogue, type CharacterCatalogue } from '../../src/persistence/characterCatalogue.ts';
 import { buildRoomState } from '../../src/rooms/publicView.ts';
 import { expectResults, withoutScore } from './expectedResults.ts';
 import { codeOf, comeBack, countMessages, done, drop, firstOf, playerIn, since, sync } from './players.ts';
@@ -25,7 +26,7 @@ import {
 const pool = catalogue.characters;
 
 /** Every HTTP address the game has, and two that it doesn't have. */
-async function visitAll({ visit }: World): Promise<void> {
+async function visitAll({ visit }: World, current: CharacterCatalogue = catalogue): Promise<void> {
   const pages = [];
   for (const path of ['/api/health', '/api/config', '/api/showcase', '/api/ratings', '/match']) pages.push(await visit(path));
   assert.deepEqual(pages.map(({ status }) => status), [200, 200, 200, 404, 404]);
@@ -33,10 +34,10 @@ async function visitAll({ visit }: World): Promise<void> {
   // /api/config always uses the real weights, such as 10, which are too normal to
   // search for. So the first three must be exactly what players may see.
   const [health, config, showcase] = pages.map(({ body }) => body);
-  assert.deepEqual(JSON.parse(health ?? ''), { status: 'ok', database: 'connected', characters: pool.length });
+  assert.deepEqual(JSON.parse(health ?? ''), { status: 'ok', database: 'connected', characters: current.characters.length });
   assert.deepEqual(JSON.parse(config ?? ''), {
     attributes: realAttributes.map(({ key, name, description, kanji }) => ({ key, name, description, kanji })),
-    animeCategories: catalogue.categories,
+    animeCategories: current.categories,
     lobbyOptions,
     reconnectSeconds: timing.graceMs / 1_000,
   });
@@ -44,7 +45,7 @@ async function visitAll({ visit }: World): Promise<void> {
   assert.deepEqual(others, {});
   assert.equal(new Set(characters.map(({ characterId }) => characterId)).size, 12);
   for (const character of characters) {
-    const source = catalogue.characters.find(({ slug }) => slug === character.characterId);
+    const source = current.characters.find(({ slug }) => slug === character.characterId);
     assert.ok(source);
     // No title either: players see it only in a match.
     const { slug, name, anime, imageUrl } = source;
@@ -53,10 +54,10 @@ async function visitAll({ visit }: World): Promise<void> {
 }
 
 /** The results that everyone must see, worked out without the server. */
-function expectFor(table: Table, forfeitedIds: string[] = []) {
+function expectFor(table: Table, forfeitedIds: string[] = [], characters = pool) {
   const ids = table.players.map(({ session }) => session.playerId);
   const finishedIds = ids.filter((id) => !forfeitedIds.includes(id));
-  return expectResults({ attributes, pool, finishedIds, forfeitedIds, picks: table.picks });
+  return expectResults({ attributes, pool: characters, finishedIds, forfeitedIds, picks: table.picks });
 }
 
 /** The server's list of picks must be the one that the test kept. */
@@ -78,34 +79,49 @@ function checkMessages(table: Table): void {
 
 // --- Match A ------------------------------------------------------------------
 
-// Each character comes twice in a row, so that both players get the same ones.
-// The first 6 random numbers are the room code.
-let drawn = 0;
-const inPairs = (max: number) => (Math.floor(drawn++ / 2) * 7) % max;
+// A deck never deals one character twice in a row, so this match uses twins: 10 pairs
+// of characters with the same ratings. A random number of 0 keeps every shuffle in
+// order, so each twin comes straight after the other, and both players get equal
+// profiles. The ratings are as easy to recognise as the usual ones, so the leak check
+// still searches for them.
+const twins = buildCatalogue(
+  Array.from({ length: 2 * attributes.length }, (_, index) => ({
+    slug: `trigun-${index}`,
+    name: `Trigun ${index}`,
+    title: 'The Tester',
+    anime: 'Trigun',
+    imageUrl: 'https://example.com/a.png',
+    ratings: Object.fromEntries(
+      attributes.map(({ key }, column) => [key, 615_243_001 + Math.floor(index / 2) * 1_013 + column * 17]),
+    ),
+    ratingVersion: 700_000_001,
+  })),
+);
 
 socketTest('match A: two players with equal profiles draw', async (world) => {
   const table = await openTable(world, ['Archit Red', 'Rin Red'], { maxPlayers: 2 });
   await start(table);
-  await visitAll(world);
+  await visitAll(world, twins);
 
   for (let round = 0; round < attributes.length; round += 1) {
     think(world);
     const { turn } = await lookAtTurn(table);
+    assert.equal(turn.character.characterId, `trigun-${2 * round}`);
     const key = turn.availableAttributes[round % turn.availableAttributes.length];
     await takeTurn(table, key);
     think(world);
-    assert.equal((await lookAtTurn(table)).turn.character.characterId, turn.character.characterId);
+    assert.equal((await lookAtTurn(table)).turn.character.characterId, `trigun-${2 * round + 1}`, 'its twin');
     await takeTurn(table, key);
   }
 
   const { results, selections } = await look(table);
-  assert.deepEqual(results, expectFor(table));
+  assert.deepEqual(results, expectFor(table, [], twins.characters));
   assert.deepEqual(results?.winnerIds, table.players.map(({ session }) => session.playerId));
   assert.deepEqual(results?.ranking.map(({ rank }) => rank), [1, 1]);
-  assert.equal(new Set(selections.map(({ character }) => character.characterId)).size, attributes.length);
+  assert.equal(new Set(selections.map(({ character }) => character.characterId)).size, 2 * attributes.length);
   await checkPicks(table);
   checkMessages(table);
-}, { limits, randomInt: inPairs });
+}, { limits, randomInt: () => 0, catalogue: twins });
 
 // --- Matches B and C, at the same time ----------------------------------------
 

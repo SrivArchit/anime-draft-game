@@ -33,6 +33,10 @@ const savedMatchFields = z.strictObject({
   attributes: z.array(z.strictObject({ key: text, name: text, description: z.string(), weight: positiveNumber })).min(1),
   poolTotals: numberPerAttribute,
   poolSize: positiveNumber,
+  // PRIVATE. The characters still to be dealt, next first, and the last few dealt.
+  // Matches saved before there was a deck start a new one.
+  deck: z.array(text).default([]),
+  recentlyDealt: z.array(text).default([]),
 
   players: z
     .array(
@@ -136,6 +140,8 @@ export function buildSavedMatch(room: Room, now: number): SavedMatch {
     attributes: match.attributes.map(({ key, name, description, weight }) => ({ key, name, description, weight })),
     poolTotals: { ...match.poolTotals },
     poolSize: match.poolSize,
+    deck: [...match.deck],
+    recentlyDealt: [...match.recentlyDealt],
     players: match.players.map(({ playerId, seat, status, forfeitedAt }) => {
       const player = room.players[seat];
       if (player?.playerId !== playerId) throw new SavedMatchError('The room and the match disagree about a seat.');
@@ -190,14 +196,20 @@ export function buildSavedMatch(room: Room, now: number): SavedMatch {
 export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): Room {
   const turnMs = record.settings.turnSeconds * 1_000 + timing.turnBufferMs;
   const { turn } = record;
+  const pool = findPool(record, catalogue);
+  const inPool = new Set(pool.map(({ slug }) => slug));
   const match: Match = {
     status: record.status,
     turnMs,
     attributes: record.attributes,
-    pool: findPool(record, catalogue),
+    pool,
     // These stay as they were, so best and weakest pick mean the same for every turn.
     poolTotals: record.poolTotals,
     poolSize: record.poolSize,
+    // The same deck carries on. A character taken out of the game since then is skipped,
+    // and one added since then joins the next deck.
+    deck: record.deck.filter((id) => inPool.has(id)),
+    recentlyDealt: record.recentlyDealt,
     players: record.players.map(({ playerId, seat, status, forfeitedAt }) => ({
       playerId,
       seat,

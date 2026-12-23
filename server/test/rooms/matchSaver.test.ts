@@ -30,7 +30,7 @@ function setUp(t: TestContext, store: MatchStore) {
   const game = makeFakeClock();
   // The saver has its own clock, so a test can move one without the other.
   const saverClock = makeFakeClock();
-  const random = { isBroken: false, next: 0 };
+  let nextNumber = 0;
   let states = 0;
   const saver = createMatchSaver({ store, now: () => game.now, schedule: saverClock.schedule });
 
@@ -40,9 +40,8 @@ function setUp(t: TestContext, store: MatchStore) {
     now: () => game.now,
     schedule: game.schedule,
     randomInt: (max) => {
-      if (random.isBroken) throw new Error('broken on purpose');
-      random.next += 1;
-      return random.next % max;
+      nextNumber += 1;
+      return nextNumber % max;
     },
     saver,
     events: { roomChanged: () => void (states += 1), notice: () => {}, roomClosed: () => {}, failed: () => {} },
@@ -65,7 +64,7 @@ function setUp(t: TestContext, store: MatchStore) {
     const member = { roomCode: room.roomCode, playerId: turn.playerId };
     return service.selectAttribute(member, { turnId: turn.turnId, attributeKey });
   }
-  return { service, saver, room, sessions, start, pick, game, saverClock, random, logs, countStates: () => states };
+  return { service, saver, room, sessions, start, pick, game, saverClock, logs, countStates: () => states };
 }
 
 function at<T>(items: T[], index: number): T {
@@ -270,10 +269,11 @@ test('a save that fails after its room is gone is not tried again', async (t) =>
 
 test('a match that breaks is marked abandoned, and its half-changed state is not saved', async (t) => {
   const { store, saves, abandoned } = makeManualStore();
-  const { service, room, start, pick, random } = setUp(t, store);
+  const { service, room, start, pick } = setUp(t, store);
   start();
   const { version } = room;
-  random.isBroken = true;
+  assert.ok(room.match);
+  room.match.deck = ['not-in-the-pool']; // the next turn can't deal a character
   assert.deepEqual(pick(), { ok: false, code: 'SERVER_ERROR' });
   assert.equal(service.findRoom(room.roomCode), undefined);
   await nextTick();

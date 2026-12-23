@@ -124,13 +124,13 @@ function build({ weights, ratingVersion, ratings }: Numbers): { catalogue: Chara
   return { catalogue: buildCatalogue(characters), attributes };
 }
 
-/** The same for both runs: characters come in order, and an auto-pick takes the second free attribute. */
+/**
+ * The same for both runs. 0 keeps every shuffle in order, so the deck deals 0 to 9, and
+ * the next deck 0 to 9 again. The auto-pick gets 1, so it takes the second free attribute.
+ */
+const random = { isAutoPick: false };
 function makeRandomInt() {
-  let characters = 0;
-  return (max: number) => {
-    if (max === first.ratings.length) return characters++ % max;
-    return 1; // the auto-pick, and each letter of the room code
-  };
+  return () => (random.isAutoPick ? 1 : 0);
 }
 
 /** What each client received before the results, and then the rest. */
@@ -152,7 +152,9 @@ async function playOnce(world: World): Promise<{ recording: Recording; ranking: 
       assert.equal(codeOf(await ask('aura', host)), 'NOT_YOUR_TURN');
       assert.equal(codeOf(await ask('speed')), 'ATTRIBUTE_FILLED');
       assert.equal(codeOf(await ask('')), 'INVALID_PAYLOAD');
+      random.isAutoPick = true;
       for (let wait = 1; wait <= 6; wait += 1) think(world);
+      random.isAutoPick = false;
 
       const { selections } = await look(table);
       const pick = selections.at(-1);

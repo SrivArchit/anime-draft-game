@@ -64,6 +64,10 @@ export type Match = {
   pool: DraftCharacter[]; // ratings are PRIVATE
   poolTotals: Record<string, number>; // PRIVATE, each attribute's ratings added up
   poolSize: number; // PRIVATE
+  /** PRIVATE. The Ids of the characters still to be dealt, next first. See deck.ts. */
+  deck: string[];
+  /** PRIVATE. The last few Ids dealt, newest last, which a new deck doesn't start with. */
+  recentlyDealt: string[];
   /** In seat order. */
   players: MatchPlayer[];
   /** Null once the match is over. */

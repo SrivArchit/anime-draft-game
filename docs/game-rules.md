@@ -109,11 +109,22 @@ stateDiagram-v2
 2. **Join.** Friends enter the code and a username. Each gets their own ID and token. Seats follow joining order. When someone leaves the lobby, everyone behind them moves up one seat, so there are no gaps.
 3. **Configure.** The host sets the seat count, the turn timer and the anime categories. Everyone sees each change.
 4. **Start.** The server checks for at least two connected players and at least 10 eligible characters in the chosen categories. Someone who is reconnecting is included, with a fresh 10 seconds to return before they forfeit. It then locks the settings and freezes a copy of the attributes and weights.
-5. **Draft.** The server draws a random character, shows it to everyone and starts the timer. The active player picks, or the server picks for them. Seat 0 goes first, then the next seat with an unfilled profile.
+5. **Draft.** The server deals the next character from the match's deck, shows it to everyone and starts the timer. The active player picks, or the server picks for them. Seat 0 goes first, then the next seat with an unfilled profile.
 6. **Finish.** When every remaining player has a full profile, the server calculates scores, ranks the players and sends the results.
 7. **Close.** The room stays open for 10 minutes so players can refresh the results. A lobby closes at once when it is empty, or after 30 minutes with no join, leave or settings change. The server checks once a minute, so closing can come up to a minute late. The saved match stays in MongoDB for 30 days.
 
-Characters repeat freely. Each draw is independent and uses `crypto.randomInt` over the whole eligible pool.
+### The deck
+
+Characters come from a deck, one per turn:
+
+- **The first deck:** when the match starts, the server puts every character in the chosen categories into the deck once. It shuffles them with Fisher–Yates and `crypto.randomInt`, so every character has the same chance on every turn, whichever anime it comes from.
+- **No repeats while it lasts:** a character comes back only after the whole deck has been dealt.
+- **The next deck:** the server then shuffles all of them again. Its first 5 are never any of the last 5 dealt, so a character can't come straight back. A group under 10 keeps away half its size, rounded down. The lobby needs at least 10 characters, so only tests have such small groups.
+- **A turn with no pick:** a character shown on a turn that ends without a pick, because its player forfeited, still counts as dealt.
+- **Private:** the deck's order would tell players what comes next, so it never leaves the server. `room_state` names only the current character and the picks already made.
+- **Saved with the match:** a restart deals the same characters in the same order. A character taken out of the game while the server was down is skipped, and one added joins the next deck. A match saved before decks existed starts a new one.
+
+Until 23 December 2026, each turn drew independently from the whole group, so a character could come up two or three times in one match.
 
 ## Turns, timer and concurrency
 
@@ -219,7 +230,7 @@ The order at startup matters. A server that takes connections before loading the
 
 - **Port:** it opens only after MongoDB is connected and the characters and matches are loaded. Until then pages keep trying to connect.
 - **MongoDB can't be reached:** the server tries again every 5 seconds with the port closed. A failed query for matches counts as this too, never as "there are no matches". A missing or invalid `MONGODB_URI` stops the server at once.
-- **Characters:** the match draws from the current characters in its categories, but keeps its saved `poolTotals` and `poolSize`. If fewer than 10 characters are left, the server logs it and marks the match abandoned.
+- **Characters:** the match deals from its saved deck and the current characters in its categories, but keeps its saved `poolTotals` and `poolSize`. If fewer than 10 characters are left, the server logs it and marks the match abandoned.
 - **A match that can't be read:** the server logs it and marks it abandoned. The others still load.
 - **A server that keeps crashing:** loading a match doesn't save it. If nobody returns, it still counts as too old 10 minutes after its last real change.
 
@@ -418,6 +429,8 @@ The import script prints each anime with its character count. A spelling slip su
   ],
   poolTotals: { strength: 18420 },   // PRIVATE, all ratings in the pool added up. Used for best and weakest pick.
   poolSize: 300,                     // PRIVATE, how many characters are in the pool
+  deck: ["17", "204"],               // PRIVATE, the Ids still to be dealt, next first
+  recentlyDealt: ["5", "88"],        // PRIVATE, the last 5 Ids dealt. A new deck doesn't start with them.
 
   players: [{
     playerId: "p_8fK2mQx1Zb",

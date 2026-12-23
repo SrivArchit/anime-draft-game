@@ -122,7 +122,8 @@ test('a loaded match is the same, except that it waits for everyone', async (t) 
   for (const field of ['roomCode', 'hostId', 'settings', 'gameId', 'matchStartedAt', 'matchEndedAt'] as const) {
     assert.deepEqual(loaded[field], room[field], field);
   }
-  for (const field of ['attributes', 'selections', 'poolTotals', 'poolSize', 'turnMs', 'results'] as const) {
+  const fields = ['attributes', 'selections', 'poolTotals', 'poolSize', 'deck', 'recentlyDealt', 'turnMs', 'results'] as const;
+  for (const field of fields) {
     assert.deepEqual(loaded.match[field], room.match[field], field);
   }
   assert.deepEqual(loaded.match.turn.character, withoutCategory(room.match.turn.character));
@@ -153,6 +154,57 @@ test('draws come from the current characters, but the saved totals stay', async 
     pick(service, loaded);
     assert.match(loaded.match?.turn?.character.slug ?? '', /^new-naruto-/);
   }
+});
+
+test('after a restart, the same deck carries on in the same order', async (t) => {
+  const { startServer, playMatch } = setUp(t);
+  const { room, sessions, findSaved } = await playMatch(2, 4); // turn 5 is on, so 7 of 12 are left
+  assert.ok(room.match);
+  const { deck, recentlyDealt } = room.match;
+  assert.equal(deck.length, 7);
+  assert.deepEqual([findSaved()?.deck, findSaved()?.recentlyDealt], [deck, recentlyDealt], 'saved with the match');
+
+  // While the server was down, one character still in the deck was taken out of the game.
+  const removed = deck[2];
+  const naruto = makeCharacters('Naruto', 12).filter(({ slug }) => slug !== removed);
+  const { service, rooms } = await startServer(buildCatalogue([...naruto, ...makeCharacters('Bleach', 12)]));
+  const loaded = firstOf(rooms);
+  for (const session of sessions) assert.ok(service.reconnect(session).ok);
+
+  const dealt: string[] = [];
+  for (let picks = 0; picks < 6; picks += 1) {
+    pick(service, loaded);
+    dealt.push(loaded.match?.turn?.character.slug ?? '');
+  }
+  assert.deepEqual(dealt, deck.filter((slug) => slug !== removed));
+
+  // The next deck has the 11 that are left, and doesn't start with the last 5 dealt.
+  // The match ends after turn 20, so 9 of them are dealt.
+  const lastFive = dealt.slice(-5);
+  const next: string[] = [];
+  for (let picks = 0; picks < 9; picks += 1) {
+    pick(service, loaded);
+    next.push(loaded.match?.turn?.character.slug ?? '');
+  }
+  assert.ok(!next.slice(0, 5).some((slug) => lastFive.includes(slug)), `${lastFive.join(' ')} | ${next.join(' ')}`);
+  assert.equal(new Set(next).size, 9);
+  assert.ok(next.every((slug) => naruto.some((character) => character.slug === slug)));
+  assert.equal(loaded.match?.turn?.turnId, 20);
+});
+
+test('a match saved before there was a deck starts a new one', async (t) => {
+  const { startServer, playMatch, documents } = setUp(t);
+  const { gameId, sessions } = await playMatch(2, 1);
+  const document = documents.get(gameId) as unknown as SavedMatch;
+  Reflect.deleteProperty(document, 'deck');
+  Reflect.deleteProperty(document, 'recentlyDealt');
+
+  const { service, rooms } = await startServer();
+  const loaded = firstOf(rooms);
+  assert.deepEqual([loaded.match?.deck, loaded.match?.recentlyDealt], [[], []]);
+  for (const session of sessions) assert.ok(service.reconnect(session).ok);
+  pick(service, loaded);
+  assert.equal(loaded.match?.deck.length, 11);
 });
 
 test('a match with fewer than 10 characters left is logged and marked abandoned', async (t) => {

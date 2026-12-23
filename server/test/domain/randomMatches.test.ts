@@ -17,6 +17,7 @@ const mustHappen = [
   ...['GAME_NOT_ACTIVE', 'TURN_ENDED', 'NOT_YOUR_TURN', 'UNKNOWN_ATTRIBUTE', 'ATTRIBUTE_FILLED'],
   ...['FORFEITED', 'TURN_NOT_DUE', 'GRACE_NOT_OVER'],
   ...['auto-pick', 'turn started', 'turn paused', 'turn resumed', 'turn that starts paused'],
+  'new deck',
   'second disconnect in one turn',
   ...['auto-pick that fills a reconnecting player', 'walkover for an offline player'],
   ...['completed', 'walkover', 'abandoned'],
