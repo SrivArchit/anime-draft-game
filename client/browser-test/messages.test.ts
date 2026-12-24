@@ -67,6 +67,6 @@ test('every ending has its own text, and a way back to the start', limit, async 
     await heading(page, 'Anime Attribute Draft').waitFor();
     await page.close();
   }
-  assert.equal(texts.size, 4);
+  assert.equal(texts.size, reasons.options.length, 'each reason has its own text');
   assert.ok([...texts].some((text) => text.includes("We couldn’t find your seat. The room may have closed.")));
 });

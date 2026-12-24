@@ -35,6 +35,8 @@ export type RoomView = {
   stateAt: number;
   /** Why the server ended this tab's session. */
   ended: SessionEnded['reason'] | null;
+  /** The results a player still sees after a rematch started without them. */
+  leftOut: { state: RoomState; myId: string } | null;
   notice: Notice | null;
   /** The code from an invite link, until this tab enters a room or the player chooses to stay in theirs. */
   inviteCode: string;
@@ -81,6 +83,7 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     state: null,
     stateAt: 0,
     ended: null,
+    leftOut: null,
     notice: null,
     inviteCode,
     config: null,
@@ -125,7 +128,12 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     change({ notice: { type: notice.type, username, attributeName, version: state?.version ?? 0 } });
   });
 
-  socket.on('session_ended', ({ reason }) => forgetRoom({ ended: reason }));
+  socket.on('session_ended', ({ reason }) => {
+    const { state, session } = view;
+    // A player left out of a rematch keeps seeing the results they had.
+    const isLeftOut = reason === 'REMATCH_STARTED' && state?.results && session;
+    forgetRoom({ ended: reason, leftOut: isLeftOut ? { state, myId: session.playerId } : null });
+  });
 
   /** Loads again on every connect, so a restarted server shows its new characters. */
   async function refreshConfig(): Promise<void> {
@@ -179,7 +187,7 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
       const { session, state } = reply.data;
       saveSession(storage, session);
       acceptAnyVersion = false;
-      change({ session, state, stateAt: now(), ended: null, notice: null, inviteCode: '' });
+      change({ session, state, stateAt: now(), ended: null, leftOut: null, notice: null, inviteCode: '' });
       showPath(pathTo(session.roomCode));
       return done;
     });
@@ -188,9 +196,21 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     const result = await request('leave_room');
     // NOT_IN_ROOM means that an earlier Leave worked, but its reply got lost.
     if (!result.ok && result.code !== 'NOT_IN_ROOM') return result;
-    forgetRoom({ ended: null });
+    forgetRoom({ ended: null, leftOut: null });
     showStart();
     return done;
+  }
+
+  /** Leaves the room, if this tab is still in one, and makes a new one with the same name. */
+  async function makeNewRoom(username: string): Promise<ActionResult> {
+    if (view.session) {
+      const left = await leave();
+      if (!left.ok) return left;
+    }
+    const result = await enter('create_room', { username });
+    // Without a new room, the start page is where to try again.
+    if (!result.ok) change({ ended: null, leftOut: null });
+    return result;
   }
 
   /** Shows the ticks at once, and sends the whole list when the host stops clicking. */
@@ -225,10 +245,18 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
       return sent.ok ? request('start_game') : sent;
     },
     pick: (turnId: number, attributeKey: string) => request('select_attribute', { turnId, attributeKey }),
+    /** Play again, or undo it. */
+    setReady: (ready: boolean) => request('set_rematch_ready', { ready }),
+    /** Sends any waiting ticks first, as startGame does. */
+    async startRematch(): Promise<ActionResult> {
+      const sent = await sendCategories();
+      return sent.ok ? request('start_rematch') : sent;
+    },
     leave,
-    /** From "session ended" to the start page. */
+    makeNewRoom,
+    /** From "session ended", or from results that a rematch left behind, to the start page. */
     goToStart(): void {
-      change({ ended: null });
+      change({ ended: null, leftOut: null });
       showStart();
     },
     /** The player doesn't want to go to the room they were invited to. */

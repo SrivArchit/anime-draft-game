@@ -8,9 +8,10 @@ import { useRoom } from '../room/useRoom.ts';
 export function ConnectionStatus() {
   const { isConnected, state, session, config } = useRoom();
   const isLost = !isConnected && state !== null;
-  // A seat is held in a lobby and in a match. After the results there is no seat to hold.
+  // A seat is held in a lobby and in a match, and on the results page a place for the rematch.
   const isSeatHeld = state?.status === 'lobby' || state?.status === 'in_progress';
   const seconds = config?.reconnectSeconds ?? 10;
+  const minutes = Math.round((config?.rematchSeatSeconds ?? 120) / 60);
 
   return (
     <div
@@ -28,7 +29,9 @@ export function ConnectionStatus() {
           <>
             <strong className="block font-display text-[26px] leading-[1.1] font-normal">Reconnecting</strong>
             <span className="mt-3 block">
-              {isSeatHeld ? `Your seat is held for about ${seconds} seconds.` : 'The results come back when you do.'}
+              {isSeatHeld && `Your seat is held for about ${seconds} seconds.`}
+              {state?.rematch && `Your place for a rematch is held for about ${minutes} minutes.`}
+              {!isSeatHeld && !state?.rematch && 'The results come back when you do.'}
             </span>
           </>
         )}

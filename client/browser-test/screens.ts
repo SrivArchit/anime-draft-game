@@ -40,8 +40,9 @@ const http = createServer((_request, response) => response.writeHead(503).end())
 const io = new Server(http);
 io.use((_socket, next) => (isDown ? next(new Error('down')) : next()));
 io.on('connection', (socket) => {
+  // A player left out of a rematch has the results first, then the ending.
+  if (current?.state) socket.emit('room_state', current.state);
   if (current?.ending) socket.emit('session_ended', { reason: current.ending });
-  else if (current?.state) socket.emit('room_state', current.state);
 });
 await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
 
@@ -81,6 +82,7 @@ async function open(window: BrowserContext, screen: Screen): Promise<Page> {
   if (screen.then === 'open how to play') await page.getByRole('button', { name: 'How to play' }).click();
   if (screen.then === 'ask to leave') await page.getByRole('button', { name: 'Leave match' }).click();
   if (screen.then === 'choose a player') await page.getByRole('button', { name: 'Kabir' }).click();
+  if (screen.then === 'change the rematch') await page.getByRole('button', { name: 'Change' }).click();
   if (screen.then === 'lose connection') {
     isDown = true;
     io.disconnectSockets(true);

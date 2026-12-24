@@ -13,7 +13,7 @@ import { Scene } from './scene/Scene.tsx';
 import { useSounds } from './sound/useSounds.ts';
 
 export function App() {
-  const { ended, isConnected, session } = useRoom();
+  const { ended, isConnected, session, leftOut } = useRoom();
   const room = useShownRoom();
   const { state } = room;
   useSounds(state, session?.playerId ?? null, isConnected);
@@ -23,7 +23,7 @@ export function App() {
   const isLost = !isConnected && state !== null && !ended;
   return (
     <>
-      <Scene state={state} />
+      <Scene state={state ?? leftOut?.state ?? null} />
       <ConnectionStatus />
       <OtherRoom />
       <main className={isLost ? 'grayscale' : ''}>
@@ -36,7 +36,12 @@ export function App() {
 
 /** The server's status decides which page a player sees. */
 function CurrentPage({ state, hasJustEnded }: ReturnType<typeof useShownRoom>) {
-  const { ended, session } = useRoom();
+  const { ended, session, leftOut } = useRoom();
+  // A rematch started without this player. They keep their results, with a note.
+  if (ended === 'REMATCH_STARTED' && leftOut?.state.results) {
+    const { state: last, myId } = leftOut;
+    return <ResultsPage state={last} results={leftOut.state.results} myId={myId} hasJustEnded={false} isLeftOut />;
+  }
   if (ended) return <SessionEndedPage reason={ended} />;
   if (!session) return <StartPage />;
   if (!state) return <ReturningPage />;

@@ -1,0 +1,142 @@
+// A rematch saves a second match with the same room code. This checks, against real
+// MongoDB on Atlas, that the unique index on the room code allows that, and still
+// refuses two live matches with one code. Uses a new throwaway database on the same
+// cluster, never the game's own, and deletes it afterwards. Not part of npm test,
+// because it needs the network:
+//
+//   npm run test:atlas -w server
+
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import mongoose from 'mongoose';
+import { attributes } from '../src/config/game.ts';
+import { readMongoUri } from '../src/config/env.ts';
+import { buildCatalogue } from '../src/persistence/characterCatalogue.ts';
+import { createGameIndexes, createMongoMatchStore } from '../src/persistence/matchStore.ts';
+import { loadRooms } from '../src/rooms/loadRooms.ts';
+import { createMatchSaver } from '../src/rooms/matchSaver.ts';
+import type { Room } from '../src/rooms/room.ts';
+import { createRoomService, type RoomService } from '../src/rooms/roomService.ts';
+import { scheduleWithTimeout } from '../src/sockets/socketServer.ts';
+
+const throwaway = `anime-draft-throwaway-${Date.now()}`;
+
+/** The database the game uses: the name in MONGODB_URI, or MongoDB's default. */
+const gameDatabase = () => new URL(readMongoUri().replace(/^mongodb(\+srv)?:/, 'http:')).pathname.slice(1) || 'test';
+
+/** Every write and the final delete go through this, so nothing can touch the game's database. */
+function assertThrowaway(): void {
+  assert.equal(mongoose.connection.name, throwaway);
+  assert.notEqual(mongoose.connection.name, gameDatabase());
+}
+
+// Made-up characters, so no real rating is ever written anywhere.
+const catalogue = buildCatalogue(
+  Array.from({ length: 12 }, (_, index) => ({
+    slug: `test-${index}`,
+    name: `Test ${index}`,
+    title: '',
+    anime: 'Naruto',
+    imageUrl: 'https://example.com/a.png',
+    ratings: Object.fromEntries(attributes.map(({ key }) => [key, 40 + index])),
+    ratingVersion: 1,
+  })),
+);
+
+before(async () => {
+  await mongoose.connect(readMongoUri(), { dbName: throwaway, serverSelectionTimeoutMS: 15_000 });
+  assertThrowaway();
+  await createGameIndexes(); // the same indexes as the game's database
+});
+
+after(async () => {
+  try {
+    if (mongoose.connection.readyState === mongoose.ConnectionStates.connected) {
+      assertThrowaway();
+      await mongoose.connection.dropDatabase();
+      const { databases } = await mongoose.connection.db!.admin().listDatabases({ nameOnly: true });
+      assert.ok(!databases.some(({ name }) => name === throwaway), 'the throwaway database is gone');
+      console.log(`Deleted the throwaway database ${throwaway}.`);
+    }
+  } finally {
+    await mongoose.disconnect();
+  }
+});
+
+function startServer() {
+  assertThrowaway();
+  const store = createMongoMatchStore();
+  const saver = createMatchSaver({ store, now: Date.now, schedule: scheduleWithTimeout });
+  let next = 0;
+  const service = createRoomService({
+    catalogue,
+    attributes,
+    now: Date.now,
+    schedule: scheduleWithTimeout,
+    randomInt: (max) => {
+      next += 1;
+      return next % max;
+    },
+    saver,
+    events: {
+      roomChanged: () => {},
+      notice: () => {},
+      roomClosed: () => {},
+      leftOut: () => {},
+      failed: (action, error) => assert.fail(`${action}: ${error}`),
+    },
+  });
+  return { store, saver, service };
+}
+
+function playToTheEnd(service: RoomService, room: Room): void {
+  while (room.match?.turn) {
+    const { turnId, playerId } = room.match.turn;
+    const filled = room.match.selections.filter((pick) => pick.playerId === playerId).map((pick) => pick.attributeKey);
+    const attributeKey = attributes.find(({ key }) => !filled.includes(key))?.key ?? '';
+    assert.deepEqual(service.selectAttribute({ roomCode: room.roomCode, playerId }, { turnId, attributeKey }), { ok: true });
+  }
+}
+
+test('Atlas stores a rematch next to the finished match with the same room code', async () => {
+  const { store, saver, service } = startServer();
+  const host = service.createRoom({ username: 'Archit' });
+  assert.ok(host.ok);
+  const { room } = host;
+  const guest = service.joinRoom({ roomCode: room.roomCode, username: 'Rin' });
+  assert.ok(guest.ok);
+  assert.deepEqual(service.startGame(host.session), { ok: true });
+  playToTheEnd(service, room);
+  const firstGameId = room.gameId;
+
+  service.setRematchReady(host.session, { ready: true });
+  service.setRematchReady(guest.session, { ready: true });
+  assert.deepEqual(service.startRematch(host.session), { ok: true });
+  assert.notEqual(room.gameId, firstGameId);
+  await saver.saveAll();
+
+  assertThrowaway();
+  const games = mongoose.connection.collection('games');
+  const stored = await games.find({ roomCode: room.roomCode }).sort({ matchNumber: 1 }).toArray();
+  assert.deepEqual(
+    stored.map(({ _id, status, matchNumber }) => [_id, status, matchNumber]),
+    [
+      [firstGameId, 'finished', 1],
+      [room.gameId, 'in_progress', 2],
+    ],
+  );
+
+  // The index still refuses a second live match with the same code.
+  const [, rematch] = stored;
+  assert.ok(rematch);
+  await assert.rejects(
+    games.insertOne({ ...rematch, _id: 'g_another_live_one' as never }),
+    (error: Error & { code?: number }) => error.code === 11000,
+  );
+
+  // A restart brings back only the newest match of the room.
+  const rooms = await loadRooms({ store, catalogue, now: Date.now() });
+  const loaded = rooms.filter(({ roomCode }) => roomCode === room.roomCode);
+  assert.deepEqual(loaded.map(({ gameId, matchNumber }) => [gameId, matchNumber]), [[room.gameId, 2]]);
+  service.stop();
+});

@@ -14,8 +14,8 @@ const keySchema = z.string().min(1).max(100);
 const wholeNumber = z.number().int().min(0);
 const positiveNumber = z.number().int().min(1);
 
-/** The longest countdown is the 60 seconds players get after a server restart. */
-const maxGraceMs = 60_000;
+/** The longest countdown is the 2 minutes that the results page holds a seat for a rematch. */
+const maxGraceMs = 120_000;
 
 const roomSettingsSchema = z.strictObject({
   maxPlayers: positiveNumber,
@@ -82,6 +82,12 @@ const rankingEntrySchema = z.strictObject({
   weakestAttribute: keySchema.nullable(),
 });
 
+/** While the results are shown: who pressed Play again, and the settings for the next match. */
+const rematchSchema = z.strictObject({
+  readyIds: z.array(playerIdSchema),
+  settings: roomSettingsSchema,
+});
+
 const matchResultsSchema = z.strictObject({
   endReason: endReasonSchema,
   /** Two or more IDs mean a draw. */
@@ -94,7 +100,10 @@ export const roomStateSchema = z
     version: wholeNumber,
     roomCode: roomCodeSchema,
     status: z.enum(['lobby', 'in_progress', 'finished', 'abandoned']),
+    /** 1 for the room's first match, 2 for its first rematch, and so on. */
+    matchNumber: positiveNumber,
     hostId: playerIdSchema,
+    /** The settings of this match, or of the lobby. A rematch's settings are in rematch. */
     settings: roomSettingsSchema,
     attributes: z.array(publicAttributeSchema),
     players: z.array(publicPlayerSchema),
@@ -103,6 +112,8 @@ export const roomStateSchema = z
     selections: z.array(publicSelectionSchema),
     /** Null until the match ends. */
     results: matchResultsSchema.nullable(),
+    /** Only while the results of a finished match are shown. */
+    rematch: rematchSchema.nullable(),
   })
   .refine(({ status, turn }) => (turn !== null) === (status === 'in_progress'), {
     message: 'there must be a turn only while the match is in progress',
@@ -111,6 +122,10 @@ export const roomStateSchema = z
   .refine(({ status, results }) => (results !== null) === (status === 'finished' || status === 'abandoned'), {
     message: 'there must be results only after the match ends',
     path: ['results'],
+  })
+  .refine(({ status, rematch }) => rematch === null || status === 'finished', {
+    message: 'there can be a rematch only after a finished match',
+    path: ['rematch'],
   });
 
 export type RoomState = z.infer<typeof roomStateSchema>;
@@ -118,3 +133,4 @@ export type RoomSettings = z.infer<typeof roomSettingsSchema>;
 export type EndReason = z.infer<typeof endReasonSchema>;
 export type RankingEntry = z.infer<typeof rankingEntrySchema>;
 export type MatchResults = z.infer<typeof matchResultsSchema>;
+export type RematchState = z.infer<typeof rematchSchema>;

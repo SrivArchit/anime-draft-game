@@ -45,6 +45,7 @@ function setUp() {
       roomChanged: () => announced.push('state'),
       notice: (room, { type, playerId }) => announced.push(`${type} ${nameOf(room, playerId)}`),
       roomClosed: () => announced.push('closed'),
+      leftOut: () => announced.push('left out'),
       failed: (action, error) => failures.push(`${action}: ${error instanceof Error ? error.message : error}`),
     },
   });
@@ -286,14 +287,26 @@ test('if everyone drops, the match ends as abandoned and no timer is left', () =
   assert.deepEqual(clock.pending(), []);
 });
 
-test('dropping after the match is over starts no countdown', () => {
+test('after the match, the results page holds a dropped player\'s place for 2 minutes', () => {
   const { service, clock, announced, makeMatch } = setUp();
   const { match, session } = makeMatch('Archit', 'Rin');
-  service.leaveRoom(session(0));
+  service.leaveRoom(session(0)); // Archit forfeits, so Rin wins by walkover
+  assert.equal(match.status, 'finished');
   announced.length = 0;
+
   service.dropPlayer(session(1));
-  assert.equal(findPlayer(match, session(1).playerId).connection, 'offline');
-  assert.deepEqual(announced, ['state']);
+  const rin = findPlayer(match, session(1).playerId);
+  assert.equal(rin.connection, 'reconnecting');
+  assert.deepEqual(announced, ['state', 'player_reconnecting Rin']);
+
+  clock.advance(timing.resultsSeatMs - 1);
+  assert.equal(rin.connection, 'reconnecting');
+  announced.length = 0;
+  clock.advance(1);
+  // Rin keeps the win and only loses the place for a rematch.
+  assert.deepEqual([rin.status, rin.connection], ['active', 'offline']);
+  assert.deepEqual(match.results?.winnerIds, [session(1).playerId]);
+  assert.deepEqual(announced, ['player_left Rin', 'state']);
   assert.deepEqual(clock.pending(), []);
 });
 

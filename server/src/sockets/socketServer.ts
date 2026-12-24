@@ -81,6 +81,12 @@ export function createSocketServer(
     roomClosed({ roomCode }) {
       for (const socket of findSockets(roomCode)) endSession(socket, 'ROOM_CLOSED');
     },
+    leftOut({ roomCode }, playerIds) {
+      for (const socket of findSockets(roomCode)) {
+        const playerId = socket.data.member?.playerId;
+        if (playerId && playerIds.includes(playerId)) endSession(socket, 'REMATCH_STARTED');
+      }
+    },
     failed: logError,
   };
 

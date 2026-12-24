@@ -22,6 +22,8 @@ export type MatchSetup = {
   /** Every character in the chosen categories, each once. */
   pool: DraftCharacter[];
   turnSeconds: number;
+  /** For a rematch: the last few characters of the match before, newest last. */
+  recentlyDealt?: string[];
 };
 
 /** Starts a match with everyone connected. The lowest seat goes first. */
@@ -56,12 +58,14 @@ export function startMatch(setup: MatchSetup, now: number, randomInt: RandomInt)
     pool: [...setup.pool],
     poolTotals,
     poolSize: setup.pool.length,
+    // A rematch shuffles the whole pool again, but doesn't start with the last few
+    // characters of the match before.
     deck: newDeck(
       setup.pool.map(({ slug }) => slug),
-      [],
+      setup.recentlyDealt ?? [],
       randomInt,
     ),
-    recentlyDealt: [],
+    recentlyDealt: [...(setup.recentlyDealt ?? [])],
     players,
     turn: null,
     selections: [],

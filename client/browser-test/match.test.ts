@@ -155,7 +155,8 @@ test('a full match in three tabs, with a click at 0 seconds and a pick by the se
     assert.equal(await archit.getByRole('main').getByRole('listitem').filter({ hasText: /: Tony Tony Chopper/ }).count(), slots);
     for (const mark of ['Best pick', 'Weakest pick']) assert.equal(await archit.getByText(mark, { exact: true }).count(), 1, mark);
   }
-  await button(archit, 'Back to start').click();
+  // On a phone, Leave room is only "Leave".
+  await button(archit, 'Leave').click();
   await heading(archit, 'Anime Attribute Draft').waitFor();
   assert.equal(new URL(archit.url()).pathname, '/');
   await window.close();
@@ -429,7 +430,10 @@ test('a whole match with only the keyboard', limit, async () => {
   }
   for (const page of pages) await heading(page, /^Results: /).waitFor();
   assert.equal(await focusedTag(archit), 'H1');
-  await tabTo(archit, 'Back to start');
+  await tabTo(archit, 'Play again');
+  await archit.keyboard.press('Enter');
+  await button(archit, 'Not ready').waitFor();
+  await tabTo(archit, 'Leave'); // "Leave room" on a wider screen
   await archit.keyboard.press('Enter');
   await heading(archit, 'Anime Attribute Draft').waitFor();
   await window.close();

@@ -1,9 +1,10 @@
 import type { RoomState } from '@anime-draft/shared';
 import { useState } from 'react';
-import { LeaveButton } from '../components/LeaveButton.tsx';
 import { PageHeading } from '../components/PageHeading.tsx';
+import { RematchButtons, RematchStatus } from '../components/Rematch.tsx';
 import { ResultCards } from '../components/ResultCards.tsx';
 import { useRoom } from '../room/useRoom.ts';
+import { useMedia } from '../scene/useMedia.ts';
 
 type Results = NonNullable<RoomState['results']>;
 type ResultsPageProps = {
@@ -12,10 +13,12 @@ type ResultsPageProps = {
   myId: string;
   /** This page saw the match end, so the cards are dealt. After a refresh they are just there. */
   hasJustEnded: boolean;
+  /** A rematch started without this player. They still see these results. */
+  isLeftOut?: boolean;
 };
 
-/** Who won, every score, and one player's cards. The winner's cards come first. */
-export function ResultsPage({ state, results, myId, hasJustEnded }: ResultsPageProps) {
+/** Who won, every score, one player's cards, and the rematch. The winner's cards come first. */
+export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = false }: ResultsPageProps) {
   const { config } = useRoom();
   const { ranking, winnerIds } = results;
   // In a draw that you are a part of, your own cards come first.
@@ -28,10 +31,14 @@ export function ResultsPage({ state, results, myId, hasJustEnded }: ResultsPageP
   const shown = ranking.find(({ playerId }) => playerId === shownId);
   const { title, text } = describeEnd(results, winnerIds.map(nameOf));
   const isLong = title.length > 14;
+  const readyIds = isLeftOut ? [] : (state.rematch?.readyIds ?? []);
+  const rematch = { state, myId, nameOf, isLeftOut };
+  // On a desktop the rematch sits beside its buttons, so the cards keep their height.
+  const isDesktop = useMedia('(min-width: 1024px)');
 
   return (
     <div
-      className="absolute inset-x-0 top-0 grid min-h-svh grid-cols-[minmax(0,1fr)] grid-rows-[minmax(28px,1fr)_auto_minmax(300px,44svh)_48px] gap-y-3 p-3 pt-0 tablet:grid-rows-[minmax(28px,1fr)_auto_minmax(300px,46svh)_48px] tablet:gap-y-5 tablet:p-6 tablet:pt-0 desktop:min-h-[max(100svh,600px)] desktop:grid-rows-[auto_minmax(270px,1fr)_48px] desktop:gap-y-3 desktop:px-10 desktop:pt-[26px] desktop:pb-[22px]"
+      className="absolute inset-x-0 top-0 grid min-h-svh grid-cols-[minmax(0,1fr)] grid-rows-[minmax(12px,1fr)_auto_minmax(236px,44svh)_48px] gap-y-2 p-3 pt-0 tablet:grid-rows-[minmax(28px,1fr)_auto_minmax(300px,46svh)_48px] tablet:gap-y-5 tablet:p-6 tablet:pt-0 desktop:min-h-[max(100svh,600px)] desktop:grid-rows-[auto_minmax(270px,1fr)_minmax(48px,auto)] desktop:gap-y-3 desktop:px-10 desktop:pt-[26px] desktop:pb-[22px]"
     >
       <div className="punched row-start-2 bg-card px-4 pt-7 pb-3 tablet:px-8 tablet:pt-10 tablet:pb-5 desktop:row-start-1 desktop:w-[clamp(560px,47vw,760px)]">
         <PageHeading className={`m-0 text-balance ${isLong ? 'text-[26px] tablet:text-[36px]' : 'text-[42px] tablet:text-[clamp(48px,9.4svh,76px)]'}`}>
@@ -48,6 +55,7 @@ export function ResultsPage({ state, results, myId, hasJustEnded }: ResultsPageP
               <button
                 type="button"
                 data-name={nameOf(playerId)}
+                data-ready={readyIds.includes(playerId) || undefined}
                 aria-pressed={playerId === shownId}
                 onClick={() => {
                   setHasChosen(true);
@@ -60,6 +68,13 @@ export function ResultsPage({ state, results, myId, hasJustEnded }: ResultsPageP
                   {score !== null && <span className="sr-only"> points</span>}
                 </span>
                 <span className="block truncate text-[14px] leading-tight font-bold tablet:text-[17px]" title={nameOf(playerId)}>
+                  {/* First, so that a long name can't push it out of sight. */}
+                  {readyIds.includes(playerId) && (
+                    <>
+                      <span aria-hidden>✓ </span>
+                      <span className="sr-only">Ready to play again: </span>
+                    </>
+                  )}
                   {score !== null && `${rank}. `}
                   {nameOf(playerId)}
                 </span>
@@ -74,6 +89,7 @@ export function ResultsPage({ state, results, myId, hasJustEnded }: ResultsPageP
           </h2>
           <p className="inline">Choose a player to see theirs.</p>
         </div>
+        {!isDesktop && <RematchStatus {...rematch} />}
       </div>
       <div className="row-start-3 desktop:row-start-2 desktop:mx-[-14px] desktop:pb-4">
         <ResultCards
@@ -86,8 +102,11 @@ export function ResultsPage({ state, results, myId, hasJustEnded }: ResultsPageP
           isDealt={hasJustEnded && !hasChosen}
         />
       </div>
-      <div className="relative row-start-4 grid desktop:row-start-3 desktop:justify-end [&_p]:absolute [&_p]:right-0 [&_p]:bottom-full [&_p]:mb-2 [&_p]:bg-bg [&_p]:px-3 [&_p]:py-1 [&_p]:font-bold [&_p]:text-highlight [&_p]:empty:hidden">
-        <LeaveButton label="Back to start" isOutlined />
+      <div className="row-start-4 desktop:row-start-3 desktop:flex desktop:items-center desktop:gap-8">
+        {isDesktop && <RematchStatus {...rematch} />}
+        <div className="desktop:ml-auto desktop:shrink-0">
+          <RematchButtons {...rematch} />
+        </div>
       </div>
     </div>
   );

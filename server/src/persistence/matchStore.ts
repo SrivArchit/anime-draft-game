@@ -20,9 +20,16 @@ export async function createGameIndexes(): Promise<void> {
 
 export function createMongoMatchStore(games: GamesCollection = findGames()): MatchStore {
   return {
+    // A finished match whose players are getting ready for a rematch counts from their last change.
     load: (finishedAfter) =>
       games
-        .find({ $or: [{ status: 'in_progress' }, { status: 'finished', completedAt: { $gte: finishedAfter } }] })
+        .find({
+          $or: [
+            { status: 'in_progress' },
+            { status: 'finished', completedAt: { $gte: finishedAfter } },
+            { status: 'finished', 'rematch.activeAt': { $gte: finishedAfter } },
+          ],
+        })
         .toArray(),
 
     /**

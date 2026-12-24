@@ -2,6 +2,10 @@
 //
 // Each room writes one save at a time, and always its newest state. Changes made
 // during a save are covered by one more save after it.
+//
+// A rematch gives the room a new match. The finished one is written first, as it was
+// when the rematch started. Until then its stored copy could still say in_progress,
+// and two live matches can't share a room code.
 
 import { saving } from '../config/game.ts';
 import { buildSavedMatch, describeError, type SavedMatch } from '../persistence/savedMatch.ts';
@@ -25,6 +29,8 @@ export type MatchSaver = ReturnType<typeof createMatchSaver>;
 type Queue = {
   /** The save that is running now. */
   current: Promise<void> | null;
+  /** Finished matches of this room that must be written before its newest state. */
+  finals: SavedMatch[];
   /** The room has changed since the last save began. */
   hasChanges: boolean;
   failures: number;
@@ -44,35 +50,60 @@ export function createMatchSaver({ store, now, schedule }: Options) {
 
   /** Call this after every change to a match. It never throws. */
   function save(room: Room): void {
-    const queue = queues.get(room) ?? { current: null, hasChanges: false, failures: 0, cancelRetry: null, onDone: () => {} };
-    queues.set(room, queue);
+    const queue = findQueue(room);
     queue.hasChanges = true;
     startNext(room, queue);
+  }
+
+  /** Call this just before a rematch replaces the room's match. It never throws. */
+  function finish(room: Room): void {
+    try {
+      const queue = findQueue(room);
+      queue.finals.push(buildSavedMatch(room, now()));
+      startNext(room, queue);
+    } catch (error) {
+      logFailure(room, 'save the finished match', error);
+    }
+  }
+
+  function findQueue(room: Room): Queue {
+    const queue = queues.get(room) ?? {
+      current: null,
+      finals: [],
+      hasChanges: false,
+      failures: 0,
+      cancelRetry: null,
+      onDone: () => {},
+    };
+    queues.set(room, queue);
+    return queue;
   }
 
   function startNext(room: Room, queue: Queue): void {
     // A room that was closed has no queue any more, so its saves stop here.
     if (queues.get(room) !== queue) return;
     if (queue.current || queue.cancelRetry) return;
-    if (!queue.hasChanges) return queue.onDone();
-    queue.hasChanges = false;
-    queue.current = write(room, queue).then(() => {
+    const [final] = queue.finals;
+    if (!final && !queue.hasChanges) return queue.onDone();
+    if (!final) queue.hasChanges = false;
+    queue.current = write(room, queue, final).then(() => {
       queue.current = null;
       startNext(room, queue);
     });
   }
 
-  async function write(room: Room, queue: Queue): Promise<void> {
+  async function write(room: Room, queue: Queue, final: SavedMatch | undefined): Promise<void> {
     try {
       // Built before the first await, so no change can land halfway through it.
-      const record = buildSavedMatch(room, now());
+      const record = final ?? buildSavedMatch(room, now());
       await withTimeLimit(store.save(record), saving.timeLimitMs);
+      if (final) queue.finals.shift();
       queue.failures = 0;
     } catch (error) {
       logFailure(room, 'save the match', error);
       if (queues.get(room) !== queue) return;
       queue.failures += 1;
-      queue.hasChanges = true;
+      if (!final) queue.hasChanges = true;
       const delayMs = Math.min(saving.firstRetryMs * 2 ** (queue.failures - 1), saving.longestRetryMs);
       queue.cancelRetry = schedule(() => {
         queue.cancelRetry = null;
@@ -94,6 +125,7 @@ export function createMatchSaver({ store, now, schedule }: Options) {
   function abandon(room: Room): void {
     const { gameId } = room;
     const current = queues.get(room)?.current;
+    const finals = queues.get(room)?.finals ?? [];
     // One version higher than the room ever had, so a slow save can't undo this.
     const version = room.version + 1;
     forget(room);
@@ -102,6 +134,8 @@ export function createMatchSaver({ store, now, schedule }: Options) {
     void (async () => {
       try {
         await current; // the match may not be stored yet
+        // A finished match before this one still gets its results stored.
+        for (const record of finals) await withTimeLimit(store.save(record), saving.timeLimitMs);
         await withTimeLimit(store.markAbandoned({ gameId, version, time: now() }), saving.timeLimitMs);
       } catch (error) {
         logFailure(room, 'mark the match abandoned', error);
@@ -147,7 +181,7 @@ export function createMatchSaver({ store, now, schedule }: Options) {
     });
   }
 
-  return { save, forget, abandon, saveAll };
+  return { save, finish, forget, abandon, saveAll };
 }
 
 function logFailure({ roomCode }: Room, action: string, error: unknown): void {

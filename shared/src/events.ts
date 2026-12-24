@@ -32,6 +32,11 @@ export const selectAttributeSchema = z.strictObject({
   attributeKey: z.string().min(1).max(100),
 });
 
+/** Play again, or undo it. Only on the results page. */
+export const setRematchReadySchema = z.strictObject({ ready: z.boolean() });
+
+export const startRematchSchema = emptySchema;
+
 export const leaveRoomSchema = emptySchema;
 export const requestSyncSchema = emptySchema;
 
@@ -90,7 +95,8 @@ export const roomNoticeSchema = z.discriminatedUnion('type', [
 ]);
 
 export const sessionEndedSchema = z.strictObject({
-  reason: z.enum(['FORFEITED', 'ROOM_CLOSED', 'INVALID_SESSION', 'REPLACED']),
+  // REMATCH_STARTED: the host started a rematch without this player, so their seat is free.
+  reason: z.enum(['FORFEITED', 'ROOM_CLOSED', 'INVALID_SESSION', 'REPLACED', 'REMATCH_STARTED']),
 });
 
 // --- Types ------------------------------------------------------------------
@@ -99,6 +105,7 @@ export type CreateRoom = z.infer<typeof createRoomSchema>;
 export type JoinRoom = z.infer<typeof joinRoomSchema>;
 export type UpdateLobbySettings = z.infer<typeof updateLobbySettingsSchema>;
 export type SelectAttribute = z.infer<typeof selectAttributeSchema>;
+export type SetRematchReady = z.infer<typeof setRematchReadySchema>;
 export type EmptyPayload = z.infer<typeof emptySchema>;
 export type Session = z.infer<typeof sessionSchema>;
 export type RoomReply = z.infer<typeof roomReplySchema>;
@@ -117,6 +124,8 @@ export type ClientToServerEvents = {
   update_lobby_settings: (payload: UpdateLobbySettings, reply: (result: EmptyReply) => void) => void;
   start_game: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
   select_attribute: (payload: SelectAttribute, reply: (result: EmptyReply) => void) => void;
+  set_rematch_ready: (payload: SetRematchReady, reply: (result: EmptyReply) => void) => void;
+  start_rematch: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
   leave_room: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
   request_sync: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
 };

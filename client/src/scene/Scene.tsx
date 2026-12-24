@@ -14,9 +14,11 @@ export function Scene({ state }: { state: RoomState | null }) {
   const isStill = useIsStill();
   const lastMoon = useRef<Moon>(fullMoon);
 
-  const room = ended ? null : state;
+  // A player left out of a rematch still sees their results, in colour.
+  const isLeftOut = ended === 'REMATCH_STARTED' && state !== null;
+  const room = ended && !isLeftOut ? null : state;
   // A lost connection or an ended session: the room is only how it was.
-  const isGrey = ended !== null || (state !== null && !isConnected);
+  const isGrey = !isLeftOut && (ended !== null || (state !== null && !isConnected));
   const spot = useSpot(findPlace());
 
   function findPlace(): Place {

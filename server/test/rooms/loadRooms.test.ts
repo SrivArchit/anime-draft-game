@@ -55,6 +55,7 @@ function setUp(t: TestContext) {
         roomChanged: () => {},
         notice: () => {},
         roomClosed: () => {},
+        leftOut: () => {},
         failed: (action, error) => assert.fail(`${action}: ${error}`),
       },
     });
@@ -82,7 +83,7 @@ function setUp(t: TestContext) {
     assert.ok(room.gameId);
     const findSaved = () => find(room.gameId ?? '');
     assert.equal(findSaved()?.version, room.version);
-    return { room, sessions, gameId: room.gameId, findSaved };
+    return { service, room, sessions, gameId: room.gameId, findSaved };
   }
   return { time, logs, store, documents, startServer, playMatch };
 }
@@ -335,4 +336,68 @@ test('a server that keeps crashing gives up on a match that nobody returns to', 
   time.now += 1;
   assert.equal((await startServer()).rooms.length, 0);
   assert.equal(findSaved()?.status, 'abandoned');
+});
+
+// --- After a rematch ------------------------------------------------------------
+
+test('the ready list and the rematch settings survive a restart', async (t) => {
+  const { startServer, playMatch, time } = setUp(t);
+  const { service, room, sessions, findSaved } = await playMatch(3, 3 * attributes.length);
+  const [host, rin, sora] = sessions;
+  assert.ok(host && rin && sora);
+  assert.deepEqual(service.setRematchReady(rin, { ready: true }), { ok: true });
+  assert.deepEqual(service.setRematchReady(sora, { ready: true }), { ok: true });
+  assert.deepEqual(service.updateSettings(host, { turnSeconds: 20 }), { ok: true });
+  await nextTick();
+  const before = findSaved();
+  assert.ok(before);
+
+  time.now += 60_000;
+  const restarted = await startServer();
+  const loaded = firstOf(restarted.rooms);
+  assert.deepEqual(loaded.rematch?.readyIds, [rin.playerId, sora.playerId]);
+  assert.deepEqual(loaded.rematch?.settings, { maxPlayers: 4, turnSeconds: 20, animeCategories: ['naruto'] });
+  assert.deepEqual(loaded.settings, room.settings); // the finished match's own
+  // Everyone gets the results page's 2 minutes to return.
+  for (const player of buildRoomState(loaded, attributes, restarted.clock.now).players) {
+    assert.deepEqual([player.connection, player.graceRemainingMs], ['reconnecting', timing.resultsSeatMs]);
+  }
+  // The stored match and its results are as they were.
+  const after = findSaved();
+  for (const field of ['status', 'players', 'selections', 'winnerIds', 'results', 'settings', 'completedAt'] as const) {
+    assert.deepEqual(after?.[field], before[field], field);
+  }
+
+  // Rin and Sora come back. The host doesn't, so the role moves after 10 seconds.
+  assert.ok(restarted.service.reconnect(rin).ok);
+  assert.ok(restarted.service.reconnect(sora).ok);
+  restarted.clock.advance(timing.graceMs);
+  assert.equal(loaded.hostId, rin.playerId);
+  assert.deepEqual(restarted.service.startRematch(rin), { ok: true });
+  assert.deepEqual(loaded.players.map(({ playerId }) => playerId), [rin.playerId, sora.playerId]);
+});
+
+test('after a rematch, a restart brings back only the room\'s newest match', async (t) => {
+  const { startServer, playMatch, documents } = setUp(t);
+  const { service, room, sessions, gameId } = await playMatch(2, 2 * attributes.length);
+  const results = structuredClone(room.match?.results);
+  for (const session of sessions) service.setRematchReady(session, { ready: true });
+  assert.deepEqual(service.startRematch(firstOf(sessions)), { ok: true });
+  pick(service, room);
+  pick(service, room);
+  for (let tick = 0; tick < 5; tick += 1) await nextTick();
+
+  const stored = [...documents.values()];
+  assert.deepEqual(stored.map(({ _id, status }) => [_id, status]), [
+    [gameId, 'finished'],
+    [room.gameId, 'in_progress'],
+  ]);
+  assert.deepEqual(stored[0]?.results, results?.ranking);
+
+  const { rooms } = await startServer();
+  const loaded = firstOf(rooms);
+  assert.equal(rooms.length, 1);
+  assert.equal(loaded.gameId, room.gameId);
+  assert.equal(loaded.matchNumber, 2);
+  assert.equal(loaded.match?.selections.length, 2);
 });

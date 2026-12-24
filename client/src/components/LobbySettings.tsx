@@ -10,8 +10,10 @@ const row = 'grid grid-cols-[84px_1fr] items-center gap-x-4 tablet:gap-x-6';
 /** For the long list of anime. On a phone its label goes above it. */
 const tallRow = 'grid gap-x-6 tablet:grid-cols-[84px_1fr]';
 
-export function HostSettings({ state: { settings, players }, config }: Props) {
+/** The lobby's settings, or on the results page the rematch's, which keep their seat count. */
+export function HostSettings({ state: { settings: matchSettings, players, rematch }, config }: Props) {
   const { isConnected, changeSettings, chooseCategories, chosenCategories, categoryProblem } = useRoom();
+  const settings = rematch?.settings ?? matchSettings;
   const { problem, run } = useAction();
   const { lobbyOptions, animeCategories } = config;
   const chosen = chosenCategories ?? settings.animeCategories;
@@ -23,13 +25,15 @@ export function HostSettings({ state: { settings, players }, config }: Props) {
   return (
     <div className="grid gap-3">
       <div className="flex flex-wrap gap-x-10 gap-y-3">
-        <Choice
-          label="Seats"
-          options={lobbyOptions.maxPlayers}
-          value={settings.maxPlayers}
-          isAllowed={(seats) => isConnected && seats >= players.length}
-          onChoose={(maxPlayers) => void run(() => changeSettings({ maxPlayers }))}
-        />
+        {!rematch && (
+          <Choice
+            label="Seats"
+            options={lobbyOptions.maxPlayers}
+            value={settings.maxPlayers}
+            isAllowed={(seats) => isConnected && seats >= players.length}
+            onChoose={(maxPlayers) => void run(() => changeSettings({ maxPlayers }))}
+          />
+        )}
         <Choice
           label="Turn time"
           unit="seconds"

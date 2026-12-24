@@ -45,6 +45,7 @@ export function createApp({ catalogue, isDatabaseConnected, randomInt = cryptoRa
       animeCategories: catalogue.categories,
       lobbyOptions,
       reconnectSeconds: timing.graceMs / 1_000,
+      rematchSeatSeconds: timing.resultsSeatMs / 1_000,
     };
     response.json(publicConfigSchema.parse(config));
   });

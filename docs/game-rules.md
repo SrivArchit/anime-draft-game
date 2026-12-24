@@ -1,6 +1,6 @@
 # Anime Attribute Drafting Game: Phase 2 technical design
 
-Last updated 18 December 2026.
+Last updated 24 December 2026.
 
 The game runs on one Node.js server that holds every live match in memory, decides every rule, and saves each match to MongoDB after every turn. Clients send requests and draw what the server sends back.
 
@@ -100,7 +100,8 @@ stateDiagram-v2
   lobby --> closed: empty, or idle 30 min
   in_progress --> finished: all profiles full, or one player left
   in_progress --> abandoned: nobody left
-  finished --> closed: after 10 minutes
+  finished --> in_progress: host starts a rematch
+  finished --> closed: 10 minutes after the last change
   abandoned --> closed: after 10 minutes
   closed --> [*]
 ```
@@ -111,7 +112,8 @@ stateDiagram-v2
 4. **Start.** The server checks for at least two connected players and at least 10 eligible characters in the chosen categories. Someone who is reconnecting is included, with a fresh 10 seconds to return before they forfeit. It then locks the settings and freezes a copy of the attributes and weights.
 5. **Draft.** The server deals the next character from the match's deck, shows it to everyone and starts the timer. The active player picks, or the server picks for them. Seat 0 goes first, then the next seat with an unfilled profile.
 6. **Finish.** When every remaining player has a full profile, the server calculates scores, ranks the players and sends the results.
-7. **Close.** The room stays open for 10 minutes so players can refresh the results. A lobby closes at once when it is empty, or after 30 minutes with no join, leave or settings change. The server checks once a minute, so closing can come up to a minute late. The saved match stays in MongoDB for 30 days.
+7. **Rematch.** After a finished match, players can press Play again, and the host can start a new match in the same room. See [Rematch](#rematch).
+8. **Close.** The room stays open for 10 minutes so players can refresh the results and get ready for a rematch. The 10 minutes count from the last of these: the match ending, a Play again, an undo, or a change to the next match. A lobby closes at once when it is empty, or after 30 minutes with no join, leave or settings change. The server checks once a minute, so closing can come up to a minute late. The saved match stays in MongoDB for 30 days.
 
 ### The deck
 
@@ -120,11 +122,41 @@ Characters come from a deck, one per turn:
 - **The first deck:** when the match starts, the server puts every character in the chosen categories into the deck once. It shuffles them with Fisher–Yates and `crypto.randomInt`, so every character has the same chance on every turn, whichever anime it comes from.
 - **No repeats while it lasts:** a character comes back only after the whole deck has been dealt.
 - **The next deck:** the server then shuffles all of them again. Its first 5 are never any of the last 5 dealt, so a character can't come straight back. A group under 10 keeps away half its size, rounded down. The lobby needs at least 10 characters, so only tests have such small groups.
+- **A rematch:** its first deck is the whole group shuffled again, including the characters of the last match. Its first 5 are never any of the last 5 dealt, as with every next deck.
 - **A turn with no pick:** a character shown on a turn that ends without a pick, because its player forfeited, still counts as dealt.
 - **Private:** the deck's order would tell players what comes next, so it never leaves the server. `room_state` names only the current character and the picks already made.
 - **Saved with the match:** a restart deals the same characters in the same order. A character taken out of the game while the server was down is skipped, and one added joins the next deck. A match saved before decks existed starts a new one.
 
 Until 23 December 2026, each turn drew independently from the whole group, so a character could come up two or three times in one match.
+
+### Rematch
+
+After a finished match, the results page offers a rematch in the same room. An abandoned match offers none, because nobody is left in it.
+
+- **Play again:** every player still in the room has a Play again button, which sends `set_rematch_ready { ready: true }`. Everyone sees who is ready at once. Not ready sends `ready: false` and undoes it. A player who forfeited has already left the room.
+- **The next match:** it starts with the same room code, names, anime and turn length. Only the host can change the anime and turn length, with `update_lobby_settings` and the lobby's checks. The seat count can't change, because the rematch has only the players who are ready. Everyone on the results page sees the next match's settings, updated live.
+- **Start rematch:** only the host can start it, and only once they are ready themselves. It counts the players who are ready and connected right now, and needs at least 2, including the host. A ready player who is reconnecting is left out, the same as one who isn't ready. It also needs at least 10 characters in the chosen anime.
+- **Who plays:** only those players, in their old seat order without gaps. Everyone else's seat is freed. Their page gets `session_ended` with `REMATCH_STARTED`, keeps showing the results with "The rematch started without you.", and offers Make a new room. Their token no longer works in this room.
+- **Pressed twice:** starting has no `await`, so a second click finds the new match running and gets `GAME_ALREADY_STARTED`. Only one match starts.
+- **Fewer than 2 players left:** the page says "Nobody else is here for a rematch." and offers Make a new room.
+- **The deck:** see [The deck](#the-deck). Characters from the last match can come up again.
+- **A new saved match:** the rematch gets a new game ID and its own document, with `matchNumber` one higher. The finished match's document is written first, exactly as it ended, and never changes again.
+- **Requests:** `set_rematch_ready` and `start_rematch` count towards the same limit of 10 events per second as every other event.
+- **Sounds:** the rematch plays `match-start` like any match. The music goes on without starting again.
+
+On the results page a player has more time to come back than during a match, because nobody is waiting for their turn:
+
+| Situation on the results page | What the server does |
+| --- | --- |
+| A player drops | Holds their place for a rematch for 2 minutes. Their ready mark stays. |
+| They return within 2 minutes | Nothing has changed for them |
+| The 2 minutes run out | They lose their place for a rematch and their ready mark, and everyone gets `player_left`. They stay in the ranking. |
+| A player leaves | The same, at once |
+| The host drops | After 10 seconds the role moves to the connected player with the lowest seat. The old host keeps their place for the 2 minutes. If they return within the 10 seconds, they stay host. |
+| The host leaves | The role moves at once. If nobody else is connected, it goes to the first player who comes back. |
+| The server restarts | Everyone gets 2 minutes to return, and the host 10 seconds to keep the role. The ready marks and the next match's settings are saved, so they come back too. |
+
+During a match the 10 seconds stay as they are.
 
 ## Turns, timer and concurrency
 
@@ -197,6 +229,7 @@ A lost player has 10 seconds to return, and nobody else loses a turn or a pick w
 | The 10 seconds run out | Marks them forfeited. If it was their turn, the turn ends with no pick and the next seat plays. |
 | A forfeited player tries to return | Refuses with `FORFEITED`, for this match only |
 | A player with a full profile drops or leaves | Shows them as offline, with no countdown. They stay in the ranking. |
+| A player drops on the results page | Holds their place for a rematch for 2 minutes. See [Rematch](#rematch). |
 | An auto-pick fills the last attribute of a reconnecting player | Cancels their countdown and shows them as offline. They stay in the ranking. |
 | One player is left and connected | They win by walkover |
 | One player is left, offline with a full profile | They win by walkover at once. They have no countdown to wait for. |
@@ -211,7 +244,7 @@ Set the client's `reconnectionDelayMax` to 2,000 ms as well. The default lets it
 
 ### Host transfer
 
-The host role only matters in the lobby, because settings lock at the start. When a host leaves or runs out of time, the role moves to the connected player with the lowest seat number. During a match, forfeited players are skipped. If nobody is left, the role stays where it was. In a lobby where everyone else is reconnecting, the lowest remaining seat gets the role. Nothing else in the room changes.
+The host role matters in the lobby and on the results page, where the host changes the next match and starts the rematch. Settings lock while a match is played. When a host leaves or runs out of time, the role moves to the connected player with the lowest seat number. During a match, forfeited players are skipped. If nobody is left, the role stays where it was. In a lobby where everyone else is reconnecting, the lowest remaining seat gets the role. On the results page, the role moves once the host has been away for 10 seconds, though they keep their place for 2 minutes. Nothing else in the room changes.
 
 ### When something goes wrong
 
@@ -220,8 +253,8 @@ If a pick, a leave, a lost connection or a timer throws an error while changing 
 ### Server restart
 
 1. On shutdown, the server stops taking requests and saves every match before it exits. It waits 10 seconds at most. Closing the connections starts no countdowns.
-2. On startup, it loads matches still in progress that were saved in the last 10 minutes, and matches that finished in the last 10 minutes, so their results stay open. Older live matches are marked abandoned. Abandoned matches are not loaded.
-3. Each loaded live match starts paused, and every player who still has attributes to fill gets 60 seconds to return.
+2. On startup, it loads matches still in progress that were saved in the last 10 minutes, and finished matches whose results page had a change in the last 10 minutes, so their results and rematch stay open. Older live matches are marked abandoned. Abandoned matches are not loaded. A room that played a rematch has a document for each match, and only its newest comes back.
+3. Each loaded live match starts paused, and every player who still has attributes to fill gets 60 seconds to return. On a finished match's results page, everyone gets 2 minutes, and the host 10 seconds to keep the role.
 4. When the active player returns, their turn restarts with full time. It has used its one pause.
 
 A match is abandoned for one of three reasons. Everyone in it forfeited, an error closed its room, or a restart couldn't bring it back because it was too old, unreadable or short of characters. So abandoned doesn't always mean that the players left.
@@ -272,6 +305,7 @@ If the server can't let a player back in, it sends `session_ended` with a reason
 | Reason | When |
 | --- | --- |
 | `FORFEITED` | The token is right, but the player forfeited this match |
+| `REMATCH_STARTED` | A rematch started without this player. Their page keeps showing the results. |
 | `INVALID_SESSION` | Anything else, such as a closed room, a wrong token or a lobby seat that was freed |
 
 A missing room and a wrong token get the same answer on purpose. Otherwise a script could look for room codes by reconnecting, without the limit on joining. For `INVALID_SESSION` the page says: "We couldn't find your seat. The room may have closed."
@@ -417,6 +451,7 @@ The import script prints each anime with its character count. A spelling slip su
 {
   _id: "g_5tYk2mQx1Zb8fKaP",         // the game ID
   roomCode: "K7MPQ2",
+  matchNumber: 1,                    // the room's first match, then one more for each rematch
   status: "in_progress",             // in_progress | finished | abandoned
   endReason: null,                   // completed | walkover | abandoned
   version: 41,                       // goes up with every change
@@ -461,12 +496,22 @@ The import script prints each anime with its character count. A spelling slip su
   winnerIds: [],                     // two or more means a draw
   results: [{ playerId: String, score: 7342, rank: 1, bestAttribute: "speed", weakestAttribute: "support" }],
 
+  rematch: {                         // only on a finished match, otherwise null
+    readyIds: ["p_8fK2mQx1Zb"],      // who pressed Play again
+    settings: { maxPlayers: 4, turnSeconds: 15, animeCategories: ["naruto"] },   // the next match's
+    activeAt: Date                   // the last Play again, undo or change. The room closes 10 minutes later.
+  },
+
   startedAt: Date, completedAt: Date, updatedAt: Date,
   expiresAt: Date                    // 30 days after the match ends
 }
 ```
 
 A game document is first written when the host starts the match. Lobbies live only in memory.
+
+A rematch is a new document with a new `_id` and the same room code. The `roomCode` index is unique only where `status` is `in_progress`, so a finished match and its rematch can share the code. A test on a throwaway Atlas database checks this with real saves.
+
+Documents saved before rematches existed have neither field. They read as `matchNumber: 1`, and a finished one as a results page that nobody has pressed Play again on.
 
 The turn holds the whole character, not only its ID. Otherwise, importing characters before a restart could change or remove the one on the table. The time left isn't saved, because a turn restarts with full time after a restart.
 
@@ -479,6 +524,7 @@ The turn holds the whole character, not only its ID. Otherwise, importing charac
 - A save only lands if its version is newer than the stored one. MongoDB checks this while writing, so a slow old save can't undo a newer one.
 - Retrying stops once the room is removed from memory.
 - If an error closes a room, its stored match is marked abandoned, so a restart doesn't bring it back.
+- Before a rematch saves anything, the finished match is written as it ended. If that write fails, it's tried again first, and the rematch's saves wait behind it. Otherwise a failed last save could leave MongoDB with two live matches for one code, which the index refuses.
 - A strict schema checks every record. The log gets only the room code and the error's name and code, or the name of the bad field. MongoDB's own messages can contain the whole match.
 
 ### Indexes
@@ -501,7 +547,7 @@ There is no index on `anime`, because all characters are read once at startup.
 
 ## Socket.IO event contract
 
-Clients can send seven events, and the server sends three.
+Clients can send nine events, and the server sends three.
 
 After connecting, the server takes the player and room from the verified socket. It never trusts a `playerId` or `roomCode` in a later payload.
 
@@ -511,9 +557,11 @@ After connecting, the server takes the player and room from the verified socket.
 | --- | --- | --- | --- | --- |
 | `create_room` | Anyone not in a room | `{ username }` | Name follows the username rules below | `ALREADY_IN_ROOM` |
 | `join_room` | Anyone not in a room | `{ roomCode, username }` | Room exists, is in the lobby and has a free seat. Name follows the username rules below and is not taken. | `ALREADY_IN_ROOM`, `ROOM_NOT_FOUND`, `GAME_ALREADY_STARTED`, `ROOM_FULL`, `USERNAME_TAKEN` |
-| `update_lobby_settings` | Host, in the lobby | `{ maxPlayers?, turnSeconds?, animeCategories? }` | Seats are 2, 3 or 4 and not below the current player count. Timer is 10, 15 or 20. At least one known category. | `NOT_HOST`, `GAME_ALREADY_STARTED`, `INVALID_SETTINGS` |
+| `update_lobby_settings` | Host, in the lobby or on a finished match's results page | `{ maxPlayers?, turnSeconds?, animeCategories? }` | Seats are 2, 3 or 4 and not below the current player count. Timer is 10, 15 or 20. At least one known category. On the results page it changes the next match, and seats can't change. | `NOT_HOST`, `GAME_ALREADY_STARTED`, `INVALID_SETTINGS` |
 | `start_game` | Host, in the lobby | `{}` | At least two connected players and 10 eligible characters | `NOT_HOST`, `GAME_ALREADY_STARTED`, `NOT_ENOUGH_PLAYERS`, `POOL_TOO_SMALL` |
 | `select_attribute` | Active player | `{ turnId, attributeKey }` | The `completeTurn` checks | `GAME_NOT_ACTIVE`, `TURN_ENDED`, `NOT_YOUR_TURN`, `UNKNOWN_ATTRIBUTE`, `ATTRIBUTE_FILLED` |
+| `set_rematch_ready` | Any player still in the room, on a finished match's results page | `{ ready }` | A finished match with a rematch on offer. Sending the same value twice changes nothing. | `GAME_ALREADY_STARTED`, `GAME_NOT_ACTIVE` |
+| `start_rematch` | Host, on a finished match's results page | `{}` | The host is ready, at least two players are ready and connected, and 10 eligible characters | `GAME_ALREADY_STARTED`, `GAME_NOT_ACTIVE`, `NOT_HOST`, `NOT_READY`, `NOT_ENOUGH_PLAYERS`, `POOL_TOO_SMALL` |
 | `leave_room` | Any player | `{}` | Player is in a room | None |
 | `request_sync` | Any player | `{}` | Player is in a room | None |
 
@@ -552,7 +600,7 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
 
 - **Notice types:** `player_joined`, `player_left`, `player_reconnecting`, `player_reconnected`, `player_forfeited`, `host_changed`, `auto_picked`.
 - **Notice order:** `player_left` and `player_forfeited` arrive just before the new `room_state`, because a player who left the lobby is no longer in it. The others arrive just after it.
-- **End reasons:** `FORFEITED`, `ROOM_CLOSED`, `INVALID_SESSION`, `REPLACED`.
+- **End reasons:** `FORFEITED`, `ROOM_CLOSED`, `INVALID_SESSION`, `REPLACED`, `REMATCH_STARTED`.
 
 ### The room_state payload
 
@@ -561,6 +609,7 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
   version: 41,
   roomCode: "K7MPQ2",
   status: "in_progress",             // lobby | in_progress | finished | abandoned
+  matchNumber: 1,                    // one more for each rematch
   hostId: "p_8fK2mQx1Zb",
   settings: { maxPlayers, turnSeconds, animeCategories },
   attributes: [{ key, name, description }],
@@ -569,7 +618,7 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
     playerId, username, seat,
     status,                          // active | forfeited
     connection,                      // connected | reconnecting | offline
-    graceRemainingMs                 // up to 60,000 while reconnecting, otherwise null
+    graceRemainingMs                 // up to 120,000 while reconnecting, otherwise null
   }],
 
   turn: {                            // null outside a live turn
@@ -589,6 +638,11 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
     endReason,                       // completed | walkover | abandoned
     winnerIds: [],                   // two or more means a draw
     ranking: [{ playerId, rank, score, bestAttribute, weakestAttribute }]
+  },
+
+  rematch: {                         // only on a finished match's results page, otherwise null
+    readyIds: [],                    // who pressed Play again, in that order
+    settings: { maxPlayers, turnSeconds, animeCategories }   // the next match's
   }
 }
 ```
@@ -601,13 +655,13 @@ If a `room_state` fails the check:
 - The room stays open, and the next valid `room_state` brings every screen up to date. Other rooms are not affected.
 - If it happens while someone creates or joins a room, they get `SERVER_ERROR` and are removed. They never received their token, so their name and seat would otherwise be stuck.
 
-The schema also checks that there is a turn only while the match is in progress, results only after it ends, and a `graceRemainingMs` only for a reconnecting player. The limit is 60 seconds because of the window after a server restart.
+The schema also checks that there is a turn only while the match is in progress, results only after it ends, a rematch only after it finished, and a `graceRemainingMs` only for a reconnecting player. The limit is 2 minutes, for a place held on the results page.
 
 ### HTTP endpoints
 
 | Endpoint | Returns |
 | --- | --- |
-| `GET /api/config` | Attribute names, descriptions and kanji, anime categories with character counts, the allowed settings, and how many seconds a lost player's seat is held. No ratings or weights. |
+| `GET /api/config` | Attribute names, descriptions and kanji, anime categories with character counts, the allowed settings, how many seconds a lost player's seat is held during a match, and how many seconds their place for a rematch is held. No ratings or weights. |
 | `GET /api/showcase` | 12 random characters for the cards on the landing page and in the lobby: ID, name, anime and picture. No titles, ratings or weights, and never a character marked Hidden in the sheet. With fewer characters in the game, it returns them all. `?categories=naruto,bleach` keeps only those anime, as ticked in the lobby. A list that can't be read, or names no anime, returns no characters. It never uses a match's deck: the lobby's cards say nothing about which characters a match will deal. |
 | `GET /api/health` | Server status, for the host's health check |
 
@@ -733,8 +787,9 @@ Showing:
 - A paused turn has `paused: true`, and its time left stands still.
 - A player with a full profile can be `offline` and still be ranked. Don't show them as out of the match.
 - When this player's own connection is lost, the page says "Reconnecting. Your seat is held for about 10 seconds.", with the number from `/api/config`. It shows no countdown, because it can't know when the server noticed. It says that the player forfeited only after the server's `session_ended`.
+- On the results page, a lost connection says "Your place for a rematch is held for about 2 minutes.", with the number from `/api/config`.
 - After the last pick, the page shows the finished draft for 600 ms more while the card lands. This is only a picture: the match has already ended on the server.
-- Sounds come only from what `room_state` shows, and never decide anything. Each event has a key that stays the same in every copy of the state, such as `pick:<turnId>`, and a tab keeps the keys it has played in `sessionStorage`. So a refresh or a reconnect plays nothing again. The first state a tab sees in a room plays nothing: that happened before the player arrived. Ticks play only on this player's own running turn, and "time up" when the server picked for them. The sound files are in `client/public/sounds`.
+- Sounds come only from what `room_state` shows, and never decide anything. Each event has a key that stays the same in every copy of the state, such as `match-1:pick:<turnId>`, and a tab keeps the keys it has played in `sessionStorage`. So a refresh or a reconnect plays nothing again. The first state a tab sees in a room plays nothing: that happened before the player arrived. The match number in the key keeps a rematch's sounds apart from the last match's. Ticks play only on this player's own running turn, and "time up" when the server picked for them. The sound files are in `client/public/sounds`.
 - `DESIGN.md` describes how every screen looks.
 
 ## Notes for Phase 7 (deployment)
@@ -747,6 +802,12 @@ Showing:
 - The host must answer `/room/CODE` with the page itself (`index.html`). Otherwise invite links, and a refresh during a match, give a 404.
 - Once the site has HTTPS, the page can keep phone screens awake during a match (Screen Wake Lock). Browsers don't allow that on plain http.
 - The game doesn't limit how many connections one address opens, or requests to the three HTTP endpoints. Use the host's own limits for those.
+
+## Future scope
+
+Written down only. Nothing is built or prepared for these.
+
+- Player accounts and stats: sign in, wins, best score, favourite picks
 
 ## Before Phase 3
 

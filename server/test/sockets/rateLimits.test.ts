@@ -75,6 +75,27 @@ socketTest('a blocked pick and a blocked Leave change nothing', async (world) =>
   assert.deepEqual(await host.client.ask('select_attribute', pick), done);
 }, { limits });
 
+socketTest('Play again and Start rematch count towards the same limit, and a blocked one changes nothing', async (world) => {
+  const { host, guests } = await makeRoom(world, 'Archit', 'Rin');
+  const guest = firstOf(guests);
+  await host.client.ask('start_game');
+  // Rin leaves, so Archit wins by walkover and the results page opens.
+  assert.deepEqual(await guest.client.ask('leave_room'), done);
+  const room = world.server.rooms.findRoom(host.session.roomCode);
+  assert.equal(room?.match?.status, 'finished');
+
+  await useUpEvents(world, host.client);
+  const version = versionOf(world, host);
+  assert.equal(codeOf(await host.client.ask('set_rematch_ready', { ready: true })), 'RATE_LIMITED');
+  assert.equal(codeOf(await host.client.ask('start_rematch')), 'RATE_LIMITED');
+  assert.equal(versionOf(world, host), version);
+  assert.deepEqual(room?.rematch?.readyIds, []);
+
+  rest(world);
+  assert.deepEqual(await host.client.ask('set_rematch_ready', { ready: true }), done);
+  assert.deepEqual(room?.rematch?.readyIds, [host.session.playerId]);
+}, { limits });
+
 socketTest('a player who keeps sending too much stays connected, and their turn ends as usual', async (world) => {
   const { host, guests } = await makeRoom(world, 'Archit', 'Rin');
   await host.client.ask('start_game');

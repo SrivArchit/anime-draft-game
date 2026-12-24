@@ -44,6 +44,7 @@ export const lobbyDefaults = { maxPlayers: 4, turnSeconds: 15 };
 /** How long a room stays open when nothing happens in it. */
 export const roomTimes = {
   idleLobbyMs: 30 * 60_000,
+  /** Counted from the match's end, or from the last Play again, undo or rematch setting. */
   endedMatchMs: 10 * 60_000,
   /** After a restart, the server brings back matches saved within this time. */
   keepSavedMs: 10 * 60_000,
@@ -56,6 +57,11 @@ export const timing = {
   graceMs: 10_000,
   /** The same, after the server restarts. */
   restartGraceMs: 60_000,
+  /**
+   * After a match, how long the results page holds an offline player's place for a
+   * rematch, also after a restart. A host who is away for graceMs loses the role sooner.
+   */
+  resultsSeatMs: 2 * 60_000,
   /** Added to every turn for network delay and the character reveal. Players never see it. */
   turnBufferMs: 1_500,
 };

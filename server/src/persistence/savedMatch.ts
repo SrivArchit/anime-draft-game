@@ -21,14 +21,18 @@ const numberPerAttribute = z.record(text, wholeNumber);
 // Matches saved before characters had titles can still be restored.
 const characterFields = { characterId: text, name: text, title: z.string().default(''), anime: text, imageUrl: text };
 
+const settingsSchema = z.strictObject({ maxPlayers: positiveNumber, turnSeconds: positiveNumber, animeCategories: z.array(text) });
+
 const savedMatchFields = z.strictObject({
   _id: text,
   roomCode: text,
   status: z.enum(['in_progress', 'finished', 'abandoned']),
   endReason: z.enum(['completed', 'walkover', 'abandoned']).nullable(),
   version: positiveNumber,
+  // Matches saved before rematches existed were each their room's first.
+  matchNumber: positiveNumber.default(1),
   hostId: text,
-  settings: z.strictObject({ maxPlayers: positiveNumber, turnSeconds: positiveNumber, animeCategories: z.array(text) }),
+  settings: settingsSchema,
 
   attributes: z.array(z.strictObject({ key: text, name: text, description: z.string(), weight: positiveNumber })).min(1),
   poolTotals: numberPerAttribute,
@@ -89,18 +93,27 @@ const savedMatchFields = z.strictObject({
   updatedAt: z.date(),
   completedAt: z.date().nullable(),
   expiresAt: z.date().nullable(),
+
+  // While the results are shown: who pressed Play again, and the next match's settings.
+  // Kept apart from the fields above, which never change once the match has ended.
+  rematch: z.strictObject({ readyIds: z.array(text), settings: settingsSchema, activeAt: z.date() }).nullable().default(null),
 });
 
 export type SavedMatch = z.infer<typeof savedMatchFields>;
 
 /** A live match has a turn and no ending. An ended match has an ending and no turn. */
-export const savedMatchSchema = savedMatchFields.refine(
-  ({ status, turn, endReason, completedAt, expiresAt }) => {
-    const isLive = status === 'in_progress';
-    return (turn !== null) === isLive && [endReason, completedAt, expiresAt].every((value) => (value === null) === isLive);
-  },
-  { message: 'the turn and the ending must fit the status', path: ['status'] },
-);
+export const savedMatchSchema = savedMatchFields
+  .refine(
+    ({ status, turn, endReason, completedAt, expiresAt }) => {
+      const isLive = status === 'in_progress';
+      return (turn !== null) === isLive && [endReason, completedAt, expiresAt].every((value) => (value === null) === isLive);
+    },
+    { message: 'the turn and the ending must fit the status', path: ['status'] },
+  )
+  .refine(({ status, rematch }) => rematch === null || status === 'finished', {
+    message: 'only a finished match can have a rematch',
+    path: ['rematch'],
+  });
 
 /** A problem with a saved match. Its message never holds a value from the match, so it is safe to log. */
 export class SavedMatchError extends Error {
@@ -122,7 +135,7 @@ export const findExpiry = (endedAt: number): Date => new Date(endedAt + keepForM
 
 /** Copies everything that a restarted server needs. Connections and countdowns start again, so they aren't saved. */
 export function buildSavedMatch(room: Room, now: number): SavedMatch {
-  const { match, settings, gameId, matchStartedAt, matchEndedAt } = room;
+  const { match, settings, gameId, matchStartedAt, matchEndedAt, rematch } = room;
   if (!match || gameId === null || matchStartedAt === null) throw new SavedMatchError('This room has no match to save.');
 
   const record: SavedMatch = {
@@ -131,6 +144,7 @@ export function buildSavedMatch(room: Room, now: number): SavedMatch {
     status: match.status,
     endReason: match.results?.endReason ?? null,
     version: room.version,
+    matchNumber: room.matchNumber,
     hostId: room.hostId,
     settings: {
       maxPlayers: settings.maxPlayers,
@@ -182,6 +196,15 @@ export function buildSavedMatch(room: Room, now: number): SavedMatch {
     updatedAt: new Date(now),
     completedAt: toDate(matchEndedAt),
     expiresAt: matchEndedAt === null ? null : findExpiry(matchEndedAt),
+    rematch: rematch && {
+      readyIds: [...rematch.readyIds],
+      settings: {
+        maxPlayers: rematch.settings.maxPlayers,
+        turnSeconds: rematch.settings.turnSeconds,
+        animeCategories: [...rematch.settings.animeCategories],
+      },
+      activeAt: new Date(rematch.activeAt),
+    },
   };
 
   const checked = savedMatchSchema.safeParse(record);
@@ -248,6 +271,7 @@ export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): 
     if (!canPlay) throw new SavedMatchError('The turn belongs to a player who has no turns left.');
   }
 
+  const matchEndedAt = record.completedAt?.getTime() ?? null;
   return {
     roomCode: record.roomCode,
     version: record.version,
@@ -255,10 +279,12 @@ export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): 
     settings: record.settings,
     players: record.players.map(({ playerId, username, tokenHash }) => ({ playerId, username, tokenHash, graceEndsAt: null })),
     match,
+    matchNumber: record.matchNumber,
     gameId: record._id,
     matchStartedAt: record.startedAt.getTime(),
     lobbyActiveAt: record.startedAt.getTime(),
-    matchEndedAt: record.completedAt?.getTime() ?? null,
+    matchEndedAt,
+    rematch: restoreRematch(record, matchEndedAt),
   };
 }
 
@@ -273,6 +299,16 @@ function findPool({ status, settings, attributes }: SavedMatch, catalogue: Chara
     throw new SavedMatchError(`Only ${pool.length} characters are left in its categories.`);
   }
   return pool;
+}
+
+/** A finished match saved before rematches existed gets an empty one, as if it had just ended. */
+function restoreRematch({ status, rematch, settings, players }: SavedMatch, endedAt: number | null): Room['rematch'] {
+  if (status !== 'finished' || endedAt === null) return null;
+  if (!rematch) return { readyIds: [], settings, activeAt: endedAt, hostMovesAt: null };
+  // Only players still in the ranking can be ready.
+  const canPlay = (playerId: string) => players.some((player) => player.playerId === playerId && player.status === 'active');
+  const readyIds = rematch.readyIds.filter(canPlay);
+  return { readyIds, settings: rematch.settings, activeAt: rematch.activeAt.getTime(), hostMovesAt: null };
 }
 
 const toDate = (time: number | null): Date | null => (time === null ? null : new Date(time));

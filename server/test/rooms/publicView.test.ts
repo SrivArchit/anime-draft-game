@@ -21,10 +21,12 @@ const makeLobby = (): Room => ({
     { playerId: guest, username: 'Rin', tokenHash: 'hash-2', graceEndsAt: null },
   ],
   match: null,
+  matchNumber: 1,
   gameId: null,
   matchStartedAt: null,
   lobbyActiveAt: startTime,
   matchEndedAt: null,
+  rematch: null,
 });
 
 function makeStartedRoom() {
@@ -48,6 +50,7 @@ test('the view of a lobby has its players, settings and attributes', () => {
     version: 3,
     roomCode: 'K7MPQ2',
     status: 'lobby',
+    matchNumber: 1,
     hostId: host,
     settings: { maxPlayers: 4, turnSeconds: 10, animeCategories: ['naruto'] },
     attributes: attributes.map(({ key, name, description }) => ({ key, name, description })),
@@ -58,6 +61,7 @@ test('the view of a lobby has its players, settings and attributes', () => {
     turn: null,
     selections: [],
     results: null,
+    rematch: null,
   });
 });
 

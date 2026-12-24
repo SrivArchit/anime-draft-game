@@ -5,7 +5,13 @@ import type { SavedMatch } from '../../src/persistence/savedMatch.ts';
 import type { MatchSaver, MatchStore } from '../../src/rooms/matchSaver.ts';
 
 /** For tests that are not about saving. */
-export const noSaver: MatchSaver = { save: () => {}, forget: () => {}, abandon: () => {}, saveAll: async () => {} };
+export const noSaver: MatchSaver = {
+  save: () => {},
+  finish: () => {},
+  forget: () => {},
+  abandon: () => {},
+  saveAll: async () => {},
+};
 
 /** One request to the database. The test decides when and how it ends. */
 export type Request<T> = { details: T; finish: () => void; fail: (error: Error) => void };
@@ -32,7 +38,8 @@ export function makeFakeCollection({ landAtOnce = true } = {}) {
   const matches = (document: Record<string, unknown>, filter: Filter): boolean =>
     Object.entries(filter).every(([field, wanted]) => {
       if (field === '$or') return (wanted as Filter[]).some((option) => matches(document, option));
-      const value = document[field] as number;
+      // "rematch.activeAt" means the activeAt field inside rematch, as in MongoDB.
+      const value = field.split('.').reduce<unknown>((part, key) => (part as Record<string, unknown> | null)?.[key], document) as number;
       const { $lt, $gte } = wanted as { $lt?: number; $gte?: number };
       if ($lt !== undefined) return value < $lt;
       if ($gte !== undefined) return value >= $gte;

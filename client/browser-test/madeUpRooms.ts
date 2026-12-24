@@ -15,7 +15,13 @@ export type Screen = {
   /** Only what is behind the page: the painted sky, or the plain moon for browsers without WebGL. */
   onlySky?: 'painted' | 'plain';
   /** What to do before the picture is taken. */
-  then?: 'lose connection' | 'ask to leave' | 'open another invite' | 'open how to play' | 'choose a player';
+  then?:
+    | 'lose connection'
+    | 'ask to leave'
+    | 'open another invite'
+    | 'open how to play'
+    | 'choose a player'
+    | 'change the rematch';
 };
 
 export const roomCode = 'K7MPQ2';
@@ -37,6 +43,7 @@ export function makeConfig(count: number): PublicConfig {
     animeCategories: anime.map((name) => ({ key: name.toLowerCase().replaceAll(' ', '-'), name, characterCount: 24 })),
     lobbyOptions,
     reconnectSeconds: timing.graceMs / 1_000,
+    rematchSeatSeconds: timing.resultsSeatMs / 1_000,
   };
 }
 
@@ -94,6 +101,7 @@ export function makeScreens(count: number): Screen[] {
     version: 1,
     roomCode,
     status: 'lobby',
+    matchNumber: 1,
     hostId: me,
     settings: { maxPlayers: 4, turnSeconds: 15, animeCategories: config.animeCategories.map(({ key }) => key) },
     attributes,
@@ -101,6 +109,7 @@ export function makeScreens(count: number): Screen[] {
     turn: null,
     selections: [],
     results: null,
+    rematch: null,
   };
 
   const lobby = (changes: Partial<RoomState> = {}): RoomState => ({ ...base, players: players.slice(0, 3), ...changes });
@@ -128,8 +137,20 @@ export function makeScreens(count: number): Screen[] {
       weakestAttribute: keys[2] ?? null,
     }));
     const state = { endReason: 'completed' as const, winnerIds: [me], ranking, ...changes };
-    return { ...base, status: state.endReason === 'abandoned' ? 'abandoned' : 'finished', selections: picks(count), results: state };
+    const isAbandoned = state.endReason === 'abandoned';
+    return {
+      ...base,
+      status: isAbandoned ? 'abandoned' : 'finished',
+      selections: picks(count),
+      results: state,
+      rematch: isAbandoned ? null : { readyIds: [], settings: base.settings },
+    };
   }
+  /** The results, with these players ready for a rematch and these settings for it. */
+  const rematch = (readyIds: string[], settings: Partial<RoomState['settings']> = {}): RoomState => ({
+    ...results(),
+    rematch: { readyIds, settings: { ...base.settings, ...settings } },
+  });
   /** The same scores, but with this player first. */
   const rankFrom = (first: string) => {
     const { ranking } = results().results!;
@@ -178,6 +199,14 @@ export function makeScreens(count: number): Screen[] {
     { name: 'results-other-player', myId: me, state: results(), then: 'choose a player' },
     { name: 'results-long-name', myId: me, state: results({ winnerIds: [long], ranking: rankFrom(long) }) },
     { name: 'results-two-players', myId: me, state: twoPlayers },
+    { name: 'results-rematch-start', everyCount: true, myId: me, state: rematch([kabir, me]) },
+    {
+      name: 'results-rematch-waiting',
+      myId: kabir,
+      state: rematch([kabir, long], { turnSeconds: 20, animeCategories: ['naruto', 'one-piece', 'bleach', 'demon-slayer'] }),
+    },
+    { name: 'results-rematch-settings', myId: me, state: rematch([me]), then: 'change the rematch' },
+    { name: 'results-left-out', myId: friends[2], state: rematch([me, kabir, long]), ending: 'REMATCH_STARTED' },
     {
       name: 'results-draw',
       myId: me,

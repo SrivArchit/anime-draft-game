@@ -44,7 +44,7 @@ function setUp(t: TestContext, store: MatchStore) {
       return nextNumber % max;
     },
     saver,
-    events: { roomChanged: () => void (states += 1), notice: () => {}, roomClosed: () => {}, failed: () => {} },
+    events: { roomChanged: () => void (states += 1), notice: () => {}, roomClosed: () => {}, leftOut: () => {}, failed: () => {} },
   });
 
   const host = service.createRoom({ username: 'Archit' });
@@ -388,4 +388,50 @@ test('a store that throws at once does not reach the game', async (t) => {
   await nextTick();
   assert.equal(room.match?.selections.length, 2);
   assert.ok(service.findRoom(room.roomCode));
+});
+
+// --- A rematch ----------------------------------------------------------------------
+
+test('a finished match is stored before its rematch, even if its last save failed at first', async (t) => {
+  const { collection, documents } = makeFakeCollection();
+  const mongoStore = createMongoMatchStore(collection);
+  const connection = { isDown: false };
+  const written: string[] = [];
+  let firstGameId: string | null = null;
+  const store: MatchStore = {
+    ...mongoStore,
+    async save(record) {
+      if (connection.isDown) throw unreachable();
+      await mongoStore.save(record);
+      written.push(`${record._id === firstGameId ? 'first' : 'rematch'} ${record.status}`);
+    },
+  };
+  const { service, room, sessions, start, pick, saverClock, logs } = setUp(t, store);
+
+  start();
+  firstGameId = room.gameId;
+  for (let turn = 1; turn < 2 * attributes.length; turn += 1) assert.deepEqual(pick(), { ok: true });
+  await nextTick();
+  connection.isDown = true;
+  assert.deepEqual(pick(), { ok: true }); // the last pick ends the match, but its save fails
+  assert.equal(room.match?.status, 'finished');
+  await nextTick();
+
+  for (const session of sessions) assert.deepEqual(service.setRematchReady(session, { ready: true }), { ok: true });
+  assert.deepEqual(service.startRematch(at(sessions, 0)), { ok: true });
+  assert.deepEqual(pick(), { ok: true });
+  written.length = 0;
+
+  connection.isDown = false;
+  saverClock.advance(saving.firstRetryMs); // the one retry after the failed save
+  for (let tick = 0; tick < 10; tick += 1) await nextTick();
+  // Until the first write, the stored first match still said in_progress, and a live
+  // rematch with the same room code would have been refused.
+  assert.deepEqual(logs, [`Room ${room.roomCode} could not save the match: MongoServerSelectionError`]);
+  assert.deepEqual(written, ['first finished', 'rematch in_progress']);
+  const stored = [...documents.values()].map(({ status, roomCode, matchNumber }) => [status, roomCode, matchNumber]);
+  assert.deepEqual(stored, [
+    ['finished', room.roomCode, 1],
+    ['in_progress', room.roomCode, 2],
+  ]);
 });

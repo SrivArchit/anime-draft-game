@@ -11,6 +11,7 @@ const reasons: Record<SessionEnded['reason'], string> = {
   ROOM_CLOSED: 'This room has closed, so you can’t go back to it.',
   INVALID_SESSION: 'We couldn’t find your seat. The room may have closed.',
   REPLACED: 'Your seat is now open in another tab. Continue there. You can close this one.',
+  REMATCH_STARTED: 'The rematch started without you.',
 };
 
 /** The scene behind it is grey. */

@@ -65,6 +65,7 @@ type Simulation = {
   pauses: Map<number, number>; // turnId -> how many times it paused
   dealt: string[]; // every character dealt, in order
   snapshot: string | null; // the match as text, kept until something changes it
+  endReason: EndReason | null; // fixed once the match ends, whatever happens on the results page
 };
 
 /** Mulberry32, a small well-known generator. The same seed always gives the same numbers. */
@@ -162,6 +163,7 @@ function setUp(seed: number, coverage: Coverage): Simulation {
     pauses: new Map(),
     dealt: [],
     snapshot: null,
+    endReason: null,
   };
   sim.turn = expectedNewTurn(sim, null);
   return sim;
@@ -358,7 +360,11 @@ function disconnect(sim: Simulation): boolean {
 function disconnectPlayerAndRecord(sim: Simulation, player: PlayerRecord): boolean {
   const activeId = sim.turn?.playerId;
   const wasConnected = player.connection === 'connected';
-  if (wasConnected && hasTurnsLeft(sim, player) && sim.match.status === 'in_progress') {
+  if (wasConnected && !player.forfeited && sim.match.status === 'finished') {
+    // The results page holds their place for a rematch.
+    player.connection = 'reconnecting';
+    player.graceEndsAt = sim.now + timing.resultsSeatMs;
+  } else if (wasConnected && hasTurnsLeft(sim, player) && sim.match.status === 'in_progress') {
     player.connection = 'reconnecting';
     player.graceEndsAt = sim.now + timing.graceMs;
     if (player.playerId === activeId && sim.turn?.pauseUsed) count(sim.coverage, 'second disconnect in one turn');
@@ -411,7 +417,10 @@ function leave(sim: Simulation): boolean {
 
   const expected = player.connection === 'connected' ? accepted : harmless;
   if (hasTurnsLeft(sim, player) && sim.match.status === 'in_progress') recordForfeit(player);
-  else player.connection = 'offline';
+  else {
+    player.connection = 'offline';
+    player.graceEndsAt = null;
+  }
 
   act(sim, `${player.playerId} leaves`, expected, () =>
     leaveMatch(sim.match, player.playerId, sim.now, sim.randomInt),
@@ -452,7 +461,8 @@ function act(sim: Simulation, label: string, expected: ActionResult, run: () => 
   if (!expected.ok) count(sim.coverage, expected.code);
 
   checkPlayers(sim);
-  const endReason = expectedEndReason(sim);
+  const endReason = sim.endReason ?? expectedEndReason(sim);
+  sim.endReason = endReason;
   const actualReason = sim.match.results?.endReason ?? null;
   check(actualReason === endReason, 'the end reason is right', `it is ${actualReason} instead of ${endReason}`);
 }

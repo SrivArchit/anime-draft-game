@@ -44,14 +44,14 @@ test('a turn has the start, every pick, the card and "your turn" only for its ow
   const mine = room('draft-your-turn');
   const events = eventsIn(mine.state, mine.myId);
   const picks = mine.state.selections;
-  assert.equal(events.filter(({ key }) => key === 'start').length, 1);
+  assert.equal(events.filter(({ key }) => key === 'match-1:start').length, 1);
   for (const { turnId, playerId } of picks) {
-    const event = events.find(({ key }) => key === `pick:${turnId}`);
+    const event = events.find(({ key }) => key === `match-1:pick:${turnId}`);
     assert.equal(event?.sound, playerId === mine.myId ? 'pick' : 'friend-pick');
   }
   const turnId = mine.state.turn!.turnId;
   assert.deepEqual(sounds(events.slice(-2)), ['card-reveal', 'your-turn']);
-  assert.deepEqual(events.slice(-2).map(({ key }) => key), [`card:${turnId}`, `your-turn:${turnId}`]);
+  assert.deepEqual(events.slice(-2).map(({ key }) => key), [`match-1:card:${turnId}`, `match-1:your-turn:${turnId}`]);
 
   const friend = room('draft-friend');
   assert.equal(sounds(eventsIn(friend.state, friend.myId)).includes('your-turn'), false);
@@ -61,7 +61,7 @@ test('my own pick made by the timer sounds as time up', () => {
   const { state, myId } = room('draft-your-turn');
   const selections = state.selections.map((pick) => (pick.playerId === myId ? { ...pick, source: 'auto' as const } : pick));
   const events = eventsIn({ ...state, selections }, myId);
-  const mine = selections.filter(({ playerId }) => playerId === myId).map(({ turnId }) => `pick:${turnId}`);
+  const mine = selections.filter(({ playerId }) => playerId === myId).map(({ turnId }) => `match-1:pick:${turnId}`);
   assert.ok(mine.length > 0);
   for (const key of mine) assert.equal(events.find((event) => event.key === key)?.sound, 'time-up');
 });
@@ -74,7 +74,7 @@ test('a player who forfeits leaves once, in a lobby and in a match', () => {
   const lobby = room('lobby-host');
   const gone = lobby.state.players.at(-1)!;
   const after = { ...lobby.state, players: lobby.state.players.slice(0, -1) };
-  assert.deepEqual(leaversSince(lobby.state, after, myId), [{ key: `leave:${gone.playerId}`, sound: 'player-leave' }]);
+  assert.deepEqual(leaversSince(lobby.state, after, myId), [{ key: `match-1:leave:${gone.playerId}`, sound: 'player-leave' }]);
   assert.deepEqual(leaversSince(null, after, myId), []);
   assert.deepEqual(leaversSince({ ...lobby.state, roomCode: 'W4XYZ9' }, after, myId), [], 'another room is no leave');
   // I am never my own leaver: the page has its own way of showing that.
@@ -91,7 +91,25 @@ test('the results sound as win, lose or tie, and an abandoned match has none', (
   const abandoned = { ...state, status: 'abandoned' as const, results: { ...state.results!, endReason: 'abandoned' as const, winnerIds: [] } };
   assert.equal(resultSound(abandoned, myId), null);
   assert.equal(resultSound(room('draft-your-turn').state, myId), null);
-  assert.equal(eventsIn(state, myId).at(-1)?.key, 'result');
+  assert.equal(eventsIn(state, myId).at(-1)?.key, 'match-1:result');
+});
+
+test('a rematch has keys of its own, so its start, turns and results sound again', () => {
+  const { state, myId } = room('draft-your-turn');
+  const played = openPlayedList(memoryStorage(), state.roomCode, myId);
+  assert.deepEqual(played.takeNew(eventsIn(state, myId)), []); // the first look plays nothing
+  const rematch: RoomState = { ...state, matchNumber: 2 };
+  const heard = sounds(played.takeNew(eventsIn(rematch, myId)));
+  // Joins belong to the room, not to a match, so they don't sound again.
+  assert.deepEqual(heard, sounds(eventsIn(rematch, myId)).filter((sound) => sound !== 'player-join'));
+  assert.ok(heard.includes('match-start') && heard.includes('your-turn'));
+});
+
+test('a player a rematch started without sounds as one leave', () => {
+  const { state, myId } = room('results-win');
+  const gone = state.players.at(-1)!;
+  const next: RoomState = { ...state, matchNumber: 2, players: state.players.slice(0, -1) };
+  assert.deepEqual(leaversSince(state, next, myId), [{ key: `match-1:leave:${gone.playerId}`, sound: 'player-leave' }]);
 });
 
 test('the same room gives the same keys, so a reload or a reconnect finds them played', () => {
@@ -107,8 +125,8 @@ test('the same room gives the same keys, so a reload or a reconnect finds them p
 test('only my own running turn ticks, in its last 5 seconds', () => {
   const { state, myId } = room('draft-your-turn');
   const turnId = state.turn!.turnId;
-  assert.deepEqual(tickEvent(state, myId, 5, true), { key: `tick:${turnId}:5`, sound: 'timer-tick' });
-  assert.equal(tickEvent(state, myId, 1, true)?.key, `tick:${turnId}:1`);
+  assert.deepEqual(tickEvent(state, myId, 5, true), { key: `match-1:tick:${turnId}:5`, sound: 'timer-tick' });
+  assert.equal(tickEvent(state, myId, 1, true)?.key, `match-1:tick:${turnId}:1`);
   for (const seconds of [0, 6, 12]) assert.equal(tickEvent(state, myId, seconds, true), null, `${seconds}`);
   assert.equal(tickEvent(state, myId, 3, false), null, 'no ticks without a connection');
   assert.equal(tickEvent({ ...state, turn: { ...state.turn!, paused: true } }, myId, 3, true), null, 'none while paused');

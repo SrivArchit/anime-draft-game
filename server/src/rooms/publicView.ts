@@ -3,23 +3,20 @@
 // Copy every field by name. Spreading a player, character, selection or
 // attribute would also copy its token hash, ratings or weight.
 
-import type { RoomState } from '@anime-draft/shared';
+import type { RoomSettings, RoomState } from '@anime-draft/shared';
 import { timing, type Attribute } from '../config/game.ts';
 import { unfilledAttributes, type Match, type MatchPlayer, type Turn } from '../domain/match.ts';
 import type { Room } from './room.ts';
 
 export function buildRoomState(room: Room, lobbyAttributes: Attribute[], now: number): RoomState {
-  const { match, settings } = room;
+  const { match, settings, rematch } = room;
   return {
     version: room.version,
     roomCode: room.roomCode,
     status: match?.status ?? 'lobby',
+    matchNumber: room.matchNumber,
     hostId: room.hostId,
-    settings: {
-      maxPlayers: settings.maxPlayers,
-      turnSeconds: settings.turnSeconds,
-      animeCategories: [...settings.animeCategories],
-    },
+    settings: copySettings(settings),
     // A match keeps the attributes it started with.
     attributes: (match?.attributes ?? lobbyAttributes).map(({ key, name, description }) => ({ key, name, description })),
     players: room.players.map(({ playerId, username, graceEndsAt }, seat) => ({
@@ -43,8 +40,15 @@ export function buildRoomState(room: Room, lobbyAttributes: Attribute[], now: nu
       source,
     })),
     results: match?.results ? viewResults(match.results) : null,
+    rematch: rematch && { readyIds: [...rematch.readyIds], settings: copySettings(rematch.settings) },
   };
 }
+
+const copySettings = ({ maxPlayers, turnSeconds, animeCategories }: RoomSettings): RoomSettings => ({
+  maxPlayers,
+  turnSeconds,
+  animeCategories: [...animeCategories],
+});
 
 type PlayerStatus = Pick<RoomState['players'][number], 'status' | 'connection' | 'graceRemainingMs'>;
 

@@ -1,5 +1,5 @@
 import type { RoomState } from '@anime-draft/shared';
-import { useRef } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { useRoom } from '../room/useRoom.ts';
 import { ActionButton } from './ActionButton.tsx';
 import { Dialog, panelHeading } from './Dialog.tsx';
@@ -17,7 +17,7 @@ export function findLeaveWarning({ status, selections, attributes }: RoomState, 
 }
 
 type LeaveButtonProps = {
-  label: string;
+  label: ReactNode;
   warning?: string | null;
   /** A button with an outline instead of a link. */
   isOutlined?: boolean;

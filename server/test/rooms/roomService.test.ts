@@ -52,6 +52,7 @@ function setUp(randomInt: RandomInt = makeRandomInt()) {
       roomChanged: (room) => announced.push(`state ${room.version}`),
       notice: (_room, notice: RoomNotice) => announced.push(`${notice.type} ${notice.playerId}`),
       roomClosed: (room) => announced.push(`closed ${room.roomCode}`),
+      leftOut: (_room, playerIds) => announced.push(`left out ${playerIds.join(' ')}`),
       failed: (action, error) => assert.fail(`${action}: ${error}`),
     },
   });
@@ -451,6 +452,7 @@ test('if closing one room fails, the other rooms still close', () => {
     events: {
       roomChanged: () => {},
       notice: () => {},
+      leftOut: () => {},
       roomClosed: () => {
         closed += 1;
         if (closed === 1) throw new Error('broken on purpose');

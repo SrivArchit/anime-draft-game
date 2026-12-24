@@ -19,6 +19,8 @@ export const errorCodeSchema = z.enum([
   'INVALID_SETTINGS',
   'NOT_ENOUGH_PLAYERS',
   'POOL_TOO_SMALL',
+  // A rematch
+  'NOT_READY',
   // Picking
   'GAME_NOT_ACTIVE',
   'TURN_ENDED',

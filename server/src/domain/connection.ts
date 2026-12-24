@@ -18,10 +18,19 @@ import { endTurn, pauseTurn, resumeTurn } from './turns.ts';
 const changed: ActionResult = { ok: true, changed: true };
 const unchanged: ActionResult = { ok: true, changed: false };
 
-/** A player's connection was lost. They get 10 seconds to return if they still have turns to play. */
+/**
+ * A player's connection was lost. They get 10 seconds to return if they still have turns
+ * to play. After the match, the results page holds their place for a rematch for 2 minutes.
+ */
 export function disconnectPlayer(match: Match, playerId: string, now: number): ActionResult {
   const player = findPlayer(match, playerId);
   if (player.connection !== 'connected') return unchanged;
+
+  if (isOnResults(match, player)) {
+    player.connection = 'reconnecting';
+    player.graceEndsAt = now + timing.resultsSeatMs;
+    return changed;
+  }
 
   if (!hasTurnsLeft(match, player)) {
     player.connection = 'offline';
@@ -68,13 +77,28 @@ export function resumeAfterRestart(match: Match, now: number): ActionResult {
   return changed;
 }
 
-/** The 10 seconds ran out. Safe to call late, or for a player who has already returned. */
+/**
+ * The 10 seconds ran out, so the player forfeits. After the match, their 2 minutes ran out:
+ * they keep their results but lose their place for a rematch. Safe to call late, or for a
+ * player who has already returned.
+ */
 export function expireGrace(match: Match, playerId: string, now: number, randomInt: RandomInt): ActionResult {
   const player = findPlayer(match, playerId);
   if (player.graceEndsAt === null) return unchanged;
   if (now < player.graceEndsAt) return { ok: false, code: 'GRACE_NOT_OVER' };
 
-  forfeit(match, player, now, randomInt);
+  if (match.status !== 'in_progress') goOffline(player);
+  else forfeit(match, player, now, randomInt);
+  return changed;
+}
+
+/** The server restarted while the results were shown. Everyone in the ranking gets 2 minutes to return. */
+export function holdResultsAfterRestart(match: Match, now: number): ActionResult {
+  for (const player of match.players) {
+    if (player.status !== 'active') continue;
+    player.connection = 'reconnecting';
+    player.graceEndsAt = now + timing.resultsSeatMs;
+  }
   return changed;
 }
 
@@ -87,12 +111,20 @@ export function leaveMatch(match: Match, playerId: string, now: number, randomIn
   }
 
   if (player.connection === 'offline') return unchanged;
-  player.connection = 'offline';
+  goOffline(player);
   return changed;
 }
 
 const hasTurnsLeft = (match: Match, player: MatchPlayer) =>
   match.status === 'in_progress' && player.status === 'active' && !hasFullProfile(match, player.playerId);
+
+/** Forfeited players are out, so only the others can wait for a rematch. */
+const isOnResults = (match: Match, player: MatchPlayer) => match.status === 'finished' && player.status === 'active';
+
+function goOffline(player: MatchPlayer): void {
+  player.connection = 'offline';
+  player.graceEndsAt = null;
+}
 
 function forfeit(match: Match, player: MatchPlayer, now: number, randomInt: RandomInt): void {
   player.status = 'forfeited';

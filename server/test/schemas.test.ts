@@ -38,6 +38,7 @@ const lobby: RoomState = {
   version: 3,
   roomCode: 'K7MPQ2',
   status: 'lobby',
+  matchNumber: 1,
   hostId: host,
   settings: { maxPlayers: 4, turnSeconds: 15, animeCategories: ['naruto', 'special-mentions'] },
   attributes: [{ key: 'speed', name: 'Speed', description: 'How fast the character travels' }],
@@ -48,6 +49,7 @@ const lobby: RoomState = {
   turn: null,
   selections: [],
   results: null,
+  rematch: null,
 };
 
 const inProgress: RoomState = {
@@ -158,14 +160,14 @@ test('the turn, the results and the countdown must match the status', () => {
   rejects(roomStateSchema, withPlayer({ connection: 'connected', graceRemainingMs: 5_000 }));
 });
 
-test('a countdown can last up to 60 seconds, for a server restart', () => {
+test('a countdown can last up to 2 minutes, for a seat on the results page', () => {
   const withCountdown = (graceRemainingMs: number) => ({
     ...lobby,
     players: [{ ...lobby.players[1], graceRemainingMs }],
   });
   accepts(roomStateSchema, withCountdown(0));
-  accepts(roomStateSchema, withCountdown(60_000));
-  rejects(roomStateSchema, withCountdown(60_001));
+  accepts(roomStateSchema, withCountdown(120_000));
+  rejects(roomStateSchema, withCountdown(120_001));
   rejects(roomStateSchema, withCountdown(-1));
 });
 
@@ -259,7 +261,7 @@ test('internal codes are not public error codes', () => {
     rejects(roomReplySchema, { ok: false, error: { code, message: 'No.' } });
   }
   accepts(emptyReplySchema, { ok: false, error: { code: 'TURN_ENDED', message: 'That turn is already over.' } });
-  assert.equal(errorCodeSchema.options.length, 18);
+  assert.equal(errorCodeSchema.options.length, 19);
 });
 
 test('the token is allowed only in the session', () => {

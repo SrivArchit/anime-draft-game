@@ -28,6 +28,8 @@ export const publicConfigSchema = z.strictObject({
   }),
   /** How long a lost player's seat is held. After a server restart it is longer. */
   reconnectSeconds: z.number().int(),
+  /** How long the results page holds a lost player's place for a rematch. */
+  rematchSeatSeconds: z.number().int(),
 });
 
 // z.infer builds the TypeScript type from the schema, so the two never disagree.

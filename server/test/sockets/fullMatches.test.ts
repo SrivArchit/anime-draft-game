@@ -40,6 +40,7 @@ async function visitAll({ visit }: World, current: CharacterCatalogue = catalogu
     animeCategories: current.categories,
     lobbyOptions,
     reconnectSeconds: timing.graceMs / 1_000,
+    rematchSeatSeconds: timing.resultsSeatMs / 1_000,
   });
   const { characters, ...others } = JSON.parse(showcase ?? '') as { characters: { characterId: string }[] };
   assert.deepEqual(others, {});

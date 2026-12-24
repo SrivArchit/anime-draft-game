@@ -54,6 +54,7 @@ export const errorMessages: Record<ErrorCode, string> = {
   INVALID_SETTINGS: 'Those settings are not available.',
   NOT_ENOUGH_PLAYERS: 'You need at least two players to start.',
   POOL_TOO_SMALL: 'The chosen anime do not have enough characters.',
+  NOT_READY: 'Press Play again before you start the rematch.',
   GAME_NOT_ACTIVE: 'There is no game in progress.',
   TURN_ENDED: 'That turn is already over.',
   NOT_YOUR_TURN: 'It is not your turn.',
