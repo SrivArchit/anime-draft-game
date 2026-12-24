@@ -43,6 +43,10 @@ export function eventsIn(state: RoomState, myId: string): SoundEvent[] {
     const sound = playerId !== myId ? 'friend-pick' : source === 'auto' ? 'time-up' : 'pick';
     events.push({ key: `${match}:pick:${turnId}`, sound });
   }
+  // A friend's vote. Mine is a click, and changing a vote makes no new sound.
+  for (const voterId of state.vote?.isOpen ? state.vote.votedIds : []) {
+    if (voterId !== myId) events.push({ key: `${match}:vote:${voterId}`, sound: 'friend-pick' });
+  }
   if (state.turn) {
     events.push({ key: `${match}:card:${state.turn.turnId}`, sound: 'card-reveal' });
     if (state.turn.playerId === myId) events.push({ key: `${match}:your-turn:${state.turn.turnId}`, sound: 'your-turn' });
@@ -79,7 +83,7 @@ export function tickEvent(state: RoomState | null, myId: string, seconds: number
   return { key: `match-${state.matchNumber}:tick:${turn.turnId}:${seconds}`, sound: 'timer-tick' };
 }
 
-/** How loud the theme is on each page, before the player's own Music volume. */
+/** How loud the theme is on each page, before the player's own Music volume. The vote is still part of the match. */
 export function musicLevelFor(state: RoomState | null): number {
-  return state?.status === 'in_progress' ? 0.28 : 0.4;
+  return state?.status === 'in_progress' || state?.status === 'voting' ? 0.28 : 0.4;
 }

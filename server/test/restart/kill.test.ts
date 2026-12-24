@@ -2,7 +2,7 @@ import type { RoomState } from '@anime-draft/shared';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { attributes } from '../../src/config/game.ts';
-import { everyoneLeft, everyoneReturned, hasSession, kill, pick, setUp, timeLimit, waitFor, type Page } from './restartTest.ts';
+import { everyoneLeft, everyoneReturned, hasSession, kill, pick, setUp, timeLimit, voteAll, waitFor, type Page } from './restartTest.ts';
 
 /** What a restart may never change. */
 const seatsOf = ({ players, hostId, settings }: RoomState) => ({
@@ -78,6 +78,7 @@ test('a server killed during a turn brings back every seat, pick and character',
 
   // The match plays on to its results.
   while (archit.state().status === 'in_progress') await pick(players);
+  await voteAll(players);
   const { results, selections } = archit.state();
   assert.equal(results?.endReason, 'completed');
   assert.equal(selections.length, 3 * attributes.length + 1);

@@ -6,14 +6,17 @@
 import type { RoomSettings, RoomState } from '@anime-draft/shared';
 import { timing, type Attribute } from '../config/game.ts';
 import { unfilledAttributes, type Match, type MatchPlayer, type Turn } from '../domain/match.ts';
+import { countVotes, type Vote } from '../domain/vote.ts';
 import type { Room } from './room.ts';
 
 export function buildRoomState(room: Room, lobbyAttributes: Attribute[], now: number): RoomState {
-  const { match, settings, rematch } = room;
+  const { match, settings, rematch, vote } = room;
+  // Until the vote is over, nobody gets a score, a rank, the winner or a best or weakest pick.
+  const isVoting = vote !== null && vote.endedAt === null;
   return {
     version: room.version,
     roomCode: room.roomCode,
-    status: match?.status ?? 'lobby',
+    status: isVoting ? 'voting' : (match?.status ?? 'lobby'),
     matchNumber: room.matchNumber,
     hostId: room.hostId,
     settings: copySettings(settings),
@@ -39,9 +42,19 @@ export function buildRoomState(room: Room, lobbyAttributes: Attribute[], now: nu
       },
       source,
     })),
-    results: match?.results ? viewResults(match.results) : null,
+    results: match?.results && !isVoting ? viewResults(match.results) : null,
     rematch: rematch && { readyIds: [...rematch.readyIds], settings: copySettings(rematch.settings) },
+    vote: match && vote ? viewVote(vote, match, now) : null,
   };
+}
+
+/** While it is open: who has voted, never for whom. Once it is over: how many votes each player got. */
+function viewVote(vote: Vote, match: Match, now: number): RoomState['vote'] {
+  if (vote.endedAt === null) {
+    return { isOpen: true, remainingMs: Math.max(0, vote.endsAt - now), votedIds: vote.ballots.map(({ voterId }) => voterId) };
+  }
+  const { counts, verdict } = countVotes(vote, match);
+  return { isOpen: false, counts: counts.map(({ playerId, votes }) => ({ playerId, votes })), verdict };
 }
 
 const copySettings = ({ maxPlayers, turnSeconds, animeCategories }: RoomSettings): RoomSettings => ({

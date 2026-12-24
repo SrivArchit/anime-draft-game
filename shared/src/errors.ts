@@ -31,6 +31,9 @@ export const errorCodeSchema = z.enum([
   'NOT_ON_RESULTS',
   'UNKNOWN_PICK',
   'NOT_SAVED',
+  // The friends' vote, after the last pick
+  'VOTE_CLOSED',
+  'UNKNOWN_PLAYER',
 ]);
 
 export type ErrorCode = z.infer<typeof errorCodeSchema>;

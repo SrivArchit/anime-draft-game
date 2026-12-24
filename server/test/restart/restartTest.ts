@@ -93,6 +93,16 @@ export async function pick(players: Page[]): Promise<void> {
   await waitFor('the pick', () => players.every((page) => page.state().turn?.turnId !== turn.turnId));
 }
 
+/** Everyone still voting votes for themselves, and the results arrive. */
+export async function voteAll(players: Page[]): Promise<void> {
+  for (const page of players) {
+    if (page.state().status !== 'voting') break; // the last vote has ended it
+    const reply = await page.ask('cast_vote', { choiceId: page.session().playerId });
+    assert.equal(reply.error, undefined);
+  }
+  await waitFor('the results', () => players.every((page) => page.state().status === 'finished'));
+}
+
 export const everyoneLeft = (players: Page[]) =>
   waitFor('the pages to notice', () => players.every(({ socket }) => !socket.connected));
 

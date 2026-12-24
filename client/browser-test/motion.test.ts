@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import type { Page } from 'playwright-core';
 import { attributes } from '../../server/src/config/game.ts';
-import { button, findActive, heading, pickSection, startChrome, startGameServer, startPage, resize, until } from './browser.ts';
+import { button, findActive, heading, pickSection, startChrome, startGameServer, startPage, resize, until, voteForOwnTeams } from './browser.ts';
 
 const game = await startGameServer();
 const home = `http://localhost:${await startPage(await game.start())}`;
@@ -138,14 +138,14 @@ test('two quick picks: the buttons of the next turn work during the flight', lim
   await pages[0]!.context().close();
 });
 
-test('the last card flies to its slot, and then the results are dealt', limit, async () => {
+test('the last card flies to its slot, the vote opens, and then the results are dealt', limit, async () => {
   const pages = await openMatch();
   for (let turn = 1; turn < 2 * slots; turn += 1) await pick(pages);
   const character = await pages[0]!.locator('article h3').first().innerText();
   const attribute = await pick(pages);
   for (const page of pages) {
     await page.bringToFront();
-    await heading(page, /^Results: /).waitFor();
+    await heading(page, 'Who do you think won?').waitFor();
     const { landings, flights, arrivals, deals } = await read(page);
     const last = landings.at(-1)!;
     assert.equal(flights, 2 * slots);
@@ -153,7 +153,12 @@ test('the last card flies to its slot, and then the results are dealt', limit, a
     assert.ok(last.target.includes(`${attribute}: ${character}`), `it landed on "${last.target}"`);
     assert.ok(last.missBy < 2, `it missed by ${last.missBy}px`);
     assert.ok(last.news.includes('Last card taken'), last.news);
-    assert.equal(deals, slots);
+    assert.equal(deals, 0, 'nothing is dealt during the vote');
+  }
+  await voteForOwnTeams(pages);
+  for (const page of pages) {
+    await page.bringToFront();
+    await until('the deal', async () => (await read(page)).deals === slots);
 
     // Another player's cards, and the page after a refresh, are not dealt again.
     await page.locator('[aria-pressed=false]').first().click();
@@ -200,8 +205,8 @@ test('with reduced motion, cards change in place', limit, async () => {
   }
 
   for (let turn = 2; turn <= 2 * slots; turn += 1) await pick(pages);
+  await voteForOwnTeams(pages);
   for (const page of pages) {
-    await heading(page, /^Results: /).waitFor();
     const { flights, deals } = await read(page);
     assert.deepEqual([flights, deals], [0, 0]);
   }

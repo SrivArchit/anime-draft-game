@@ -119,7 +119,7 @@ test('a pick replaces the timer, so the old one never fires', () => {
   assert.equal(clock.runs(), 0);
 });
 
-test('if nobody ever clicks, a full match still ends, after exactly 14 minutes and 20 seconds', () => {
+test('if nobody ever clicks, a full match still ends, after exactly 14 minutes and 20 seconds, and then the vote', () => {
   const { service, clock, makeRoom } = setUp();
   const { room, session } = makeRoom('Archit', 'Rin', 'Sora', 'Kai');
   service.updateSettings(session(0), { turnSeconds: 20 });
@@ -130,6 +130,12 @@ test('if nobody ever clicks, a full match still ends, after exactly 14 minutes a
   assert.equal(room.match?.status, 'finished');
   assert.equal(room.match?.selections.length, 4 * attributes.length);
   assert.equal(room.matchEndedAt, clock.now);
+  // Nobody votes either, so the results come after the vote's 30 seconds.
+  assert.deepEqual(clock.pending(), [timing.voteMs]);
+  assert.equal(room.rematch, null);
+  clock.advance(timing.voteMs);
+  assert.equal(room.vote?.endedAt, clock.now);
+  assert.notEqual(room.rematch, null);
   assert.deepEqual(clock.pending(), []);
 });
 

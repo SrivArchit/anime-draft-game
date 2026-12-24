@@ -16,6 +16,7 @@ import {
   since,
   sync,
   viewOf,
+  voteToTheEnd,
   waitFor,
   type Player,
 } from './players.ts';
@@ -146,6 +147,7 @@ socketTest('refreshing after the match shows the same results', async (world) =>
   const { host, players } = await makeRoom(world, 'Archit', 'Rin');
   await host.client.ask('start_game');
   await play(players, 2 * attributes.length);
+  await voteToTheEnd(world, players);
   const before = await sync(host);
   assert.equal(before.results?.endReason, 'completed');
 
@@ -340,6 +342,7 @@ socketTest('a player with a full profile who clicked Leave can come back', async
   const back = await comeBack(world, host.session);
   assert.equal(playerIn(world, host.session)?.connection, 'connected');
   await play([...players.slice(1), back], 1);
+  await voteToTheEnd(world, [...players.slice(1), back]);
   assert.equal((await sync(back)).results?.endReason, 'completed');
 });
 

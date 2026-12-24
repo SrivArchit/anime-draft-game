@@ -135,11 +135,26 @@ test('only my own running turn ticks, in its last 5 seconds', () => {
   assert.equal(tickEvent(null, myId, 3, true), null);
 });
 
-test('the theme is at 40% on the landing page, in the lobby and on the results, and 28% in a match', () => {
+test('the theme is at 40% on the landing page, in the lobby and on the results, and 28% in a match and its vote', () => {
   assert.equal(musicLevelFor(null), 0.4);
   assert.equal(musicLevelFor(room('lobby-host').state), 0.4);
   assert.equal(musicLevelFor(room('draft-friend').state), 0.28);
+  assert.equal(musicLevelFor(room('vote-open').state), 0.28);
   assert.equal(musicLevelFor(room('results-win').state), 0.4);
+});
+
+test('in the vote, each friend who votes sounds once, my own vote is only its click, and nothing says who won', () => {
+  const { state, myId } = room('vote-mine'); // Kabir, I and the third player have voted
+  const events = eventsIn(state, myId);
+  const votes = events.filter(({ key }) => key.includes(':vote:'));
+  assert.deepEqual(sounds(votes), ['friend-pick', 'friend-pick']);
+  assert.ok(votes.every(({ key }) => key.startsWith('match-1:vote:') && !key.endsWith(myId)));
+  assert.equal(resultSound(state, myId), null);
+  for (const ending of ['win', 'lose', 'tie'] as const) assert.equal(sounds(events).includes(ending), false);
+
+  // A changed vote changes nothing that sounds, and the results bring the result sound.
+  assert.deepEqual(eventsIn(structuredClone(state), myId), events);
+  assert.equal(eventsIn(room('results-win').state, myId).at(-1)?.sound, 'win');
 });
 
 // --- What the player chose, and what has played -------------------------------------

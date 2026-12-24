@@ -84,8 +84,14 @@ export async function comeBack(world: World, session: Session): Promise<Player> 
   return { client, session, state };
 }
 
-/** The player whose turn it is picks their first free attribute, until the match ends. */
+/** Every pick, then everyone votes, so that the results show. */
 export async function playToTheEnd(world: World, players: Player[]): Promise<void> {
+  await playAllPicks(world, players);
+  await voteToTheEnd(world, players);
+}
+
+/** The player whose turn it is picks their first free attribute, until every pick is made. */
+export async function playAllPicks(world: World, players: Player[], { beforeEach = () => {} } = {}): Promise<void> {
   const { roomCode } = firstOf(players).session;
   for (;;) {
     const match = world.server.rooms.findRoom(roomCode)?.match;
@@ -95,7 +101,22 @@ export async function playToTheEnd(world: World, players: Player[]): Promise<voi
     assert.ok(player, 'the player whose turn it is has no connection in this test');
     const filled = match.selections.filter((pick) => pick.playerId === turn.playerId).map((pick) => pick.attributeKey);
     const attributeKey = attributes.find(({ key }) => !filled.includes(key))?.key ?? '';
+    beforeEach();
     assert.deepEqual(await player.client.ask('select_attribute', { turnId: turn.turnId, attributeKey }), done);
+  }
+  for (const { client } of players) if (client.isConnected()) await client.flush();
+}
+
+/** Everyone connected votes for themselves, which ends the vote and shows the results. */
+export async function voteToTheEnd(world: World, players: Player[]): Promise<void> {
+  const { roomCode } = firstOf(players).session;
+  const room = world.server.rooms.findRoom(roomCode);
+  if (!room?.vote || room.vote.endedAt !== null) return;
+  for (const { client, session } of players) {
+    if (room.vote.endedAt !== null) break;
+    const player = room.match?.players.find(({ playerId }) => playerId === session.playerId);
+    if (!client.isConnected() || player?.connection !== 'connected') continue;
+    assert.deepEqual(await client.ask('cast_vote', { choiceId: session.playerId }), done);
   }
   for (const { client } of players) if (client.isConnected()) await client.flush();
 }

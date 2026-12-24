@@ -58,6 +58,8 @@ const privateNames = [
   ...['rating', 'ratings', 'ratingVersion', 'weight', 'weights', 'tokenHash'],
   ...['isHidden', 'isActive', 'pool', 'poolSize', 'poolTotals', 'poolAverages', 'deadlineAt', 'pauseUsed', 'graceEndsAt'],
   ...['deck', 'recentlyDealt'],
+  // Who voted for whom stays on the server, during the vote and after it.
+  ...['ballots', 'voterId', 'choiceId', 'endsAt', 'endedAt'],
 ];
 
 // --- Clients ------------------------------------------------------------------
@@ -257,6 +259,7 @@ export function socketTest(name: string, run: (world: World) => Promise<void>, t
       const saved = [...documents.values()] as SavedMatch[];
       checkForLeaks(records, pages, saved, realNumbers ? [] : privateNumbersOf(numbers.catalogue));
       checkNoUpcomingCharacters(records, numbers.catalogue);
+      checkVoteKeepsResultsBack(records);
       assert.deepEqual(errors, [], 'the server logged errors that the test did not expect');
     } finally {
       for (const { client } of records) await client.disconnect();
@@ -315,6 +318,24 @@ function checkNoUpcomingCharacters(records: ClientRecord[], characters: Characte
         const isNamed = text.includes(`"${id}"`);
         assert.ok(!isNamed || allowed.has(id), `LEAK CHECK: a message names ${id}, which is not dealt or picked`);
       }
+    }
+  }
+}
+
+/**
+ * While the vote is open, nobody may learn anything about the results: no score, rank,
+ * winner, best or weakest pick, and no count of the votes.
+ */
+function checkVoteKeepsResultsBack(records: ClientRecord[]): void {
+  const resultNames = ['results', 'score', 'rank', 'winnerIds', 'bestAttribute', 'weakestAttribute', 'counts', 'verdict'];
+  for (const { client } of records) {
+    for (const { event, payload } of client.messages) {
+      const state = event === null ? (payload as Reply | undefined)?.data?.state : event === 'room_state' ? (payload as RoomState) : undefined;
+      if (state?.status !== 'voting') continue;
+      const { results, ...rest } = state;
+      assert.equal(results, null, 'LEAK CHECK: results while the vote is open');
+      const text = JSON.stringify(rest);
+      for (const name of resultNames) assert.ok(!text.includes(`"${name}":`), `LEAK CHECK: "${name}" while the vote is open`);
     }
   }
 }

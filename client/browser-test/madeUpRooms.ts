@@ -14,6 +14,8 @@ export type Screen = {
   ending?: SessionEnded['reason'];
   /** Only what is behind the page: the painted sky, or the plain moon for browsers without WebGL. */
   onlySky?: 'painted' | 'plain';
+  /** The player this tab voted for. room_state never says it, so the tab keeps it. */
+  myVote?: string;
   /** What to do before the picture is taken. */
   then?:
     | 'lose connection'
@@ -45,6 +47,7 @@ export function makeConfig(count: number): PublicConfig {
     lobbyOptions,
     reconnectSeconds: timing.graceMs / 1_000,
     rematchSeatSeconds: timing.resultsSeatMs / 1_000,
+    voteSeconds: timing.voteMs / 1_000,
   };
 }
 
@@ -111,6 +114,7 @@ export function makeScreens(count: number): Screen[] {
     selections: [],
     results: null,
     rematch: null,
+    vote: null,
   };
 
   const lobby = (changes: Partial<RoomState> = {}): RoomState => ({ ...base, players: players.slice(0, 3), ...changes });
@@ -139,14 +143,25 @@ export function makeScreens(count: number): Screen[] {
     }));
     const state = { endReason: 'completed' as const, winnerIds: [me], ranking, ...changes };
     const isAbandoned = state.endReason === 'abandoned';
+    // Only a match played to the end has a vote.
+    const counts = players.map(({ playerId }, index) => ({ playerId, votes: [2, 1, 1, 0][index] ?? 0 }));
     return {
       ...base,
       status: isAbandoned ? 'abandoned' : 'finished',
       selections: picks(count),
       results: state,
       rematch: isAbandoned ? null : { readyIds: [], settings: base.settings },
+      vote: state.endReason === 'completed' ? { isOpen: false, counts, verdict: 'right' } : null,
     };
   }
+  /** Every pick is made, and the vote is open. */
+  const voting = (votedIds: string[], remainingMs = 21_900, changes: Partial<RoomState> = {}): RoomState => ({
+    ...base,
+    status: 'voting',
+    selections: picks(count),
+    vote: { isOpen: true, remainingMs, votedIds },
+    ...changes,
+  });
   /** The results, with these players ready for a rematch and these settings for it. */
   const rematch = (readyIds: string[], settings: Partial<RoomState['settings']> = {}): RoomState => ({
     ...results(),
@@ -161,7 +176,11 @@ export function makeScreens(count: number): Screen[] {
   const both = players.slice(0, 2);
   const isInBoth = ({ playerId }: { playerId: string }) => both.some((player) => player.playerId === playerId);
   const twoPlayers = results({ ranking: results().results!.ranking.filter(isInBoth) });
-  Object.assign(twoPlayers, { players: both, selections: twoPlayers.selections.filter(isInBoth) });
+  Object.assign(twoPlayers, {
+    players: both,
+    selections: twoPlayers.selections.filter(isInBoth),
+    vote: { isOpen: false, counts: both.map(({ playerId }) => ({ playerId, votes: 1 })), verdict: 'split' },
+  });
   const noScore = { score: null, bestAttribute: null, weakestAttribute: null };
   const lost = (id: string, changes: Partial<RoomState['players'][number]>) =>
     players.map((player) => (player.playerId === id ? { ...player, ...changes } : player));
@@ -195,6 +214,24 @@ export function makeScreens(count: number): Screen[] {
     { name: 'lobby-other-room', myId: me, state: lobby(), then: 'open another invite' },
     { name: 'returning', myId: me },
     { name: 'session-ended', myId: me, ending: 'FORFEITED' },
+    { name: 'vote-open', everyCount: true, myId: me, state: voting([kabir]) },
+    { name: 'vote-mine', myId: me, myVote: kabir, state: voting([kabir, me, long]) },
+    { name: 'vote-friend', myId: kabir, state: voting([]) },
+    { name: 'vote-last-seconds', everyCount: true, myId: me, myVote: me, state: voting([me], 2_400) },
+    {
+      name: 'vote-someone-away',
+      myId: me,
+      state: voting([me], 14_900, {
+        players: players.map((player) =>
+          player.playerId === long
+            ? { ...player, connection: 'reconnecting', graceRemainingMs: 104_900 }
+            : player.playerId === friends[2]
+              ? { ...player, status: 'forfeited', connection: 'offline' }
+              : player,
+        ),
+      }),
+      myVote: me,
+    },
     { name: 'results-win', everyCount: true, myId: me, state: results() },
     { name: 'results-lose', myId: kabir, state: results() },
     { name: 'results-other-player', myId: me, state: results(), then: 'choose a player' },

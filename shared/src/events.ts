@@ -46,6 +46,9 @@ export const flagPickSchema = z.strictObject({
   direction: z.enum(['better', 'worse']).nullable(),
 });
 
+/** "Who do you think won?" after the last pick. A second vote replaces the first. */
+export const castVoteSchema = z.strictObject({ choiceId: playerIdSchema });
+
 export const leaveRoomSchema = emptySchema;
 export const requestSyncSchema = emptySchema;
 
@@ -117,6 +120,7 @@ export type SelectAttribute = z.infer<typeof selectAttributeSchema>;
 export type SetRematchReady = z.infer<typeof setRematchReadySchema>;
 export type FlagPick = z.infer<typeof flagPickSchema>;
 export type FlagDirection = NonNullable<FlagPick['direction']>;
+export type CastVote = z.infer<typeof castVoteSchema>;
 export type EmptyPayload = z.infer<typeof emptySchema>;
 export type Session = z.infer<typeof sessionSchema>;
 export type RoomReply = z.infer<typeof roomReplySchema>;
@@ -138,6 +142,7 @@ export type ClientToServerEvents = {
   set_rematch_ready: (payload: SetRematchReady, reply: (result: EmptyReply) => void) => void;
   start_rematch: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
   flag_pick: (payload: FlagPick, reply: (result: EmptyReply) => void) => void;
+  cast_vote: (payload: CastVote, reply: (result: EmptyReply) => void) => void;
   leave_room: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
   request_sync: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
 };

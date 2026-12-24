@@ -269,6 +269,34 @@ test('a flag is kept once the server saved it, survives a refresh, and a rematch
   assert.equal(again.read().choices?.matchNumber, 2);
 });
 
+test('my vote is kept once the server saved it, survives a refresh, and the later of two quick votes counts', async () => {
+  const { storage, server, store } = setUp({ saved: true });
+  server.connect();
+  server.send('room_state', stateOf(5, { matchNumber: 1 }));
+  const vote = () => store.read().choices?.vote;
+
+  const refused = store.actions.castVote('p_aaaaaaaaaa');
+  server.answer({ ok: false, error: { code: 'VOTE_CLOSED', message: 'The vote is over.' } });
+  assert.equal((await refused).ok, false);
+  assert.equal(vote(), null, 'only what the server saved');
+
+  // Two clicks before the first reply. The server answers in order, so the later one is the vote.
+  const first = store.actions.castVote('p_aaaaaaaaaa');
+  const second = store.actions.castVote('p_bbbbbbbbbb');
+  assert.deepEqual(server.sent.slice(-2).map(({ payload }) => payload), [{ choiceId: 'p_aaaaaaaaaa' }, { choiceId: 'p_bbbbbbbbbb' }]);
+  server.sent.at(-2)?.answer(null, ok);
+  server.answer(ok);
+  await Promise.all([first, second]);
+  assert.equal(vote(), 'p_bbbbbbbbbb');
+
+  // A refresh: a new store with the same tab's storage. A rematch starts with no vote.
+  const again = createRoomStore({ ...optionsWith(storage, server), inviteCode: '' });
+  server.send('room_state', stateOf(5, { matchNumber: 1 }));
+  assert.equal(again.read().choices?.vote, 'p_bbbbbbbbbb');
+  server.send('room_state', stateOf(6, { matchNumber: 2 }));
+  assert.equal(again.read().choices?.vote, null);
+});
+
 function optionsWith(storage: Storage, server: ReturnType<typeof makeServer>): RoomStoreOptions {
   return { socket: server.socket, storage, inviteCode: '', loadConfig: async () => ({}) as PublicConfig, showPath: () => {}, now: () => 0 };
 }

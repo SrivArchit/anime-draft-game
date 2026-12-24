@@ -415,6 +415,9 @@ test('a finished match is stored before its rematch, even if its last save faile
   connection.isDown = true;
   assert.deepEqual(pick(), { ok: true }); // the last pick ends the match, but its save fails
   assert.equal(room.match?.status, 'finished');
+  // Both vote, which ends the vote. Those saves fail too.
+  for (const session of sessions) assert.deepEqual(service.castVote(session, { choiceId: at(sessions, 0).playerId }), { ok: true });
+  assert.notEqual(room.vote?.endedAt, null);
   await nextTick();
 
   for (const session of sessions) assert.deepEqual(service.setRematchReady(session, { ready: true }), { ok: true });

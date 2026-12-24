@@ -34,6 +34,10 @@ export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = fa
   const kanjiOf = (key: string) => config?.attributes.find((attribute) => attribute.key === key)?.kanji ?? '';
   const shown = ranking.find(({ playerId }) => playerId === shownId);
   const { title, text } = describeEnd(results, winnerIds.map(nameOf));
+  // A match played to the end had a vote before these results.
+  const vote = state.vote && !state.vote.isOpen ? state.vote : null;
+  const votesFor = (id: string) => vote?.counts.find(({ playerId }) => playerId === id)?.votes ?? null;
+  const verdict = vote ? verdicts[vote.verdict] : '';
   const isLong = title.length > 14;
   const readyIds = isLeftOut ? [] : (state.rematch?.readyIds ?? []);
   const rematch = { state, myId, nameOf, isLeftOut };
@@ -42,14 +46,14 @@ export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = fa
 
   return (
     <div
-      className="absolute inset-x-0 top-0 grid min-h-svh grid-cols-[minmax(0,1fr)] grid-rows-[minmax(12px,1fr)_auto_minmax(236px,44svh)_48px] gap-y-2 p-3 pt-0 tablet:grid-rows-[minmax(28px,1fr)_auto_minmax(300px,46svh)_48px] tablet:gap-y-5 tablet:p-6 tablet:pt-0 desktop:min-h-[max(100svh,600px)] desktop:grid-rows-[auto_minmax(270px,1fr)_minmax(48px,auto)] desktop:gap-y-3 desktop:px-10 desktop:pt-[26px] desktop:pb-[22px]"
+      className="absolute inset-x-0 top-0 grid min-h-svh grid-cols-[minmax(0,1fr)] grid-rows-[minmax(12px,1fr)_auto_minmax(236px,44svh)_48px] gap-y-2 p-3 pt-0 max-tablet:[@media(height<720px)]:grid-rows-[minmax(12px,1fr)_auto_minmax(236px,36svh)_48px] tablet:grid-rows-[minmax(28px,1fr)_auto_minmax(300px,44svh)_48px] tablet:gap-y-5 tablet:p-6 tablet:pt-0 desktop:min-h-[max(100svh,600px)] desktop:grid-rows-[auto_minmax(250px,1fr)_minmax(48px,auto)] desktop:gap-y-3 desktop:px-10 desktop:pt-[26px] desktop:pb-[22px]"
     >
       <div className="punched row-start-2 bg-card px-4 pt-7 pb-3 tablet:px-8 tablet:pt-10 tablet:pb-5 desktop:row-start-1 desktop:w-[clamp(560px,47vw,760px)]">
         <PageHeading className={`m-0 text-balance ${isLong ? 'text-[26px] tablet:text-[36px]' : 'text-[42px] tablet:text-[clamp(48px,9.4svh,76px)]'}`}>
           <span className="sr-only">Results: </span>
           {title}
         </PageHeading>
-        {text !== '' && <p className="mt-1.5 leading-snug">{text}</p>}
+        {(text !== '' || verdict !== '') && <p className="mt-1.5 leading-snug">{[text, verdict].filter(Boolean).join(' ')}</p>}
         <ol
           className="mt-3 grid items-end gap-1.5 tablet:gap-2.5 desktop:mt-4"
           style={{ gridTemplateColumns: ranking.map(({ playerId }) => `minmax(0, ${winnerIds.includes(playerId) ? 1.4 : 1}fr)`).join(' ') }}
@@ -82,6 +86,9 @@ export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = fa
                   {score !== null && `${rank}. `}
                   {nameOf(playerId)}
                 </span>
+                {votesFor(playerId) !== null && (
+                  <span className="block truncate text-[13px] leading-tight tablet:text-[14px]">{describeVotes(votesFor(playerId) ?? 0)}</span>
+                )}
               </button>
             </li>
           ))}
@@ -141,6 +148,16 @@ export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = fa
 }
 
 const tile = 'm-0 block w-full cursor-pointer rounded-none border-0 border-t-2 px-1.5 text-left tablet:px-3';
+
+/** Whether most votes went to a winner. In a draw, a vote for any winner is right. */
+const verdicts = {
+  right: 'The vote got it right.',
+  wrong: 'The vote got it wrong.',
+  split: 'Split vote.',
+  none: 'Nobody voted.',
+};
+
+const describeVotes = (votes: number) => (votes === 1 ? '1 vote' : `${votes} votes`);
 
 /** The server sends 7342 for 73.42, because whole numbers keep draws exact. A walkover has no scores. */
 function describeScore(score: number | null, rank: number | null): string {

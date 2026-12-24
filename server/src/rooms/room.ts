@@ -1,5 +1,6 @@
 import type { RoomSettings } from '@anime-draft/shared';
 import type { Match } from '../domain/match.ts';
+import type { Vote } from '../domain/vote.ts';
 
 export type RoomPlayer = {
   playerId: string;
@@ -43,6 +44,11 @@ export type Room = {
   lobbyActiveAt: number;
   /** When the match ended. Null before that. */
   matchEndedAt: number | null;
-  /** Only while the results of a finished match are shown. */
+  /**
+   * "Who do you think won?" after a match played to the end. While it is open, the results
+   * wait. It stays, closed, while the results are shown. Null if the match had none.
+   */
+  vote: Vote | null;
+  /** Only while the results of a finished match are shown. Not while the vote is open. */
   rematch: Rematch | null;
 };

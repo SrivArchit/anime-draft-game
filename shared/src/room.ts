@@ -16,6 +16,8 @@ const positiveNumber = z.number().int().min(1);
 
 /** The longest countdown is the 2 minutes that the results page holds a seat for a rematch. */
 const maxGraceMs = 120_000;
+/** The vote lasts 30 seconds. A little room, so that a longer one can't break the game. */
+const maxVoteMs = 120_000;
 
 const roomSettingsSchema = z.strictObject({
   maxPlayers: positiveNumber,
@@ -88,6 +90,26 @@ const rematchSchema = z.strictObject({
   settings: roomSettingsSchema,
 });
 
+/**
+ * "Who do you think won?", between the last pick and the scores. While it is open it says
+ * only who has voted, never for whom, and there are no results yet. Once it is over, it
+ * says how many votes each player got, and whether most votes went to a winner.
+ */
+const voteSchema = z.discriminatedUnion('isOpen', [
+  z.strictObject({
+    isOpen: z.literal(true),
+    remainingMs: wholeNumber.max(maxVoteMs),
+    votedIds: z.array(playerIdSchema),
+  }),
+  z.strictObject({
+    isOpen: z.literal(false),
+    /** Everyone still in the match, in seat order. */
+    counts: z.array(z.strictObject({ playerId: playerIdSchema, votes: wholeNumber })),
+    /** none: nobody voted. split: as many votes went to a winner as to someone else. */
+    verdict: z.enum(['right', 'wrong', 'split', 'none']),
+  }),
+]);
+
 const matchResultsSchema = z.strictObject({
   endReason: endReasonSchema,
   /** Two or more IDs mean a draw. */
@@ -99,7 +121,8 @@ export const roomStateSchema = z
   .strictObject({
     version: wholeNumber,
     roomCode: roomCodeSchema,
-    status: z.enum(['lobby', 'in_progress', 'finished', 'abandoned']),
+    /** voting: every pick is made, and the results wait for the vote. */
+    status: z.enum(['lobby', 'in_progress', 'voting', 'finished', 'abandoned']),
     /** 1 for the room's first match, 2 for its first rematch, and so on. */
     matchNumber: positiveNumber,
     hostId: playerIdSchema,
@@ -114,6 +137,8 @@ export const roomStateSchema = z
     results: matchResultsSchema.nullable(),
     /** Only while the results of a finished match are shown. */
     rematch: rematchSchema.nullable(),
+    /** Null if the match had no vote: before it ends, after a walkover, or after everyone left. */
+    vote: voteSchema.nullable(),
   })
   .refine(({ status, turn }) => (turn !== null) === (status === 'in_progress'), {
     message: 'there must be a turn only while the match is in progress',
@@ -126,6 +151,10 @@ export const roomStateSchema = z
   .refine(({ status, rematch }) => rematch === null || status === 'finished', {
     message: 'there can be a rematch only after a finished match',
     path: ['rematch'],
+  })
+  .refine(({ status, vote }) => (vote?.isOpen === true) === (status === 'voting') && (vote === null || status !== 'in_progress'), {
+    message: 'the vote is open only while the status is voting, and there is none during a match',
+    path: ['vote'],
   });
 
 export type RoomState = z.infer<typeof roomStateSchema>;
@@ -134,3 +163,4 @@ export type EndReason = z.infer<typeof endReasonSchema>;
 export type RankingEntry = z.infer<typeof rankingEntrySchema>;
 export type MatchResults = z.infer<typeof matchResultsSchema>;
 export type RematchState = z.infer<typeof rematchSchema>;
+export type VoteState = z.infer<typeof voteSchema>;

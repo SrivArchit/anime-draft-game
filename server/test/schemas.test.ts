@@ -1,4 +1,5 @@
 import {
+  castVoteSchema,
   createRoomSchema,
   emptyReplySchema,
   flagPickSchema,
@@ -51,6 +52,7 @@ const lobby: RoomState = {
   selections: [],
   results: null,
   rematch: null,
+  vote: null,
 };
 
 const inProgress: RoomState = {
@@ -72,6 +74,18 @@ const finished: RoomState = {
       { playerId: guest, rank: null, score: null, bestAttribute: null, weakestAttribute: null },
     ],
   },
+};
+
+const voting: RoomState = {
+  ...finished,
+  status: 'voting',
+  results: null,
+  vote: { isOpen: true, remainingMs: 30_000, votedIds: [guest] },
+};
+
+const afterVote: RoomState = {
+  ...finished,
+  vote: { isOpen: false, counts: [{ playerId: host, votes: 1 }, { playerId: guest, votes: 1 }], verdict: 'split' },
 };
 
 const abandoned: RoomState = {
@@ -101,7 +115,29 @@ function findObjects(value: unknown, path: Path = []): { path: Path; object: obj
 // --- room_state -------------------------------------------------------------
 
 test('room_state is accepted in every status', () => {
-  for (const state of [lobby, inProgress, finished, abandoned]) accepts(roomStateSchema, state);
+  for (const state of [lobby, inProgress, voting, finished, afterVote, abandoned]) accepts(roomStateSchema, state);
+});
+
+test('the vote holds back the results, and never says who voted for whom', () => {
+  rejects(roomStateSchema, { ...voting, results: finished.results });
+  rejects(roomStateSchema, { ...voting, vote: null });
+  rejects(roomStateSchema, { ...voting, vote: afterVote.vote });
+  rejects(roomStateSchema, { ...finished, vote: voting.vote });
+  rejects(roomStateSchema, { ...inProgress, vote: afterVote.vote });
+  rejects(roomStateSchema, { ...voting, rematch: { readyIds: [], settings: lobby.settings } });
+  // Only who has voted while it is open, and only the counts after it.
+  rejects(roomStateSchema, { ...voting, vote: { ...voting.vote, ballots: [{ voterId: guest, choiceId: host }] } });
+  rejects(roomStateSchema, { ...voting, vote: { ...voting.vote, counts: [] } });
+  rejects(roomStateSchema, { ...afterVote, vote: { ...afterVote.vote, votedIds: [guest] } });
+  rejects(roomStateSchema, { ...afterVote, vote: { isOpen: false, counts: [], verdict: 'maybe' } });
+  rejects(roomStateSchema, { ...voting, vote: { isOpen: true, remainingMs: 1_000_000, votedIds: [] } });
+});
+
+test('a vote names one player and holds nothing else', () => {
+  accepts(castVoteSchema, { choiceId: guest });
+  rejects(castVoteSchema, { choiceId: 'Rin' });
+  rejects(castVoteSchema, { choiceId: guest, rating: 1 });
+  rejects(castVoteSchema, {});
 });
 
 test('a private field is rejected in every object inside room_state', () => {
@@ -262,7 +298,7 @@ test('internal codes are not public error codes', () => {
     rejects(roomReplySchema, { ok: false, error: { code, message: 'No.' } });
   }
   accepts(emptyReplySchema, { ok: false, error: { code: 'TURN_ENDED', message: 'That turn is already over.' } });
-  assert.equal(errorCodeSchema.options.length, 22);
+  assert.equal(errorCodeSchema.options.length, 24);
 });
 
 test('a flag names a pick by its turn, says which way, and holds nothing else', () => {

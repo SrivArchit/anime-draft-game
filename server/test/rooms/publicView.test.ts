@@ -26,6 +26,7 @@ const makeLobby = (): Room => ({
   matchStartedAt: null,
   lobbyActiveAt: startTime,
   matchEndedAt: null,
+  vote: null,
   rematch: null,
 });
 
@@ -62,6 +63,7 @@ test('the view of a lobby has its players, settings and attributes', () => {
     selections: [],
     results: null,
     rematch: null,
+    vote: null,
   });
 });
 

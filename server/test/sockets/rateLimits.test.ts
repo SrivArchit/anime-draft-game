@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { limits, timing } from '../../src/config/game.ts';
 import { addressLimitMessage } from '../../src/sockets/outgoing.ts';
-import { codeOf, countMessages, done, enter, firstOf, makeRoom, since, type Player } from './players.ts';
+import { codeOf, countMessages, done, enter, firstOf, makeRoom, playAllPicks, since, type Player } from './players.ts';
 import { socketTest, type Client, type World } from './socketTest.ts';
 
 const { eventsPerConnection, roomsPerAddress, joinsPerAddress } = limits;
@@ -94,6 +94,25 @@ socketTest('Play again and Start rematch count towards the same limit, and a blo
   rest(world);
   assert.deepEqual(await host.client.ask('set_rematch_ready', { ready: true }), done);
   assert.deepEqual(room?.rematch?.readyIds, [host.session.playerId]);
+}, { limits });
+
+socketTest('a vote counts towards the same limit, and a blocked one changes nothing', async (world) => {
+  const { host, players } = await makeRoom(world, 'Archit', 'Rin');
+  await host.client.ask('start_game');
+  await playAllPicks(world, players, { beforeEach: () => rest(world) });
+  const room = world.server.rooms.findRoom(host.session.roomCode);
+  assert.equal(room?.vote?.endedAt, null);
+
+  await useUpEvents(world, host.client);
+  const version = versionOf(world, host);
+  const vote = () => host.client.ask('cast_vote', { choiceId: host.session.playerId });
+  assert.equal(codeOf(await vote()), 'RATE_LIMITED');
+  assert.equal(versionOf(world, host), version);
+  assert.deepEqual(room?.vote?.ballots, []);
+
+  rest(world);
+  assert.deepEqual(await vote(), done);
+  assert.deepEqual(room?.vote?.ballots, [{ voterId: host.session.playerId, choiceId: host.session.playerId }]);
 }, { limits });
 
 socketTest('a player who keeps sending too much stays connected, and their turn ends as usual', async (world) => {

@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, test } from 'node:test';
 import type { BrowserContext, Page } from 'playwright-core';
 import { attributes } from '../../server/src/config/game.ts';
-import { button, countPicks, findActive, heading, pickSection, sees, startChrome, startGameServer, startPage, until, waitForPicks } from './browser.ts';
+import { button, countPicks, findActive, heading, pickSection, sees, startChrome, startGameServer, startPage, until, voteForOwnTeams, waitForPicks } from './browser.ts';
 
 const game = await startGameServer();
 const gamePort = await game.start();
@@ -208,19 +208,30 @@ test('a match: every sound once, ticks only on my own turn, and "your turn" neve
   assert.deepEqual(heardAfter, heardBefore, 'nothing again after a reconnect');
 
   for (let picks = 4; picks < 2 * attributes.length; picks += 1) await pick(pages);
-  for (const page of pages) await heading(page, /^Results: /).waitFor();
+
+  // The vote: no ending plays until it is over.
+  for (const page of pages) await heading(page, 'Who do you think won?').waitFor();
+  await pause(500);
+  const atVote = { Archit: [await heardOn(host.page)], Rin: [before, await heardOn(guest.page)] };
+  for (const heard of Object.values(atVote)) {
+    assert.equal(heard.flat().filter(({ name }) => ['win', 'lose', 'tie'].includes(name)).length, 0, 'an ending during the vote');
+  }
+  await voteForOwnTeams(pages);
   await pause(500);
 
   // Rin's page was loaded twice. Each load has its own clock, so each is checked alone.
   const loads = [
-    { who: 'Archit', heard: [await heardOn(host.page)] },
-    { who: 'Rin', heard: [before, await heardOn(guest.page)] },
+    { who: 'Archit', heard: [await heardOn(host.page)], upToVote: atVote.Archit },
+    { who: 'Rin', heard: [before, await heardOn(guest.page)], upToVote: atVote.Rin },
   ];
-  for (const { who, heard } of loads) {
+  for (const { who, heard, upToVote } of loads) {
     const names = heard.flat().map(({ name }) => name);
     assert.equal(count(names, 'match-start'), 1, who);
-    const picks = count(names, 'pick') + count(names, 'time-up') + count(names, 'friend-pick');
+    const picksIn = (list: string[]) => count(list, 'pick') + count(list, 'time-up') + count(list, 'friend-pick');
+    const picks = picksIn(upToVote.flat().map(({ name }) => name));
     assert.equal(picks, 2 * attributes.length, `${who} heard every pick once, also after the reload`);
+    // A friend's vote sounds like a friend's pick. The last vote ends it, so it has no sound.
+    assert.ok(picksIn(names) - picks <= 1, `${who} heard ${picksIn(names) - picks} votes`);
     assert.equal(count(names, 'your-turn'), attributes.length, `${who} heard "your turn" on each own turn`);
     const cards = count(names, 'card-reveal');
     assert.ok(cards >= 4 && cards < 2 * attributes.length, `${who} heard ${cards} cards`);

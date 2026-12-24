@@ -62,6 +62,8 @@ export const timing = {
    * rematch, also after a restart. A host who is away for graceMs loses the role sooner.
    */
   resultsSeatMs: 2 * 60_000,
+  /** The friends' vote after the last pick ends after this long, or sooner once everyone here has voted. */
+  voteMs: 30_000,
   /** Added to every turn for network delay and the character reveal. Players never see it. */
   turnBufferMs: 1_500,
 };

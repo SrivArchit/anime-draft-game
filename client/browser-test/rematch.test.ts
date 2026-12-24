@@ -20,6 +20,7 @@ import {
   startGameServer,
   startPage,
   until,
+  voteForOwnTeams,
   waitForPicks,
 } from './browser.ts';
 
@@ -95,7 +96,7 @@ async function pick(pages: Page[]): Promise<void> {
 async function playToEnd(pages: Page[]): Promise<void> {
   for (const page of pages) await heading(page, 'Draft').waitFor();
   for (let picks = 0; picks < pages.length * attributes.length; picks += 1) await pick(pages);
-  for (const page of pages) await heading(page, /^Results: /).waitFor();
+  await voteForOwnTeams(pages);
 }
 
 /** On a player's own page, their button says "You". */

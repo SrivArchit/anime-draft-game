@@ -65,7 +65,7 @@ function setUp(t: TestContext) {
   }
 
   /** Plays on a server of its own, with Naruto characters only. */
-  async function playMatch(playerCount: number, picks: number) {
+  async function playMatch(playerCount: number, picks: number, { isVoteKept = false } = {}) {
     const { service } = await startServer();
     const host = service.createRoom({ username: 'Player 1' });
     assert.ok(host.ok);
@@ -79,6 +79,11 @@ function setUp(t: TestContext) {
     service.updateSettings(host.session, { animeCategories: ['naruto'] });
     assert.deepEqual(service.startGame(host.session), { ok: true });
     for (let done = 0; done < picks; done += 1) pick(service, room);
+    // A match played to the end has its vote first. Everyone votes for the first seat, which ends it.
+    const { vote } = room;
+    for (const session of isVoteKept ? [] : sessions) {
+      if (vote?.endedAt === null) assert.deepEqual(service.castVote(session, { choiceId: host.session.playerId }), { ok: true });
+    }
     await nextTick();
     assert.ok(room.gameId);
     const findSaved = () => find(room.gameId ?? '');
@@ -336,6 +341,46 @@ test('a server that keeps crashing gives up on a match that nobody returns to', 
   time.now += 1;
   assert.equal((await startServer()).rooms.length, 0);
   assert.equal(findSaved()?.status, 'abandoned');
+});
+
+// --- The vote --------------------------------------------------------------------
+
+test('an open vote survives a restart with its votes, gets its 30 seconds again, and still keeps the results back', async (t) => {
+  const { startServer, playMatch, time } = setUp(t);
+  const { service, sessions } = await playMatch(3, 3 * attributes.length, { isVoteKept: true });
+  const [host, rin] = sessions;
+  assert.ok(host && rin);
+  assert.deepEqual(service.castVote(rin, { choiceId: host.playerId }), { ok: true });
+  await nextTick();
+
+  time.now += 20_000;
+  const restarted = await startServer();
+  const loaded = firstOf(restarted.rooms);
+  assert.equal(loaded.rematch, null, 'the rematch comes after the vote');
+  assert.deepEqual(loaded.vote?.ballots, [{ voterId: rin.playerId, choiceId: host.playerId }]);
+  const view = buildRoomState(loaded, attributes, restarted.clock.now);
+  assert.equal(view.status, 'voting');
+  assert.equal(view.results, null);
+  assert.deepEqual(view.vote, { isOpen: true, remainingMs: timing.voteMs, votedIds: [rin.playerId] });
+  for (const player of view.players) {
+    assert.deepEqual([player.connection, player.graceRemainingMs], ['reconnecting', timing.resultsSeatMs]);
+  }
+
+  // The host comes back and hasn't voted, so the vote waits for its time.
+  assert.ok(restarted.service.reconnect(host).ok);
+  restarted.clock.advance(timing.voteMs - 1);
+  assert.equal(loaded.vote?.endedAt, null);
+  restarted.clock.advance(1);
+  assert.equal(loaded.vote?.endedAt, restarted.clock.now);
+  const after = buildRoomState(loaded, attributes, restarted.clock.now);
+  assert.equal(after.status, 'finished');
+  assert.notEqual(after.results, null);
+  assert.deepEqual(after.vote, {
+    isOpen: false,
+    counts: sessions.map(({ playerId }) => ({ playerId, votes: playerId === host.playerId ? 1 : 0 })),
+    verdict: loaded.match?.results?.winnerIds.includes(host.playerId) ? 'right' : 'wrong',
+  });
+  assert.notEqual(after.rematch, null);
 });
 
 // --- After a rematch ------------------------------------------------------------

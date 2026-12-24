@@ -20,6 +20,7 @@ import {
   start,
   takeTurn,
   think,
+  vote,
   type Table,
 } from './table.ts';
 
@@ -41,6 +42,7 @@ async function visitAll({ visit }: World, current: CharacterCatalogue = catalogu
     lobbyOptions,
     reconnectSeconds: timing.graceMs / 1_000,
     rematchSeatSeconds: timing.resultsSeatMs / 1_000,
+    voteSeconds: timing.voteMs / 1_000,
   });
   const { characters, ...others } = JSON.parse(showcase ?? '') as { characters: { characterId: string }[] };
   assert.deepEqual(others, {});
@@ -115,6 +117,8 @@ socketTest('match A: two players with equal profiles draw', async (world) => {
     await takeTurn(table, key);
   }
 
+  think(world);
+  await vote(table);
   const { results, selections } = await look(table);
   assert.deepEqual(results, expectFor(table, [], twins.characters));
   assert.deepEqual(results?.winnerIds, table.players.map(({ session }) => session.playerId));
@@ -241,6 +245,10 @@ socketTest('matches B and C: an auto-pick, a return, a closed tab, a forfeit and
       hasArchitLeft = true;
     }
   }
+  // Archit closed the tab, so only the other two vote in room B.
+  think(world);
+  await vote(b);
+  await vote(c);
   await visitAll(world);
 
   // Room B: all three are ranked, also the one who closed the tab.

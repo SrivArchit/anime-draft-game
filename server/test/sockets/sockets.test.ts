@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { roomTimes, timing } from '../../src/config/game.ts';
 import { buildRoomState } from '../../src/rooms/publicView.ts';
-import { codeOf, countMessages, done, enter, firstOf, lastState, makeRoom, since, sync, waitFor, type Player } from './players.ts';
+import { codeOf, countMessages, done, enter, firstOf, lastState, makeRoom, since, sync, voteToTheEnd, waitFor, type Player } from './players.ts';
 import { attributes, catalogue, socketTest, type Reply } from './socketTest.ts';
 
 // --- A whole match ------------------------------------------------------------
@@ -26,6 +26,10 @@ socketTest('a match can be played to the end, and the results contain no private
   }
 
   assert.equal(picks.length, 3 * attributes.length);
+  // First the vote, which holds no score, rank or winner.
+  const voting = lastState(host);
+  assert.deepEqual([voting.status, voting.results, voting.vote?.isOpen], ['voting', null, true]);
+  await voteToTheEnd(world, players);
   const state = lastState(host);
   assert.equal(state.status, 'finished');
   assert.equal(state.roomCode, roomCode);

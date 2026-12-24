@@ -20,6 +20,7 @@ import {
   startGameServer,
   startPage,
   until,
+  voteForOwnTeams,
   waitForPicks,
 } from './browser.ts';
 
@@ -55,7 +56,7 @@ async function playToEnd(pages: Page[]): Promise<void> {
     await pickSection(active).getByRole('button').last().click();
     await waitForPicks(pages, count + 1);
   }
-  for (const page of pages) await heading(page, /^Results: /).waitFor();
+  await voteForOwnTeams(pages);
 }
 
 const cardOf = (page: Page, attributeName: string) => page.getByRole('button', { name: new RegExp(`^${attributeName}: `) });

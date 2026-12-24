@@ -97,6 +97,17 @@ const savedMatchFields = z.strictObject({
   // While the results are shown: who pressed Play again, and the next match's settings.
   // Kept apart from the fields above, which never change once the match has ended.
   rematch: z.strictObject({ readyIds: z.array(text), settings: settingsSchema, activeAt: z.date() }).nullable().default(null),
+
+  // The friends' vote after the last pick. Who voted for whom is kept only here, so that
+  // a restart can carry on. Matches saved before votes existed have none.
+  vote: z
+    .strictObject({
+      endsAt: z.date(),
+      ballots: z.array(z.strictObject({ voterId: text, choiceId: text })),
+      endedAt: z.date().nullable(),
+    })
+    .nullable()
+    .default(null),
 });
 
 export type SavedMatch = z.infer<typeof savedMatchFields>;
@@ -113,6 +124,10 @@ export const savedMatchSchema = savedMatchFields
   .refine(({ status, rematch }) => rematch === null || status === 'finished', {
     message: 'only a finished match can have a rematch',
     path: ['rematch'],
+  })
+  .refine(({ status, vote, rematch }) => vote === null || (status === 'finished' && (vote.endedAt !== null || rematch === null)), {
+    message: 'only a finished match can have a vote, and the rematch comes after it',
+    path: ['vote'],
   });
 
 /** A problem with a saved match. Its message never holds a value from the match, so it is safe to log. */
@@ -135,7 +150,7 @@ export const findExpiry = (endedAt: number): Date => new Date(endedAt + keepForM
 
 /** Copies everything that a restarted server needs. Connections and countdowns start again, so they aren't saved. */
 export function buildSavedMatch(room: Room, now: number): SavedMatch {
-  const { match, settings, gameId, matchStartedAt, matchEndedAt, rematch } = room;
+  const { match, settings, gameId, matchStartedAt, matchEndedAt, rematch, vote } = room;
   if (!match || gameId === null || matchStartedAt === null) throw new SavedMatchError('This room has no match to save.');
 
   const record: SavedMatch = {
@@ -204,6 +219,11 @@ export function buildSavedMatch(room: Room, now: number): SavedMatch {
         animeCategories: [...rematch.settings.animeCategories],
       },
       activeAt: new Date(rematch.activeAt),
+    },
+    vote: vote && {
+      endsAt: new Date(vote.endsAt),
+      ballots: vote.ballots.map(({ voterId, choiceId }) => ({ voterId, choiceId })),
+      endedAt: toDate(vote.endedAt),
     },
   };
 
@@ -284,7 +304,19 @@ export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): 
     matchStartedAt: record.startedAt.getTime(),
     lobbyActiveAt: record.startedAt.getTime(),
     matchEndedAt,
+    vote: restoreVote(record),
     rematch: restoreRematch(record, matchEndedAt),
+  };
+}
+
+/** Only votes by and for players still in the ranking count. The service gives an open vote its time again. */
+function restoreVote({ vote, players }: SavedMatch): Room['vote'] {
+  if (!vote) return null;
+  const isActive = (playerId: string) => players.some((player) => player.playerId === playerId && player.status === 'active');
+  return {
+    endsAt: vote.endsAt.getTime(),
+    ballots: vote.ballots.filter(({ voterId, choiceId }) => isActive(voterId) && isActive(choiceId)),
+    endedAt: vote.endedAt?.getTime() ?? null,
   };
 }
 
@@ -301,9 +333,9 @@ function findPool({ status, settings, attributes }: SavedMatch, catalogue: Chara
   return pool;
 }
 
-/** A finished match saved before rematches existed gets an empty one, as if it had just ended. */
-function restoreRematch({ status, rematch, settings, players }: SavedMatch, endedAt: number | null): Room['rematch'] {
-  if (status !== 'finished' || endedAt === null) return null;
+/** A finished match saved before rematches existed gets an empty one, as if it had just ended. Not while its vote is open. */
+function restoreRematch({ status, rematch, settings, players, vote }: SavedMatch, endedAt: number | null): Room['rematch'] {
+  if (status !== 'finished' || endedAt === null || vote?.endedAt === null) return null;
   if (!rematch) return { readyIds: [], settings, activeAt: endedAt, hostMovesAt: null };
   // Only players still in the ranking can be ready.
   const canPlay = (playerId: string) => players.some((player) => player.playerId === playerId && player.status === 'active');

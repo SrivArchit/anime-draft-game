@@ -8,6 +8,7 @@ import { ResultsPage } from './pages/ResultsPage.tsx';
 import { ReturningPage } from './pages/ReturningPage.tsx';
 import { SessionEndedPage } from './pages/SessionEndedPage.tsx';
 import { StartPage } from './pages/StartPage.tsx';
+import { VotePage } from './pages/VotePage.tsx';
 import { useRoom } from './room/useRoom.ts';
 import { Scene } from './scene/Scene.tsx';
 import { useSounds } from './sound/useSounds.ts';
@@ -47,6 +48,7 @@ function CurrentPage({ state, hasJustEnded }: ReturnType<typeof useShownRoom>) {
   if (!state) return <ReturningPage />;
   if (state.status === 'lobby') return <LobbyPage state={state} myId={session.playerId} />;
   if (state.turn) return <DraftPage state={state} turn={state.turn} myId={session.playerId} />;
+  if (state.vote?.isOpen) return <VotePage state={state} vote={state.vote} myId={session.playerId} />;
   if (!state.results) return null; // the server always sends them with a match that is over
   return <ResultsPage state={state} results={state.results} myId={session.playerId} hasJustEnded={hasJustEnded} />;
 }

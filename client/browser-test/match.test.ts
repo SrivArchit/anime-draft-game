@@ -18,6 +18,7 @@ import {
   startPage,
   turnOffWebgl,
   until,
+  voteForOwnTeams,
   waitForPicks,
   resize,
 } from './browser.ts';
@@ -131,14 +132,16 @@ test('a full match in three tabs, with a click at 0 seconds and a pick by the se
   }
   await pick(pages);
   await pick(pages);
+  await voteForOwnTeams(pages);
 
   const names = ['Archit', 'Rin', 'Sixteen letters!'];
   const seen: string[][] = [];
   for (const [index, page] of pages.entries()) {
     await heading(page, /^Results: (.+ wins?|It’s a draw)$/).waitFor();
-    // Only the own name differs: it says "You".
+    // Only the own name differs: it says "You". Each tile ends with its votes, here 1 each.
     const scores = await page.getByRole('button', { name: /points/ }).evaluateAll((all) => all.map((one) => one.textContent ?? ''));
-    seen.push(scores.map((text) => text.replace(/You$/, names[index]!)));
+    for (const text of scores) assert.match(text, /1 vote$/);
+    seen.push(scores.map((text) => text.replace(/\. You(?=1 vote$)/, `. ${names[index]!}`)));
     await noSidewaysScroll(page);
   }
   assert.deepEqual([seen[1], seen[2]], [seen[0], seen[0]], 'everyone sees the same results');
@@ -278,7 +281,7 @@ test('a server restart in the middle of a match', limit, async () => {
   }
   assert.deepEqual(await Promise.all(pages.map(turnOn)), turns);
   for (let picks = 4; picks < 3 * slots; picks += 1) await pick(pages);
-  for (const page of pages) await heading(page, /^Results: /).waitFor();
+  await voteForOwnTeams(pages);
   await window.close();
 });
 
@@ -427,6 +430,14 @@ test('a whole match with only the keyboard', limit, async () => {
     await active.keyboard.press('Enter');
     if (picks < 2 * slots - 1) await waitForPicks(pages, picks + 1);
     if (picks < 2 * slots - 2) assert.equal(await focusedTag(active), 'H2', 'the focus moves on with the turn');
+  }
+  // The vote, with the keyboard too. The page starts at its heading.
+  for (const page of pages) {
+    await heading(page, 'Who do you think won?').waitFor();
+    await page.bringToFront();
+    assert.equal(await focusedTag(page), 'H1');
+    await tabTo(page, 'Vote for your own team');
+    await page.keyboard.press('Enter');
   }
   for (const page of pages) await heading(page, /^Results: /).waitFor();
   assert.equal(await focusedTag(archit), 'H1');

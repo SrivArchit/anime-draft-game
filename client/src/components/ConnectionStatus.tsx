@@ -31,7 +31,8 @@ export function ConnectionStatus() {
             <span className="mt-3 block">
               {isSeatHeld && `Your seat is held for about ${seconds} seconds.`}
               {state?.rematch && `Your place for a rematch is held for about ${minutes} minutes.`}
-              {!isSeatHeld && !state?.rematch && 'The results come back when you do.'}
+              {state?.status === 'voting' && 'The vote comes back when you do, if it isn’t over.'}
+              {!isSeatHeld && !state?.rematch && state?.status !== 'voting' && 'The results come back when you do.'}
             </span>
           </>
         )}

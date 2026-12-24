@@ -21,13 +21,13 @@ type TurnPanelProps = {
  */
 const whenShort = 'tablet:max-desktop:[@container(height<300px)]:sr-only';
 
-/** The last card of the match is flying, and the results come next. */
+/** The last card of the match is flying, and the vote comes next. */
 function LastPick() {
   return (
     <section aria-label="Turn" className="bg-card px-3 py-2.5 tablet:max-desktop:p-6 short:px-3 short:py-2 desktop:px-5 desktop:py-4">
       <div role="status">
         <h2 className="m-0 text-[21px] leading-[1.1] tablet:text-[28px] short:text-[20px]">Last card taken</h2>
-        <p className="mt-1 text-[14px] leading-tight tablet:text-[16px] short:text-[14px]">Now the results.</p>
+        <p className="mt-1 text-[14px] leading-tight tablet:text-[16px] short:text-[14px]">Now, who do you think won?</p>
       </div>
     </section>
   );

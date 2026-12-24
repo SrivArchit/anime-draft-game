@@ -6,6 +6,7 @@
 
 import {
   usernameKey,
+  type CastVote,
   type CreateRoom,
   type ErrorCode,
   type JoinRoom,
@@ -27,6 +28,7 @@ import {
 } from '../domain/connection.ts';
 import { findPlayer, type ActionResult, type Match, type RandomInt, type RuleErrorCode } from '../domain/match.ts';
 import { completeTurn, startMatch } from '../domain/turns.ts';
+import { castBallot, isInVote, isVoteOver, shouldHoldVote, startVote, type Vote } from '../domain/vote.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
 import type { Flag } from '../persistence/flagStore.ts';
 import { hashToken, makeGameId, makePlayerId, makeRoomCode, makeToken, tokenMatches } from './identity.ts';
@@ -75,7 +77,8 @@ export type RoomService = ReturnType<typeof createRoomService>;
 type Deadline =
   | { at: number; kind: 'turn'; turnId: number }
   | { at: number; kind: 'countdown'; playerId: string }
-  | { at: number; kind: 'host' };
+  | { at: number; kind: 'host' }
+  | { at: number; kind: 'vote' };
 
 const maxRoomCodeTries = 100;
 
@@ -106,6 +109,7 @@ export function createRoomService(options: RoomServiceOptions) {
       matchStartedAt: null,
       lobbyActiveAt: now(),
       matchEndedAt: null,
+      vote: null,
       rematch: null,
     };
     rooms.set(roomCode, room);
@@ -258,6 +262,7 @@ export function createRoomService(options: RoomServiceOptions) {
     room.gameId = makeGameId();
     room.matchStartedAt = time;
     room.matchEndedAt = null;
+    room.vote = null;
     room.rematch = null;
     // First, so that they don't get the new match's state.
     if (leftOut.length > 0) events.leftOut(room, leftOut);
@@ -274,13 +279,30 @@ export function createRoomService(options: RoomServiceOptions) {
     const room = findRoomOf(member);
     if (!room) return refuse('NOT_IN_ROOM');
     const { match, gameId } = room;
-    if (!match || match.status !== 'finished' || gameId === null) return refuse('NOT_ON_RESULTS');
+    if (!match || match.status !== 'finished' || gameId === null || isVoteOpen(room)) return refuse('NOT_ON_RESULTS');
     const player = findPlayer(match, member.playerId);
     if (player.status !== 'active') return refuse('NOT_ON_RESULTS');
     const pick = match.selections.find((selection) => selection.turnId === turnId);
     if (!pick) return refuse('UNKNOWN_PICK');
     const { character, attributeKey } = pick;
     return { ok: true, pick: { characterId: character.characterId, attributeKey, gameId, turnId, seat: player.seat } };
+  }
+
+  /**
+   * "Who do you think won?" between the last pick and the scores. A second vote replaces
+   * the first. Everyone sees that this player voted, never for whom.
+   */
+  function castVote(member: Member, { choiceId }: CastVote): RoomResult {
+    const room = findRoomOf(member);
+    if (!room) return refuse('NOT_IN_ROOM');
+    const { match, vote } = room;
+    // The timer may not have run yet, but the time is up.
+    if (!match || !vote || vote.endedAt !== null || now() >= vote.endsAt) return refuse('VOTE_CLOSED');
+    if (!isInVote(match, member.playerId)) return refuse('VOTE_CLOSED');
+    if (!isInVote(match, choiceId)) return refuse('UNKNOWN_PLAYER');
+    // The same vote again changes nothing. Otherwise this may be the last vote, which ends it.
+    if (castBallot(vote, member.playerId, choiceId)) announceChange(room);
+    return done;
   }
 
   function selectAttribute(member: Member, { turnId, attributeKey }: SelectAttribute): RoomResult {
@@ -396,7 +418,9 @@ export function createRoomService(options: RoomServiceOptions) {
           ? expireTurn(room, deadline.turnId, time)
           : deadline.kind === 'countdown'
             ? expireCountdown(room, deadline.playerId, time)
-            : expireHostAway(room, time);
+            : deadline.kind === 'vote'
+              ? expireVote(room, time)
+              : expireHostAway(room, time);
       if (hasChanged) return; // announcing the change has set the next timer
 
       // Setting a due timer again would run it again at once, forever.
@@ -440,6 +464,14 @@ export function createRoomService(options: RoomServiceOptions) {
     const player = room.players.find((candidate) => candidate.playerId === playerId);
     if (!player || player.graceEndsAt === null || time < player.graceEndsAt) return false;
     removeFromLobby(room, playerId);
+    return true;
+  }
+
+  /** The vote's time is up, so the results are shown. Returns false if it was too early. */
+  function expireVote(room: Room, time: number): boolean {
+    const { vote } = room;
+    if (!vote || vote.endedAt !== null || time < vote.endsAt) return false;
+    announceChange(room); // which ends the vote
     return true;
   }
 
@@ -499,11 +531,13 @@ export function createRoomService(options: RoomServiceOptions) {
         const result = changeMatch(room, 'Resuming a match', () => resumeAfterRestart(match, now()));
         if (!result) continue; // the room is closed again
       }
-      if (match && rematch) {
-        // Everyone on the results page gets 2 minutes to return, and the host 10 seconds to keep the role.
+      if (match?.status === 'finished') {
+        // Everyone in the vote or on the results page gets 2 minutes to return, and the host 10 seconds to keep the role.
         const result = changeMatch(room, 'Holding the results', () => holdResultsAfterRestart(match, now()));
         if (!result) continue;
-        rematch.hostMovesAt = now() + timing.graceMs;
+        if (rematch) rematch.hostMovesAt = now() + timing.graceMs;
+        // An open vote gets its full time again, as a turn does.
+        if (room.vote && room.vote.endedAt === null) room.vote.endsAt = now() + timing.voteMs;
       }
       room.version += 1;
       setTimer(room);
@@ -549,18 +583,36 @@ export function createRoomService(options: RoomServiceOptions) {
 
   /** Every change that players can see ends here, so the timer always fits the room. */
   function announceChange(room: Room): void {
-    if (room.match && room.match.status !== 'in_progress' && room.matchEndedAt === null) endMatch(room, room.match);
+    const { match } = room;
+    if (match && match.status !== 'in_progress' && room.matchEndedAt === null) endMatch(room, match);
+    // Any change may end the vote: the last vote, the time, or the last one who hadn't voted going away.
+    const { vote } = room;
+    if (match && vote && vote.endedAt === null && isVoteOver(vote, match, now())) endVote(room, match, vote);
     room.version += 1;
     setTimer(room);
     if (room.match) saver.save(room); // runs on its own, so nobody waits for it
     events.roomChanged(room);
   }
 
-  /** After a finished match, the results page offers a rematch. An abandoned match has nobody left to play. */
+  /**
+   * A match played to the end goes to the friends' vote first. After that, or straight after
+   * a walkover, the results page offers a rematch. An abandoned match has nobody left to play.
+   */
   function endMatch(room: Room, match: Match): void {
     const time = now();
     room.matchEndedAt = time;
-    if (match.status !== 'finished') return;
+    if (shouldHoldVote(match)) room.vote = startVote(time, timing.voteMs);
+    else if (match.status === 'finished') offerRematch(room, match, time);
+  }
+
+  /** The results are shown now, with the rematch. */
+  function endVote(room: Room, match: Match, vote: Vote): void {
+    const time = now();
+    vote.endedAt = time;
+    offerRematch(room, match, time);
+  }
+
+  function offerRematch(room: Room, match: Match, time: number): void {
     const { maxPlayers, turnSeconds, animeCategories } = room.settings;
     const hostIsHere = findPlayer(match, room.hostId).connection === 'connected';
     room.rematch = {
@@ -615,6 +667,7 @@ export function createRoomService(options: RoomServiceOptions) {
     setRematchReady,
     startRematch,
     findPickToFlag,
+    castVote,
     selectAttribute,
     leaveRoom,
     dropPlayer,
@@ -636,8 +689,11 @@ const findNextMatchHost = (room: Room, match: Match): RoomPlayer | undefined =>
 const findNextLobbyHost = ({ players }: Room): RoomPlayer | undefined =>
   players.find(({ graceEndsAt }) => graceEndsAt === null) ?? players[0];
 
+/** While it is open, the results wait for the vote. */
+const isVoteOpen = ({ vote }: Room): boolean => vote !== null && vote.endedAt === null;
+
 /** Returns null when the room is waiting for nothing. */
-function findNextDeadline({ match, players, rematch, hostId }: Room): Deadline | null {
+function findNextDeadline({ match, players, rematch, hostId, vote }: Room): Deadline | null {
   const deadlines: Deadline[] = [];
   // The turn comes first, so it wins a tie. Its auto-pick may fill the profile
   // of someone whose countdown ends at the same moment, and save their place.
@@ -652,6 +708,7 @@ function findNextDeadline({ match, players, rematch, hostId }: Room): Deadline |
     ({ playerId, status, connection }) => playerId !== hostId && status === 'active' && connection === 'connected',
   );
   if (rematch && rematch.hostMovesAt !== null && someoneCanHost) deadlines.push({ at: rematch.hostMovesAt, kind: 'host' });
+  if (vote && vote.endedAt === null) deadlines.push({ at: vote.endsAt, kind: 'vote' });
   const earliest = Math.min(...deadlines.map(({ at }) => at));
   return deadlines.find(({ at }) => at === earliest) ?? null;
 }

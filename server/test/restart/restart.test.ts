@@ -2,13 +2,62 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { startServer } from '../../src/startServer.ts';
 import { makeFileDatabase, readMatches } from './fileDatabase.ts';
-import { everyoneLeft, everyoneReturned, firstOf, hasSession, kill, pick, setUp, timeLimit, waitFor } from './restartTest.ts';
+import type { Page } from './restartTest.ts';
+import { everyoneLeft, everyoneReturned, firstOf, hasSession, kill, pick, setUp, timeLimit, voteAll, waitFor } from './restartTest.ts';
 
-test('a restart right after a match ends keeps the results', timeLimit, async (t) => {
+/** Who has voted, while the vote is open. */
+function votedIds(page: Page): string[] | null {
+  const { vote } = page.state();
+  return vote?.isOpen ? vote.votedIds : null;
+}
+
+test('a restart during the vote keeps the votes, and the results come after it', timeLimit, async (t) => {
+  const { start, makeMatch, untilSaved } = await setUp(t);
+  const first = await start();
+  const players = await makeMatch(first.port, 'Archit', 'Rin');
+  const [archit, rin] = players as [Page, Page];
+  while (archit.state().status === 'in_progress') await pick(players);
+  assert.equal(archit.state().status, 'voting');
+  assert.equal(archit.state().results, null);
+
+  // Archit votes for Rin, then the server dies.
+  const architId = archit.session().playerId;
+  const rinId = rin.session().playerId;
+  assert.deepEqual(await archit.ask('cast_vote', { choiceId: rinId }), { ok: true, data: {} });
+  await waitFor('both to see that Archit voted', () => players.every((page) => votedIds(page)?.length === 1));
+  const before = archit.state();
+  await untilSaved(players);
+  await kill(first.child);
+  await everyoneLeft(players);
+
+  await start(first.port);
+  await waitFor('both players to return', () =>
+    players.every((page) => hasSession(page) && page.socket.connected && page.state().version > before.version),
+  );
+  // If Archit was back first, everyone there had voted, so the vote ended. Otherwise Rin votes for herself.
+  const isStillOpen = rin.state().status === 'voting';
+  if (isStillOpen) {
+    assert.deepEqual(votedIds(rin), [architId], 'the vote from before the restart is still there');
+    await voteAll([rin]);
+  }
+  await waitFor('the results', () => players.every((page) => page.state().status === 'finished'));
+  for (const page of players) {
+    const { vote, results, selections } = page.state();
+    assert.equal(results?.endReason, 'completed');
+    assert.deepEqual(selections, before.selections);
+    assert.ok(vote && !vote.isOpen);
+    const votesFor = (playerId: string) => vote.counts.find((count) => count.playerId === playerId)?.votes;
+    assert.equal(votesFor(rinId), isStillOpen ? 2 : 1, 'Archit’s vote from before the restart counts');
+    assert.equal(votesFor(architId), 0);
+  }
+});
+
+test('a restart right after the vote keeps the results', timeLimit, async (t) => {
   const { start, makeMatch, untilSaved } = await setUp(t);
   const first = await start();
   const players = await makeMatch(first.port, 'Archit', 'Rin');
   while (firstOf(players).state().status === 'in_progress') await pick(players);
+  await voteAll(players);
   const before = firstOf(players).state();
   assert.equal(before.results?.endReason, 'completed');
   await untilSaved(players);
@@ -19,6 +68,7 @@ test('a restart right after a match ends keeps the results', timeLimit, async (t
   await waitFor('both players to return', () => players.every((page) => hasSession(page) && page.state().version > before.version));
   for (const page of players) {
     assert.deepEqual(page.state().results, before.results);
+    assert.deepEqual(page.state().vote, before.vote);
     assert.deepEqual(page.state().selections, before.selections);
     assert.deepEqual(page.endings, []);
   }

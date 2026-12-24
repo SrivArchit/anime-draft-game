@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import { assertValidAttributes, limits, type Attribute } from '../../src/config/game.ts';
 import { buildCatalogue, type CharacterCatalogue } from '../../src/persistence/characterCatalogue.ts';
 import { expectResults } from './expectedResults.ts';
-import { codeOf } from './players.ts';
+import { codeOf, done } from './players.ts';
 import { socketTest, type Message, type World } from './socketTest.ts';
 import { checkNoEarlyResults, checkNothingBlocked, checkSameStates, look, lookAtTurn, openTable, start, takeTurn, think } from './table.ts';
 
@@ -170,7 +170,13 @@ async function playOnce(world: World): Promise<{ recording: Recording; ranking: 
     await takeTurn(table, key);
   }
 
-  const { results } = await look(table);
+  // Both vote for Archit, in both runs. Nobody knows the scores yet, so the vote must look
+  // the same in both. Only whether it got it right may differ, and that comes with the results.
+  assert.equal((await look(table)).status, 'voting');
+  for (const { client } of [guest, host]) assert.deepEqual(await client.ask('cast_vote', { choiceId: host.session.playerId }), done);
+
+  const { results, vote } = await look(table);
+  assert.deepEqual(vote?.isOpen === false && vote.counts.map(({ votes }) => votes), [2, 0]);
   checkNothingBlocked(table);
   checkNoEarlyResults(table);
   checkSameStates(table);
@@ -195,8 +201,8 @@ async function playOnce(world: World): Promise<{ recording: Recording; ranking: 
     const all = JSON.parse(text) as Message[];
     const end = all.findIndex(({ payload }) => (payload as { results?: unknown } | undefined)?.results);
     assert.ok(end > 0);
-    const { results: ending, ...restOfLastState } = all[end]?.payload as { results: unknown };
-    return { before: all.slice(0, end), results: ending, restOfLastState };
+    const { results: ending, vote: verdict, ...restOfLastState } = all[end]?.payload as { results: unknown; vote: unknown };
+    return { before: all.slice(0, end), results: { ending, verdict }, restOfLastState };
   });
   return {
     recording,
@@ -227,6 +233,11 @@ for (const [name, numbers, expected] of [
     for (const [seat, { before, results, restOfLastState }] of run.recording.entries()) {
       const other: Recording[number] | undefined = firstRun.recording[seat];
       assert.ok(other && before.length > 30);
+      const isVoting = ({ payload }: Message) => (payload as { status?: string } | undefined)?.status === 'voting';
+      assert.ok(before.filter(isVoting).length >= 2, 'the vote is among the messages that must not differ');
+      // Both voted for Archit, who lost the first run and won the second.
+      const verdictOf = (recording: Recording[number]) => (recording.results as { verdict: { verdict: string } }).verdict.verdict;
+      assert.deepEqual([verdictOf(other), verdictOf({ before, results, restOfLastState })], ['wrong', 'right']);
       assert.deepEqual(before, other.before, 'LEAK CHECK: the messages before the results differ');
       assert.deepEqual(restOfLastState, other.restOfLastState, 'LEAK CHECK: more than the results differs at the end');
       assert.notDeepEqual(results, other.results);

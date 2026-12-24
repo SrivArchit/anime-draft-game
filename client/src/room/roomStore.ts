@@ -156,10 +156,13 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     return loadChoices(storage, roomCode, matchNumber);
   }
 
-  /** Keeps a choice that the server has saved. A reply that comes after a rematch started belongs to no match on screen. */
+  /**
+   * Keeps a choice that the server has saved. A reply that comes after a rematch started
+   * belongs to no match on screen. Two quick clicks both count, the later one last.
+   */
   function remember(asked: Choices | null, changeChoices: (choices: Choices) => Choices): void {
     const { choices } = view;
-    if (!choices || choices !== asked) return;
+    if (!choices || choices.roomCode !== asked?.roomCode || choices.matchNumber !== asked.matchNumber) return;
     const changed = changeChoices(choices);
     saveChoices(storage, changed);
     change({ choices: changed });
@@ -271,6 +274,14 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     return result;
   }
 
+  /** "Who do you think won?" The tab remembers its own vote, because room_state never says it. */
+  async function castVote(choiceId: string): Promise<ActionResult> {
+    const asked = view.choices;
+    const result = await request('cast_vote', { choiceId });
+    if (result.ok) remember(asked, (choices) => ({ ...choices, vote: choiceId }));
+    return result;
+  }
+
   const actions = {
     createRoom: (username: string) => enter('create_room', { username }),
     joinRoom: (roomCode: string, username: string) => enter('join_room', { roomCode, username }),
@@ -290,6 +301,7 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
       return sent.ok ? request('start_rematch') : sent;
     },
     flagPick,
+    castVote,
     leave,
     makeNewRoom,
     /** From "session ended", or from results that a rematch left behind, to the start page. */

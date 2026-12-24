@@ -227,6 +227,15 @@ export async function waitForPicks(pages: Page[], picks: number): Promise<void> 
 export const countPicks = (page: Page): Promise<number> =>
   page.getByRole('listitem').filter({ hasText: /: Tony Tony Chopper/ }).count();
 
+/** After the last pick: everyone votes for their own team, which ends the vote, and the results open. */
+export async function voteForOwnTeams(pages: Page[]): Promise<void> {
+  for (const page of pages) {
+    await heading(page, 'Who do you think won?').waitFor();
+    await button(page, 'Vote for your own team').click();
+  }
+  for (const page of pages) await heading(page, /^Results: /).waitFor();
+}
+
 export async function until(what: string, isReady: () => Promise<boolean>, limitMs = 20_000): Promise<void> {
   const giveUpAt = Date.now() + limitMs;
   while (!(await isReady())) {
@@ -254,7 +263,13 @@ export async function resize(page: Page, width: number, height: number): Promise
 // --- What the server sent ------------------------------------------------------
 
 /** Keys that only the server may know. The server's own tests also check every number. */
-const privateKeys = ['rating', 'ratings', 'ratingVersion', 'weight', 'weights', 'tokenHash', 'deck', 'recentlyDealt'];
+const privateKeys = [
+  ...['rating', 'ratings', 'ratingVersion', 'weight', 'weights', 'tokenHash', 'deck', 'recentlyDealt'],
+  // Who voted for whom, during the vote and after it.
+  ...['ballots', 'voterId', 'choiceId'],
+];
+/** Nothing that says who won may arrive while the vote is open. */
+const resultKeys = ['score', 'rank', 'winnerIds', 'bestAttribute', 'weakestAttribute', 'counts', 'verdict'];
 
 /** Keeps every message that the page gets from the server, also after a reload. Call it before the page opens. */
 export function recordMessages(page: Page, received: string[]): void {
@@ -270,21 +285,28 @@ export function readMessages(received: string[]): { kind: 'event' | 'reply'; con
   });
 }
 
-/** No message to the browser holds a key that only the server may know. */
+/** No message to the browser holds a key that only the server may know, or says who won while the vote is open. */
 export function checkNoPrivateKeys(received: string[], fewest = 100): void {
   assert.ok(received.length >= fewest, `only ${received.length} messages`);
   const found = new Set<string>();
-  const walk = (value: unknown): void => {
-    if (Array.isArray(value)) value.forEach(walk);
+  const walk = (value: unknown, keys: string[]): void => {
+    if (Array.isArray(value)) value.forEach((item) => walk(item, keys));
     else if (value && typeof value === 'object') {
       for (const [key, inner] of Object.entries(value)) {
-        if (privateKeys.includes(key)) found.add(key);
-        walk(inner);
+        if (keys.includes(key)) found.add(key);
+        walk(inner, keys);
       }
     }
   };
-  for (const { content } of readMessages(received)) walk(content);
-  assert.deepEqual([...found], [], 'LEAK CHECK: the browser got a private key');
+  for (const { content } of readMessages(received)) {
+    walk(content, privateKeys);
+    const states = content.filter((item): item is { status: string; results: unknown } => (item as { status?: unknown })?.status !== undefined);
+    for (const state of states.filter(({ status }) => status === 'voting')) {
+      assert.equal(state.results, null, 'LEAK CHECK: results while the vote is open');
+      walk(state, resultKeys);
+    }
+  }
+  assert.deepEqual([...found], [], 'LEAK CHECK: the browser got a private key, or a result while the vote was open');
 }
 
 export async function noSidewaysScroll(page: Page): Promise<void> {

@@ -63,4 +63,6 @@ export const errorMessages: Record<ErrorCode, string> = {
   NOT_ON_RESULTS: 'That works only while the results are shown.',
   UNKNOWN_PICK: 'There is no such pick in this match.',
   NOT_SAVED: 'That wasn’t saved. Try again.',
+  VOTE_CLOSED: 'The vote is over.',
+  UNKNOWN_PLAYER: 'That player isn’t in the vote.',
 };

@@ -10,7 +10,7 @@ import { useSpot } from './useSpot.ts';
 
 /** The sky, the moon and the sea behind every page. Only decoration: the seconds are always a number on the page too. */
 export function Scene({ state }: { state: RoomState | null }) {
-  const { ended, stateAt, isConnected } = useRoom();
+  const { ended, stateAt, isConnected, config } = useRoom();
   const isStill = useIsStill();
   const lastMoon = useRef<Moon>(fullMoon);
 
@@ -27,10 +27,14 @@ export function Scene({ state }: { state: RoomState | null }) {
     return room.turn ? 'draft' : 'results';
   }
 
+  /** The moon is the timer of a turn, and of the vote after the last pick. */
   function readMoon(): Moon {
-    if (!room?.turn) lastMoon.current = fullMoon;
+    const vote = room?.vote?.isOpen ? room.vote : null;
+    const timer = room?.turn ?? (vote && { remainingMs: vote.remainingMs, paused: false });
+    const seconds = room?.turn ? room.settings.turnSeconds : (config?.voteSeconds ?? 30);
+    if (!timer) lastMoon.current = fullMoon;
     // Without a connection the page can't know the time, so the shadow stays where it was.
-    else if (isConnected) lastMoon.current = moonFor(room.turn, room.settings.turnSeconds, performance.now() - stateAt);
+    else if (isConnected) lastMoon.current = moonFor(timer, seconds, performance.now() - stateAt);
     return lastMoon.current;
   }
 

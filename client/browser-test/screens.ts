@@ -76,6 +76,10 @@ async function open(window: BrowserContext, screen: Screen): Promise<Page> {
     const session = JSON.stringify({ roomCode, playerId: screen.myId, token: 'a'.repeat(43) });
     await page.addInitScript((saved) => sessionStorage.setItem('anime-draft-session', saved), session);
   }
+  if (screen.myVote && screen.state) {
+    const choices = JSON.stringify({ roomCode, matchNumber: screen.state.matchNumber, flags: {}, vote: screen.myVote });
+    await page.addInitScript((saved) => sessionStorage.setItem('anime-draft-choices', saved), choices);
+  }
   if (screen.onlySky === 'plain') await page.addInitScript(turnOffWebgl);
   await page.goto(screen.then === 'open another invite' ? `${home}/room/${otherCode}` : home);
   await page.getByRole('heading', { level: 1 }).waitFor();
@@ -100,6 +104,11 @@ async function open(window: BrowserContext, screen: Screen): Promise<Page> {
 
 const overflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+const overflowDown = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollHeight - document.documentElement.clientHeight);
+/** These pages must fit the window from 390 x 664 up, without scrolling. */
+const mustFit = (name: string, { width, height }: { width: number; height: number }) =>
+  (name.startsWith('results') || name.startsWith('vote')) && width >= 390 && height >= 664;
 
 await rm(folder, { recursive: true, force: true });
 await mkdir(folder, { recursive: true });
@@ -118,6 +127,8 @@ for (const count of [10, 9, 8]) {
       await page.waitForTimeout(400); // the moon moves to its new place
       const tooWide = await overflow(page);
       if (tooWide > 0) console.log(`${name} is ${tooWide}px too wide at ${size.width}px`);
+      const tooTall = mustFit(name, size) ? await overflowDown(page) : 0;
+      if (tooTall > 0) console.log(`${name} scrolls by ${tooTall}px at ${size.width} x ${size.height}`);
       if (size !== smallest) {
         await page.screenshot({ path: `${folder}${name}-${size.width}x${size.height}.png`, fullPage: !screen.onlySky });
         pictures += 1;

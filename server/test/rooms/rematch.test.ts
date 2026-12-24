@@ -95,6 +95,18 @@ function setUp() {
       assert.deepEqual(service.selectAttribute({ roomCode: room.roomCode, playerId }, { turnId, attributeKey }), accepted);
     }
     assert.equal(room.match?.status, 'finished');
+    endVote(room);
+  }
+
+  /** Everyone who is here votes for the first seat, which ends the vote. With nobody here, its time runs out. */
+  function endVote(room: Room): void {
+    const { match, vote } = room;
+    if (!match || !vote) return;
+    const here = match.players.filter(({ status, connection }) => status === 'active' && connection === 'connected');
+    const choiceId = match.players.find(({ status }) => status === 'active')?.playerId ?? '';
+    for (const { playerId } of here) assert.deepEqual(service.castVote({ roomCode: room.roomCode, playerId }, { choiceId }), accepted);
+    if (vote.endedAt === null) clock.advance(timing.voteMs);
+    assert.notEqual(vote.endedAt, null);
   }
 
   const ready = (session: Session, isReady = true) => service.setRematchReady(session, { ready: isReady });

@@ -49,6 +49,22 @@ export async function look({ roomCode, clients }: Table): Promise<RoomState> {
   return states.reduce((newest, state) => (state.version > newest.version ? state : newest));
 }
 
+/**
+ * After the last pick: everyone still connected votes for the first player still in the
+ * match, which shows the results. Someone who left or dropped doesn't hold the vote up.
+ */
+export async function vote(table: Table): Promise<void> {
+  for (const { client, session } of table.players) {
+    const state = await look(table);
+    if (state.status !== 'voting') break; // the last vote has ended it
+    const voter = state.players.find(({ playerId }) => playerId === session.playerId);
+    if (!client.isConnected() || voter?.connection !== 'connected') continue;
+    const choiceId = state.players.find(({ status }) => status === 'active')?.playerId;
+    assert.deepEqual(await client.ask('cast_vote', { choiceId }), done);
+  }
+  assert.notEqual((await look(table)).status, 'voting', 'everyone here has voted, so the vote must be over');
+}
+
 export async function lookAtTurn(table: Table) {
   const { turn } = await look(table);
   assert.ok(turn, 'expected a match in progress');
