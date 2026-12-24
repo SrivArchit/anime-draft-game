@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { after, afterEach } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { chromium, type BrowserContext, type Page } from 'playwright-core';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import { build, createServer, preview } from 'vite';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -35,6 +35,9 @@ export const tunnelHost = 'made-up-words.trycloudflare.com';
  */
 const cacheDir = join(root, 'node_modules', '.vite-browser-test', basename(process.argv[1] ?? 'other', '.ts'));
 
+/** The page that startPage serves in this test file. startChrome opens it once before the tests. */
+let devPage: string | null = null;
+
 /** Serves the page, and passes requests on to a game server at this port. */
 export async function startPage(gamePort: number): Promise<number> {
   process.env.PORT = String(gamePort); // vite.config.ts reads it
@@ -48,6 +51,7 @@ export async function startPage(gamePort: number): Promise<number> {
   await vite.listen();
   after(() => vite.close());
   const { port } = vite.httpServer?.address() as { port: number };
+  devPage = `http://localhost:${port}`;
   return port;
 }
 
@@ -104,6 +108,7 @@ export async function startGameServer({ isPhoneMode = false } = {}) {
 export async function startChrome() {
   const browser = await chromium.launch({ channel: 'chrome', args: [`--host-resolver-rules=MAP ${phoneHost} 127.0.0.1,MAP ${tunnelHost} 127.0.0.1`] });
   after(() => browser.close());
+  if (devPage) await warmUp(browser, devPage);
   const problems: string[] = [];
   const windows = new Set<BrowserContext>();
 
@@ -141,6 +146,23 @@ export async function startChrome() {
     return context;
   }
   return { openWindow, problems };
+}
+
+/**
+ * Opens the page once before any test, and waits until it has drawn itself, the sky too.
+ * Vite builds each of the page's files the first time a browser asks for it, and all the
+ * test files start at the same moment. So a first page could take longer than the 15
+ * seconds that a test waits, and fail that test, though nothing was wrong. After this,
+ * Vite has every file ready. It waits as long as it takes, up to 3 minutes.
+ */
+async function warmUp(browser: Browser, address: string): Promise<void> {
+  const window = await browser.newContext();
+  const page = await window.newPage();
+  await page.goto(address, { timeout: 180_000 });
+  await page.getByRole('heading', { level: 1 }).waitFor({ timeout: 180_000 });
+  // The sky's code is fetched apart from the rest. Without WebGL it never shows, and the tests still run.
+  await page.locator('[data-sky]').waitFor({ timeout: 60_000 }).catch(() => {});
+  await window.close();
 }
 
 /** Keeps the error, and for every open page its picture, address and window size, in browser-test/failures. */
