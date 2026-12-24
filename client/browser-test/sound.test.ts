@@ -5,6 +5,8 @@
 // before the page's own code also keeps every AudioContext, gain and sound it makes.
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { afterEach, test } from 'node:test';
 import type { BrowserContext, Page } from 'playwright-core';
 import { attributes } from '../../server/src/config/game.ts';
@@ -18,6 +20,9 @@ const home = `http://localhost:${pagePort}`;
 const limit = { timeout: 180_000 };
 /** Every sound but the theme, which waits for the first click or key press. */
 const effectFiles = 13;
+const themeName = 'soft-2-lofi-night';
+/** The theme's level outside a match, and in one. */
+const levels = { calm: 0.4, match: 0.28 };
 
 afterEach(() => assert.deepEqual(problems.splice(0), [], 'the browser console has errors'));
 
@@ -111,26 +116,33 @@ test('nothing plays before the first click or key press, and the sounds load aft
     return { pageLoaded: load?.loadEventEnd ?? Infinity, firstSound: Math.min(...sounds.map(({ startTime }) => startTime)) };
   });
   assert.ok(timing.firstSound >= timing.pageLoaded, 'the sounds wait for the page');
+
+  // Each address ends with a fingerprint of the file, so a replaced file has a new address.
+  for (const address of await soundFiles()) {
+    const [, name = '', version = ''] = /\/sounds\/([\w-]+)\.mp3\?v=(\w+)$/.exec(address) ?? [];
+    const file = readFileSync(new URL(`../public/sounds/${name}.mp3`, import.meta.url));
+    assert.equal(version, createHash('sha256').update(file).digest('hex').slice(0, 10), address);
+  }
   await pause(500);
-  assert.equal((await soundFiles()).some((name) => name.includes('theme-loop')), false, 'the theme waits');
+  assert.equal((await soundFiles()).some((name) => name.includes(themeName)), false, 'the theme waits');
   assert.deepEqual(await namesOn(page), []);
   assert.equal(await page.evaluate(() => (window as unknown as { kept: Kept }).kept.contexts.length), 0, 'no AudioContext yet');
 
   // A key press is enough. The theme starts, and loops between its two points.
   await page.keyboard.press('Tab');
-  await until('the theme', async () => (await namesOn(page)).includes('theme-loop'));
+  await until('the theme', async () => (await namesOn(page)).includes(themeName));
   const theme = await page.evaluate(() => {
-    const source = (window as unknown as { kept: Kept }).kept.sources.find(({ buffer }) => (buffer?.duration ?? 0) > 60);
+    const source = (window as unknown as { kept: Kept }).kept.sources.find(({ loop }) => loop);
     return source && { loop: source.loop, loopStart: source.loopStart, loopEnd: source.loopEnd };
   });
-  assert.deepEqual(theme, { loop: true, loopStart: 0.5, loopEnd: 65.9545 });
-  await gainBecomes(page, 'music', 0.35);
+  assert.deepEqual(theme, { loop: true, loopStart: 0.5, loopEnd: 53.8333 });
+  await gainBecomes(page, 'music', levels.calm);
 
   // A button clicks. A second key press starts nothing new.
   await button(page, 'How to play').click();
   await until('the click', async () => (await namesOn(page)).includes('button'));
   await page.keyboard.press('Escape');
-  assert.equal(count(await namesOn(page), 'theme-loop'), 1);
+  assert.equal(count(await namesOn(page), themeName), 1);
   await window.close();
 });
 
@@ -138,11 +150,23 @@ test('a match: every sound once, ticks only on my own turn, and "your turn" neve
   const { host, guest, pages } = await openMatch(['Archit', 'Rin']);
   assert.equal(count(await namesOn(host.page), 'player-join'), 1, 'the host hears Rin join');
   assert.equal(count(await namesOn(guest.page), 'player-join'), 0, 'Rin arrived after the host');
-  for (const page of pages) await gainBecomes(page, 'music', 0.35);
+  for (const page of pages) await gainBecomes(page, 'music', levels.calm);
 
+  // The music moves to the match's level over about a second, without a jump.
+  const sampling = host.page.evaluate(async () => {
+    const music = (window as unknown as { kept: Kept }).kept.gains[1]!;
+    const values: number[] = [];
+    for (let sample = 0; sample < 80; sample += 1) {
+      values.push(music.gain.value);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return values;
+  });
   await button(host.page, 'Start match').click();
   for (const page of pages) await heading(page, 'Draft').waitFor();
-  for (const page of pages) await gainBecomes(page, 'music', 0.2);
+  for (const page of pages) await gainBecomes(page, 'music', levels.match);
+  const fading = (await sampling).filter((value) => value > levels.match + 0.01 && value < levels.calm - 0.01);
+  assert.ok(fading.length >= 3, `the music jumped: ${fading.length} values on the way`);
 
   // The first player waits. The last 5 seconds tick, and the server's pick is "time up".
   const first = await findActive(pages);
@@ -166,13 +190,13 @@ test('a match: every sound once, ticks only on my own turn, and "your turn" neve
   await guest.page.reload();
   await heading(guest.page, 'Draft').waitFor();
   await guest.page.mouse.click(640, 12); // on the sky, not on a button
-  await until('the theme', async () => (await namesOn(guest.page)).includes('theme-loop'));
+  await until('the theme', async () => (await namesOn(guest.page)).includes(themeName));
   await pause(1_000);
-  assert.deepEqual((await namesOn(guest.page)).filter((name) => name !== 'theme-loop'), [], 'nothing again after a reload');
+  assert.deepEqual((await namesOn(guest.page)).filter((name) => name !== themeName), [], 'nothing again after a reload');
 
   // A server restart: both pages reconnect, and nothing plays again.
   // The ticks of a turn that goes on are new, so only the room's other sounds count.
-  const roomSounds = async (page: Page) => (await namesOn(page)).filter((name) => name !== 'timer-tick' && name !== 'theme-loop');
+  const roomSounds = async (page: Page) => (await namesOn(page)).filter((name) => name !== 'timer-tick' && name !== themeName);
   const heardBefore = await Promise.all(pages.map(roomSounds));
   await game.kill();
   for (const page of pages) await sees(page, 'Your seat is held for about 10 seconds.');
@@ -218,8 +242,12 @@ test('a match: every sound once, ticks only on my own turn, and "your turn" neve
   const endings = await Promise.all(pages.map(async (page) => (await namesOn(page)).find((name) => ['win', 'lose', 'tie'].includes(name))));
   assert.ok(['lose,win', 'tie,tie'].includes([...endings].sort().join()), endings.join());
 
-  // The music goes quiet for the ending.
+  // The music goes quiet for the ending, and is at the calm level on the results.
   for (const page of pages) assert.ok((await gainOn(page, 'dip')) < 0.2, 'the theme is down');
+  for (const page of pages) await gainBecomes(page, 'music', levels.calm);
+  // From the lobby to the results, the theme never started again.
+  assert.equal(count(await namesOn(host.page), themeName), 1, 'the theme started once');
+  assert.equal(count(await namesOn(guest.page), themeName), 1, 'once since the reload');
   await host.window.close();
   await guest.window.close();
 });
@@ -302,7 +330,7 @@ test('the sound button: with the keyboard, remembered, mute, and quiet while the
   await page.getByLabel('Mute all sound').uncheck();
   await gainBecomes(page, 'master', 1);
   await gainBecomes(page, 'effects', 0.9);
-  await gainBecomes(page, 'music', 0.35 * 0.8);
+  await gainBecomes(page, 'music', levels.calm * 0.8);
   await page.keyboard.press('Escape');
   await button(page, 'How to play').click();
   await until('the click', async () => (await namesOn(page)).includes('button'));

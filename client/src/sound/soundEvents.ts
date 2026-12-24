@@ -76,5 +76,5 @@ export function tickEvent(state: RoomState | null, myId: string, seconds: number
 
 /** How loud the theme is on each page, before the player's own Music volume. */
 export function musicLevelFor(state: RoomState | null): number {
-  return state?.status === 'in_progress' ? 0.2 : 0.35;
+  return state?.status === 'in_progress' ? 0.28 : 0.4;
 }

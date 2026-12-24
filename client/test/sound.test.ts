@@ -117,11 +117,11 @@ test('only my own running turn ticks, in its last 5 seconds', () => {
   assert.equal(tickEvent(null, myId, 3, true), null);
 });
 
-test('the theme is at 35% outside a match and 20% in one', () => {
-  assert.equal(musicLevelFor(null), 0.35);
-  assert.equal(musicLevelFor(room('lobby-host').state), 0.35);
-  assert.equal(musicLevelFor(room('draft-friend').state), 0.2);
-  assert.equal(musicLevelFor(room('results-win').state), 0.35);
+test('the theme is at 40% on the landing page, in the lobby and on the results, and 28% in a match', () => {
+  assert.equal(musicLevelFor(null), 0.4);
+  assert.equal(musicLevelFor(room('lobby-host').state), 0.4);
+  assert.equal(musicLevelFor(room('draft-friend').state), 0.28);
+  assert.equal(musicLevelFor(room('results-win').state), 0.4);
 });
 
 // --- What the player chose, and what has played -------------------------------------

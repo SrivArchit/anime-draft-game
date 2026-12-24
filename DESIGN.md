@@ -94,7 +94,7 @@ A match keeps the attributes it started with. So during a match the list, names 
 
 ## Sound
 
-Short effects for what happens, and one theme that loops. The files are in `client/public/sounds`. Every page has a sound button, a speaker in a 44px square with a thin border: at the top right of the page, and in the draft next to Leave match. It opens a small panel with Music and Effects volumes and "Mute all sound". The browser remembers them, and all of it works with a keyboard. A speaker with a cross means nothing can be heard.
+Short lo-fi effects for what happens, and one lo-fi theme that loops on every page. The files are in `client/public/sounds`. Every page has a sound button, a speaker in a 44px square with a thin border: at the top right of the page, and in the draft next to Leave match. It opens a small panel with Music and Effects volumes and "Mute all sound". The browser remembers them, and all of it works with a keyboard. A speaker with a cross means nothing can be heard.
 
 | Sound | When |
 | --- | --- |
@@ -107,11 +107,13 @@ Short effects for what happens, and one theme that loops. The files are in `clie
 | `timer-tick` | Each of the last 5 seconds of your own turn |
 | `time-up` | Time ran out and the server picked for you |
 | `win`, `lose`, `tie` | The results open |
-| `theme-loop` | All the time. It plays once from the start, then loops from 0.5 to 65.9545 seconds |
+| `soft-2-lofi-night` | All the time, on every page: the theme. It plays once from the start, then loops from 0.5 to 53.8333 seconds |
 
-- The theme is at 35% on the landing page, in the lobby and on the results page, and 20% during a match, before the player's own Music volume. It fades out while win, lose or tie plays, then slowly comes back.
+- The theme is at 40% on the landing page, in the lobby and on the results page, and 28% during a match, before the player's own Music volume. It moves between the two over about a second. It never stops or starts again when the page changes, and fades in from silence when it first starts. It fades out while win, lose or tie plays, then slowly comes back.
+- How long a sound is always comes from the file itself, never from the code.
 - Browsers block sound until the first click or key press, so nothing plays before that, and the theme starts then.
 - The effects download after the page has, so they never slow it down, and are made ready after the first click or key press. The theme is much larger, so it downloads only then. While the sound is muted, nothing is made ready and the audio rests, which saves memory and battery. A file that is missing or can't be played is left out, and the game goes on.
+- Each file's address ends with a fingerprint of its contents, such as `pick.mp3?v=3f9a1c07d2`. A file replaced under the same name gets a new address, so no browser keeps playing an old copy. Restart `npm run dev` after replacing one.
 - Each sound plays once per event, never again after a refresh or a reconnect. A tab that arrives in a room hears only what happens from then on.
 - `match-start`, `card-reveal` and `your-turn` never overlap: each waits for the one before. A card's sound that would wait more than a second is left out, so "your turn" is never late.
 - Everything goes quiet while the tab is hidden.

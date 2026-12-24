@@ -4,8 +4,12 @@
 // Browsers block sound until the player clicks or presses a key, so nothing plays before
 // that. The effects download after the page has, so they never slow down the first
 // screen, but are decoded only after that first click or key press. Decoded, they take
-// about 8 MB. The theme takes 23 MB, so it also downloads only then, when it can start.
+// about 8 MB. The theme takes 19 MB, so it also downloads only then, when it can start.
 // While the sound is muted, nothing is decoded and the audio stands still.
+//
+// Each file is asked for with a fingerprint of its contents, such as pick.mp3?v=3f9a1c07d2.
+// vite.config.ts makes them. A file that changes under the same name gets a new address,
+// so no browser keeps playing the copy it saved before.
 // Every sound that starts is also sent as an "anime-draft:sound" event on document, with
 // its name, how many seconds until it starts, and how long it lasts. The browser tests
 // listen for it.
@@ -13,9 +17,18 @@
 import { effectNames, type SoundName } from './soundEvents.ts';
 import type { SoundSettings } from './soundSettings.ts';
 
-const themeName = 'theme-loop';
+/** The background music, on every page. */
+const themeName = 'soft-2-lofi-night';
 /** The theme plays once from the start, then loops between these two points, in seconds. */
-const loop = { start: 0.5, end: 65.9545 };
+const loop = { start: 0.5, end: 53.8333 };
+/** How long the theme takes to move to a page's level, or to fade in, in seconds. */
+const levelFade = 1;
+/** How long a volume that the player changes takes, in seconds. Short, so it feels direct. */
+const settingFade = 0.1;
+
+/** Every sound file's fingerprint, by name. vite.config.ts puts them here. */
+declare const __SOUND_VERSIONS__: Record<string, string>;
+const addressOf = (name: string): string => `/sounds/${name}.mp3?v=${__SOUND_VERSIONS__[name] ?? ''}`;
 
 /** These never overlap: each waits for the one before to finish. */
 const inTurns: readonly SoundName[] = ['match-start', 'card-reveal', 'your-turn'];
@@ -33,7 +46,7 @@ let theme: AudioBufferSourceNode | null = null;
 /** When the last sound that takes turns ends, on the context's clock. */
 let busyUntil = 0;
 let settings: SoundSettings = { music: 100, effects: 100, muted: false };
-let musicLevel = 0.35;
+let musicLevel = 0.4;
 let isStarted = false;
 /** Files that have downloaded but not been decoded yet. */
 const waiting = new Map<string, ArrayBuffer>();
@@ -59,7 +72,7 @@ function afterPageLoad(then: () => void): void {
 async function download(names: readonly string[]): Promise<void> {
   for (const name of names) {
     try {
-      const response = await fetch(`/sounds/${name}.mp3`);
+      const response = await fetch(addressOf(name));
       if (response.ok) waiting.set(name, await response.arrayBuffer());
     } catch {
       // A missing file is simply never played.
@@ -137,6 +150,10 @@ function startTheme(): void {
   theme.loopStart = loop.start;
   theme.loopEnd = Math.min(loop.end, buffer.duration);
   theme.connect(music);
+  // It fades in from silence. After that it never stops or starts again, whatever the page.
+  music.gain.cancelScheduledValues(context.currentTime);
+  music.gain.setValueAtTime(0, context.currentTime);
+  fadeTo(music.gain, musicVolume(), levelFade);
   theme.start();
   tell(themeName, 0, buffer.duration);
 }
@@ -193,10 +210,22 @@ export function duckMusic(seconds: number): void {
   ducking.gain.setTargetAtTime(1, now + seconds, 1);
 }
 
-/** The theme's level on this page: 35% outside a match, 20% in one. */
+/** Moves a volume in a straight line from where it is now to `value`, in this many seconds. */
+function fadeTo(volume: AudioParam, value: number, seconds: number): void {
+  if (!context) return;
+  const now = context.currentTime;
+  volume.cancelScheduledValues(now);
+  volume.setValueAtTime(volume.value, now);
+  volume.linearRampToValueAtTime(value, now + seconds);
+}
+
+/** The page's level for the theme, times the player's own Music volume. */
+const musicVolume = (): number => (musicLevel * settings.music) / 100;
+
+/** The theme's level on this page: 40% outside a match, 28% in one. It moves there in about a second. */
 export function setMusicLevel(level: number): void {
   musicLevel = level;
-  applySettings(settings);
+  if (music) fadeTo(music.gain, musicVolume(), levelFade);
 }
 
 export function applySettings(next: SoundSettings): void {
@@ -205,10 +234,9 @@ export function applySettings(next: SoundSettings): void {
   void runOrRest();
   void decode();
   askForTheme();
-  const now = context.currentTime;
-  master.gain.setTargetAtTime(next.muted ? 0 : 1, now, 0.02);
-  music.gain.setTargetAtTime((musicLevel * next.music) / 100, now, 0.3);
-  effects.gain.setTargetAtTime(next.effects / 100, now, 0.02);
+  fadeTo(master.gain, next.muted ? 0 : 1, settingFade);
+  fadeTo(music.gain, musicVolume(), settingFade);
+  fadeTo(effects.gain, next.effects / 100, settingFade);
 }
 
 /** How long a sound lasts, in seconds, or 0 if it hasn't loaded. */

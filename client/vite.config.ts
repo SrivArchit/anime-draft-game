@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
@@ -24,6 +26,21 @@ const explainPhoneAddress: Plugin = {
   },
 };
 
+/**
+ * A short fingerprint of each sound file's contents, by name. The page adds it to the file's
+ * address, as in /sounds/pick.mp3?v=3f9a1c07d2. A file that is replaced under the same name
+ * then has a new address, so browsers can't keep playing the copy they saved before.
+ */
+function soundVersions(): Record<string, string> {
+  const folder = fileURLToPath(new URL('./public/sounds/', import.meta.url));
+  const versions: Record<string, string> = {};
+  for (const file of readdirSync(folder).filter((name) => name.endsWith('.mp3'))) {
+    const fingerprint = createHash('sha256').update(readFileSync(folder + file)).digest('hex');
+    versions[file.slice(0, -'.mp3'.length)] = fingerprint.slice(0, 10);
+  }
+  return versions;
+}
+
 export default defineConfig(({ mode }) => {
   // Only PORT is read here. None of these settings reach the browser.
   const projectFolder = fileURLToPath(new URL('..', import.meta.url));
@@ -34,6 +51,8 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react(), tailwindcss(), explainPhoneAddress],
+    // Read once when Vite starts. After replacing a sound, restart npm run dev.
+    define: { __SOUND_VERSIONS__: JSON.stringify(soundVersions()) },
     server: {
       // The browser talks only to Vite, which passes these paths to our server.
       // Both apps then share one address, so no cross-site (CORS) setup is needed.
