@@ -7,6 +7,7 @@ import { SetupError } from './config/env.ts';
 import { startup, type Limits } from './config/game.ts';
 import { createApp } from './http/app.ts';
 import type { CharacterCatalogue } from './persistence/characterCatalogue.ts';
+import type { FlagStore } from './persistence/flagStore.ts';
 import { describeError } from './persistence/savedMatch.ts';
 import { loadRooms } from './rooms/loadRooms.ts';
 import { createMatchSaver, type MatchStore } from './rooms/matchSaver.ts';
@@ -20,6 +21,8 @@ export type Database = {
   isConnected: () => boolean;
   loadCatalogue: () => Promise<CharacterCatalogue>;
   store: MatchStore;
+  /** "This feels wrong" about a pick. Kept apart from the matches. */
+  flags: FlagStore;
 };
 
 type Options = {
@@ -42,7 +45,7 @@ export async function startServer({ host, port, database, trustedProxies, retryM
 
   const httpServer = createServer(createApp({ catalogue, isDatabaseConnected: database.isConnected }));
   const saver = createMatchSaver({ store: database.store, now: Date.now, schedule: scheduleWithTimeout });
-  const { io, rooms } = createSocketServer(httpServer, { catalogue, saver, trustedProxies, limits });
+  const { io, rooms } = createSocketServer(httpServer, { catalogue, saver, flags: database.flags, trustedProxies, limits });
   rooms.restore(savedRooms);
   await listen(httpServer, port, host);
 

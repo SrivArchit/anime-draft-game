@@ -37,6 +37,15 @@ export const setRematchReadySchema = z.strictObject({ ready: z.boolean() });
 
 export const startRematchSchema = emptySchema;
 
+/**
+ * "This feels wrong" about one pick, on the results page. Null takes the flag back.
+ * The pick is named by its turn, because one character can be dealt twice in a match.
+ */
+export const flagPickSchema = z.strictObject({
+  turnId: z.number().int().min(1),
+  direction: z.enum(['better', 'worse']).nullable(),
+});
+
 export const leaveRoomSchema = emptySchema;
 export const requestSyncSchema = emptySchema;
 
@@ -106,6 +115,8 @@ export type JoinRoom = z.infer<typeof joinRoomSchema>;
 export type UpdateLobbySettings = z.infer<typeof updateLobbySettingsSchema>;
 export type SelectAttribute = z.infer<typeof selectAttributeSchema>;
 export type SetRematchReady = z.infer<typeof setRematchReadySchema>;
+export type FlagPick = z.infer<typeof flagPickSchema>;
+export type FlagDirection = NonNullable<FlagPick['direction']>;
 export type EmptyPayload = z.infer<typeof emptySchema>;
 export type Session = z.infer<typeof sessionSchema>;
 export type RoomReply = z.infer<typeof roomReplySchema>;
@@ -126,6 +137,7 @@ export type ClientToServerEvents = {
   select_attribute: (payload: SelectAttribute, reply: (result: EmptyReply) => void) => void;
   set_rematch_ready: (payload: SetRematchReady, reply: (result: EmptyReply) => void) => void;
   start_rematch: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
+  flag_pick: (payload: FlagPick, reply: (result: EmptyReply) => void) => void;
   leave_room: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
   request_sync: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
 };

@@ -8,6 +8,7 @@ import type {
   CreateRoom,
   EmptyReply,
   ErrorCode,
+  FlagDirection,
   JoinRoom,
   PublicConfig,
   RoomNotice,
@@ -20,6 +21,7 @@ import type {
 } from '@anime-draft/shared';
 import type { Socket } from 'socket.io-client';
 import { pathTo } from './address.ts';
+import { deleteChoices, loadChoices, saveChoices, type Choices } from './choices.ts';
 import { deleteSession, loadSession, saveSession } from './session.ts';
 
 /** A notice with the names that were on the page when it arrived. A player who left is in no later state. */
@@ -31,6 +33,8 @@ export type RoomView = {
   session: Session | null;
   /** The newest room_state. Null until the first one arrives. */
   state: RoomState | null;
+  /** This player's flags and vote in the match on screen. Null when it is in no room. */
+  choices: Choices | null;
   /** When it arrived, for countdowns. */
   stateAt: number;
   /** Why the server ended this tab's session. */
@@ -81,6 +85,7 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     isConnected: false,
     session: loadSession(storage),
     state: null,
+    choices: null,
     stateAt: 0,
     ended: null,
     leftOut: null,
@@ -116,7 +121,7 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     acceptAnyVersion = false;
     // Some notices come just before the state they belong to, so each one stays for one more.
     const isOld = view.notice !== null && state.version > view.notice.version + 1;
-    change({ state, stateAt: now(), notice: isOld ? null : view.notice });
+    change({ state, choices: choicesFor(state), stateAt: now(), notice: isOld ? null : view.notice });
   });
 
   socket.on('room_notice', (notice) => {
@@ -144,12 +149,29 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     }
   }
 
+  /** A rematch is a new match, so it starts with no flags and no vote. */
+  function choicesFor({ roomCode, matchNumber }: RoomState): Choices {
+    const { choices } = view;
+    if (choices?.roomCode === roomCode && choices.matchNumber === matchNumber) return choices;
+    return loadChoices(storage, roomCode, matchNumber);
+  }
+
+  /** Keeps a choice that the server has saved. A reply that comes after a rematch started belongs to no match on screen. */
+  function remember(asked: Choices | null, changeChoices: (choices: Choices) => Choices): void {
+    const { choices } = view;
+    if (!choices || choices !== asked) return;
+    const changed = changeChoices(choices);
+    saveChoices(storage, changed);
+    change({ choices: changed });
+  }
+
   function forgetRoom(changes: Partial<RoomView>): void {
     deleteSession(storage);
+    deleteChoices(storage);
     clearTimeout(categoryTimer);
     // An invite to another room still counts. One to this room would lead back here.
     const inviteCode = view.inviteCode === view.session?.roomCode ? '' : view.inviteCode;
-    const empty = { session: null, state: null, notice: null, chosenCategories: null, categoryProblem: null };
+    const empty = { session: null, state: null, choices: null, notice: null, chosenCategories: null, categoryProblem: null };
     change({ ...empty, inviteCode, ...changes });
   }
 
@@ -187,7 +209,7 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
       const { session, state } = reply.data;
       saveSession(storage, session);
       acceptAnyVersion = false;
-      change({ session, state, stateAt: now(), ended: null, leftOut: null, notice: null, inviteCode: '' });
+      change({ session, state, choices: choicesFor(state), stateAt: now(), ended: null, leftOut: null, notice: null, inviteCode: '' });
       showPath(pathTo(session.roomCode));
       return done;
     });
@@ -234,6 +256,21 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     return result;
   }
 
+  /** "This feels wrong" about a pick on the results page. Null takes the flag back. */
+  async function flagPick(turnId: number, direction: FlagDirection | null): Promise<ActionResult> {
+    const asked = view.choices;
+    const result = await request('flag_pick', { turnId, direction });
+    if (result.ok) {
+      remember(asked, (choices) => {
+        const flags = { ...choices.flags };
+        if (direction === null) delete flags[turnId];
+        else flags[turnId] = direction;
+        return { ...choices, flags };
+      });
+    }
+    return result;
+  }
+
   const actions = {
     createRoom: (username: string) => enter('create_room', { username }),
     joinRoom: (roomCode: string, username: string) => enter('join_room', { roomCode, username }),
@@ -252,6 +289,7 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
       const sent = await sendCategories();
       return sent.ok ? request('start_rematch') : sent;
     },
+    flagPick,
     leave,
     makeNewRoom,
     /** From "session ended", or from results that a rematch left behind, to the start page. */

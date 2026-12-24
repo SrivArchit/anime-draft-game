@@ -21,7 +21,8 @@ export type Screen = {
     | 'open another invite'
     | 'open how to play'
     | 'choose a player'
-    | 'change the rematch';
+    | 'change the rematch'
+    | 'flag a card';
 };
 
 export const roomCode = 'K7MPQ2';
@@ -206,6 +207,7 @@ export function makeScreens(count: number): Screen[] {
       state: rematch([kabir, long], { turnSeconds: 20, animeCategories: ['naruto', 'one-piece', 'bleach', 'demon-slayer'] }),
     },
     { name: 'results-rematch-settings', myId: me, state: rematch([me]), then: 'change the rematch' },
+    { name: 'results-flag', myId: me, state: rematch([]), then: 'flag a card' },
     { name: 'results-left-out', myId: friends[2], state: rematch([me, kabir, long]), ending: 'REMATCH_STARTED' },
     {
       name: 'results-draw',

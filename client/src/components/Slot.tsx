@@ -1,4 +1,5 @@
 import type { RoomState } from '@anime-draft/shared';
+import type { ReactNode } from 'react';
 import { CharacterPicture } from './CharacterPicture.tsx';
 
 // What the slots of the draft and the cards of the results have in common.
@@ -28,20 +29,21 @@ export const kanjiSlotName = 'flex min-h-[2.3em] flex-col justify-end';
 /** Under a kanji: two lines for every description. A slot too short for them leaves them out. */
 export const kanjiSlotText = 'min-h-[2.5em] [@container(height<120px)]:hidden';
 
-/** Zoomed in on the face, because a slot is too small for a whole body. */
-export function SlotPicture({ character }: { character: RoomState['selections'][number]['character'] }) {
+/** Zoomed in on the face, because a slot is too small for a whole body. A badge goes on its lower left corner. */
+export function SlotPicture({ character, badge }: { character: RoomState['selections'][number]['character']; badge?: ReactNode }) {
   return (
-    <span className="mb-1 block min-h-0 flex-1 desktop:mb-1.5">
+    <span className="relative mb-1 block min-h-0 flex-1 desktop:mb-1.5">
       <CharacterPicture character={character} shape="face" />
+      {badge}
     </span>
   );
 }
 
 /** An attribute with the character that it was taken from. */
-export function FilledSlot({ name, pick, className }: { name: string; pick: RoomState['selections'][number]; className: string }) {
+export function FilledSlot({ name, pick, className, badge }: { name: string; pick: RoomState['selections'][number]; className: string; badge?: ReactNode }) {
   return (
     <div className={`${slot} size-full bg-card ${className}`}>
-      <SlotPicture character={pick.character} />
+      <SlotPicture character={pick.character} badge={badge} />
       <p className={slotName}>
         {name}
         <span className="sr-only">: </span>

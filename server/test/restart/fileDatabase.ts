@@ -7,6 +7,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { deserialize, serialize } from 'node:v8';
 import { attributes } from '../../src/config/game.ts';
 import type { CharacterCatalogue } from '../../src/persistence/characterCatalogue.ts';
+import type { Flag, FlagKey } from '../../src/persistence/flagStore.ts';
 import { findExpiry, type SavedMatch } from '../../src/persistence/savedMatch.ts';
 import type { Database } from '../../src/startServer.ts';
 
@@ -42,6 +43,24 @@ export function readMatches(folder: string): SavedMatch[] {
   const files = readdirSync(folder).filter((name) => name.endsWith('.match'));
   return files.map((name) => readMatch(join(folder, name)));
 }
+
+const flagsFile = (folder: string) => join(folder, 'flags.json');
+
+/** Every flag, as the browser tests' server saved them. */
+export function readFlags(folder: string): Flag[] {
+  if (!existsSync(flagsFile(folder))) return [];
+  const flags = JSON.parse(readFileSync(flagsFile(folder), 'utf8')) as (Flag & { flaggedAt: string })[];
+  return flags.map((flag) => ({ ...flag, flaggedAt: new Date(flag.flaggedAt) }));
+}
+
+/** One flag per player per pick, as MongoDB's unique index makes it. */
+function writeFlags(folder: string, change: (flags: Flag[]) => Flag[]): void {
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(`${flagsFile(folder)}.part`, JSON.stringify(change(readFlags(folder))));
+  renameSync(`${flagsFile(folder)}.part`, flagsFile(folder));
+}
+
+const isSamePick = (flag: Flag, { gameId, turnId, seat }: FlagKey) => flag.gameId === gameId && flag.turnId === turnId && flag.seat === seat;
 
 /** Renaming is one step, so a process killed halfway through never leaves half a match. MongoDB promises the same. */
 function writeMatch(folder: string, record: SavedMatch): void {
@@ -89,6 +108,10 @@ export function makeFileDatabase(folder: string, faults: Faults = {}): Database 
         const ended = { updatedAt: new Date(time), completedAt: new Date(time), expiresAt: findExpiry(time) };
         writeMatch(folder, { ...stored, ...ended, status: 'abandoned', endReason: 'abandoned', turn: null, version });
       },
+    },
+    flags: {
+      save: async (flag) => writeFlags(folder, (flags) => [...flags.filter((other) => !isSamePick(other, flag)), flag]),
+      remove: async (key) => writeFlags(folder, (flags) => flags.filter((other) => !isSamePick(other, key))),
     },
   };
 }

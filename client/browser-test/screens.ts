@@ -83,6 +83,7 @@ async function open(window: BrowserContext, screen: Screen): Promise<Page> {
   if (screen.then === 'ask to leave') await page.getByRole('button', { name: 'Leave match' }).click();
   if (screen.then === 'choose a player') await page.getByRole('button', { name: 'Kabir' }).click();
   if (screen.then === 'change the rematch') await page.getByRole('button', { name: 'Change' }).click();
+  if (screen.then === 'flag a card') await page.locator('[aria-haspopup=dialog][aria-label*="feel wrong"]').nth(2).click();
   if (screen.then === 'lose connection') {
     isDown = true;
     io.disconnectSockets(true);

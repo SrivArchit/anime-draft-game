@@ -3,6 +3,7 @@ import { assertValidAttributes, attributes } from './config/game.ts';
 import { errorText } from './errorText.ts';
 import { loadCatalogue } from './persistence/characterCatalogue.ts';
 import { connectDatabase, disconnectDatabase, isDatabaseConnected } from './persistence/database.ts';
+import { createFlagIndexes, createMongoFlagStore } from './persistence/flagStore.ts';
 import { createGameIndexes, createMongoMatchStore } from './persistence/matchStore.ts';
 import { startServer, type Database } from './startServer.ts';
 
@@ -31,11 +32,13 @@ async function start() {
     async connect() {
       await connectDatabase(mongoUri);
       await createGameIndexes();
+      await createFlagIndexes();
     },
     disconnect: disconnectDatabase,
     isConnected: isDatabaseConnected,
     loadCatalogue,
     store: createMongoMatchStore(),
+    flags: createMongoFlagStore(),
   };
 
   const server = await startServer({ host, port, database: mongo, trustedProxies });

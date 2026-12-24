@@ -1,9 +1,10 @@
-// The nine events a player can send. Each handler checks the request and calls
+// The ten events a player can send. Each handler checks the request and calls
 // the room service. No game or room rule belongs here.
 
 import {
   createRoomSchema,
   emptyReplySchema,
+  flagPickSchema,
   joinRoomSchema,
   leaveRoomSchema,
   requestSyncSchema,
@@ -17,6 +18,7 @@ import {
   type ClientToServerEvents,
   type EmptyReply,
   type ErrorCode,
+  type FlagPick,
   type RoomReply,
   type RoomState,
   type ServerToClientEvents,
@@ -24,6 +26,7 @@ import {
 } from '@anime-draft/shared';
 import type { DefaultEventsMap, Server, Socket } from 'socket.io';
 import type { z } from 'zod';
+import type { FlagStore } from '../persistence/flagStore.ts';
 import type { Room } from '../rooms/room.ts';
 import type { EnterResult, Member, RoomResult, RoomService } from '../rooms/roomService.ts';
 import { addressLimitMessage, checkOutgoing, errorMessages, logError } from './outgoing.ts';
@@ -48,6 +51,8 @@ type HandlerOptions = {
   allowEvent: () => boolean;
   allowNewRoom: () => boolean;
   allowJoin: () => boolean;
+  flags: FlagStore;
+  now: () => number;
 };
 
 const failed = (code: ErrorCode, message = errorMessages[code]) => ({ ok: false as const, error: { code, message } });
@@ -71,7 +76,7 @@ export function unbind(socket: GameSocket): void {
 }
 
 export function registerHandlers(options: HandlerOptions): void {
-  const { socket, rooms, viewRoom, sendState, endSession, findSockets, allowNewRoom, allowJoin } = options;
+  const { socket, rooms, viewRoom, sendState, endSession, findSockets, allowNewRoom, allowJoin, flags, now } = options;
   listen(options, 'create_room', createRoomSchema, (payload) => enter(allowNewRoom, () => rooms.createRoom(payload)));
   listen(options, 'join_room', joinRoomSchema, (payload) => enter(allowJoin, () => rooms.joinRoom(payload)));
 
@@ -86,6 +91,7 @@ export function registerHandlers(options: HandlerOptions): void {
     asMember((member) => rooms.setRematchReady(member, payload)),
   );
   listen(options, 'start_rematch', startRematchSchema, () => asMember((member) => rooms.startRematch(member)));
+  listen(options, 'flag_pick', flagPickSchema, flagPick);
   listen(options, 'leave_room', leaveRoomSchema, () => asMember(leave));
   listen(options, 'request_sync', requestSyncSchema, () =>
     asMember(({ roomCode }) => {
@@ -163,6 +169,23 @@ export function registerHandlers(options: HandlerOptions): void {
     return result.ok ? { ok: true, data: {} } : failed(result.code);
   }
 
+  /** The reply says only that the flag was saved. Never a rating, or anything about one. */
+  async function flagPick({ turnId, direction }: FlagPick): Promise<EmptyReply> {
+    const { member } = socket.data;
+    if (!member) return failed('NOT_IN_ROOM');
+    const found = rooms.findPickToFlag(member, turnId);
+    if (!found.ok) return failed(found.code);
+    const { pick } = found;
+    try {
+      if (direction === null) await flags.remove(pick);
+      else await flags.save({ ...pick, direction, flaggedAt: new Date(now()) });
+    } catch (error) {
+      logError('Saving a flag', error);
+      return failed('NOT_SAVED');
+    }
+    return { ok: true, data: {} };
+  }
+
   function leave(member: Member): RoomResult {
     unbind(socket); // first, so that they get nothing about their own leaving
     return rooms.leaveRoom(member);
@@ -177,23 +200,31 @@ function listen<T>(
   { socket, allowEvent }: HandlerOptions,
   event: keyof ClientToServerEvents,
   schema: z.ZodType<T>,
-  respond: (payload: T) => RoomReply | EmptyReply,
+  respond: (payload: T) => RoomReply | EmptyReply | Promise<EmptyReply>,
 ): void {
   // The event types describe our own client. A stranger can send anything, so
   // this treats every argument as unknown.
   const untyped = socket as unknown as Socket;
   untyped.on(event, (...received: unknown[]) => {
-    const reply = received.at(-1);
-    if (typeof reply !== 'function') return; // our client always asks for a reply
+    const last = received.at(-1);
+    if (typeof last !== 'function') return; // our client always asks for a reply
+    const reply = last as (answer: RoomReply | EmptyReply) => void;
 
+    const fail = (error: unknown) => {
+      logError(event, error);
+      reply(emptyReplySchema.parse(failed('SERVER_ERROR')));
+    };
     try {
       // A blocked event stops here, so it can't change anything.
       if (!allowEvent()) return reply(failed('RATE_LIMITED'));
       const payload = schema.safeParse(received.length > 1 ? received[0] : undefined);
-      reply(payload.success ? respond(payload.data) : failed('INVALID_PAYLOAD'));
+      if (!payload.success) return reply(failed('INVALID_PAYLOAD'));
+      const answer = respond(payload.data);
+      // Only a flag waits for the database. Everything else answers at once.
+      if (answer instanceof Promise) answer.then(reply, fail);
+      else reply(answer);
     } catch (error) {
-      logError(event, error);
-      reply(emptyReplySchema.parse(failed('SERVER_ERROR')));
+      fail(error);
     }
   });
 }

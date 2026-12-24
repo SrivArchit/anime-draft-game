@@ -2,33 +2,8 @@
 // weights, token hashes and the deck.
 
 import assert from 'node:assert/strict';
-import { attributes } from '../../src/config/game.ts';
-import { codeOf, comeBack, done, drop, enter, firstOf, lastState, makeRoom, playerIn, type Player } from './players.ts';
-import { socketTest, type World } from './socketTest.ts';
-
-/** The player whose turn it is picks their first free attribute, until the match ends. */
-async function playToTheEnd(world: World, players: Player[]): Promise<void> {
-  const { roomCode } = firstOf(players).session;
-  for (;;) {
-    const match = world.server.rooms.findRoom(roomCode)?.match;
-    const turn = match?.turn;
-    if (!match || !turn) break;
-    const player = players.find(({ session }) => session.playerId === turn.playerId);
-    assert.ok(player, 'the player whose turn it is has no connection in this test');
-    const filled = match.selections.filter((pick) => pick.playerId === turn.playerId).map((pick) => pick.attributeKey);
-    const attributeKey = attributes.find(({ key }) => !filled.includes(key))?.key ?? '';
-    assert.deepEqual(await player.client.ask('select_attribute', { turnId: turn.turnId, attributeKey }), done);
-  }
-  for (const { client } of players) if (client.isConnected()) await client.flush();
-}
-
-async function finishMatch(world: World, ...names: string[]) {
-  const table = await makeRoom(world, ...(names as [string, ...string[]]));
-  assert.deepEqual(await table.host.client.ask('start_game'), done);
-  await playToTheEnd(world, table.players);
-  assert.equal(lastState(table.host).status, 'finished');
-  return table;
-}
+import { codeOf, comeBack, done, drop, enter, finishMatch, firstOf, lastState, playerIn, playToTheEnd, type Player } from './players.ts';
+import { socketTest } from './socketTest.ts';
 
 const getReady = async ({ client }: Player, ready = true) => assert.deepEqual(await client.ask('set_rematch_ready', { ready }), done);
 

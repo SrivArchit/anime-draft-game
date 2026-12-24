@@ -6,6 +6,7 @@ import { Server } from 'socket.io';
 import { attributes as configuredAttributes, limits as configuredLimits, roomTimes, type Attribute, type Limits } from '../config/game.ts';
 import type { RandomInt } from '../domain/match.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
+import type { FlagStore } from '../persistence/flagStore.ts';
 import type { MatchSaver } from '../rooms/matchSaver.ts';
 import { buildRoomState } from '../rooms/publicView.ts';
 import type { Room } from '../rooms/room.ts';
@@ -18,6 +19,7 @@ import { createAddressLimiter, createCounter } from './rateLimiter.ts';
 type SocketServerOptions = {
   catalogue: CharacterCatalogue;
   saver: MatchSaver;
+  flags: FlagStore;
   /** Null means that no proxy is trusted. */
   trustedProxies: BlockList | null;
   // Tests replace these. The real server uses the defaults.
@@ -48,6 +50,7 @@ export function createSocketServer(
   {
     catalogue,
     saver,
+    flags,
     trustedProxies,
     attributes = configuredAttributes,
     now = Date.now,
@@ -138,6 +141,8 @@ export function createSocketServer(
       allowEvent: createCounter(limits.eventsPerConnection, now).allow,
       allowNewRoom: () => newRooms.allow(address),
       allowJoin: () => joins.allow(address),
+      flags,
+      now,
     });
   });
 

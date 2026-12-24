@@ -326,7 +326,7 @@ Three details are easy to miss:
 
 ## Database schema
 
-Two collections are enough: `characters` and `games`. Fields marked PRIVATE never leave the server.
+Three collections: `characters`, `games` and `flags`. Fields marked PRIVATE never leave the server.
 
 ### characters
 
@@ -527,6 +527,26 @@ The turn holds the whole character, not only its ID. Otherwise, importing charac
 - Before a rematch saves anything, the finished match is written as it ended. If that write fails, it's tried again first, and the rematch's saves wait behind it. Otherwise a failed last save could leave MongoDB with two live matches for one code, which the index refuses.
 - A strict schema checks every record. The log gets only the room code and the error's name and code, or the name of the bad field. MongoDB's own messages can contain the whole match.
 
+### flags
+
+"This feels wrong" about one pick. See [This feels wrong](#this-feels-wrong).
+
+```js
+{
+  characterId: "12",                 // the character's Id, as in the sheet
+  attributeKey: "speed",
+  direction: "worse",                // better | worse
+  gameId: "g_5tYk2mQx1Zb8fKaP",      // the match
+  turnId: 14,                        // the pick within the match
+  seat: 0,                           // the seat of the player who flagged it
+  flaggedAt: Date
+}
+```
+
+- No names. The seat says which player of the match it was, without saying who.
+- The pick is named by its turn as well as its character and attribute, because one character can be dealt twice in a long match and taken for the same attribute both times.
+- Flags are kept apart from `games`, so a flag never changes a saved match or its version.
+
 ### Indexes
 
 | Collection | Index | Purpose |
@@ -534,6 +554,7 @@ The turn holds the whole character, not only its ID. Otherwise, importing charac
 | `characters` | `slug`, unique | Stops duplicate characters and makes seeding repeatable |
 | `games` | `roomCode`, unique, only where `status` is `in_progress` | Stops two live matches sharing a code, while old codes stay reusable |
 | `games` | `expiresAt`, TTL | Deletes old matches automatically |
+| `flags` | `gameId`, `turnId`, `seat`, unique | One flag per player per pick. A second one replaces the first. |
 
 There is no index on `anime`, because all characters are read once at startup.
 
@@ -547,7 +568,7 @@ There is no index on `anime`, because all characters are read once at startup.
 
 ## Socket.IO event contract
 
-Clients can send nine events, and the server sends three.
+Clients can send ten events, and the server sends three.
 
 After connecting, the server takes the player and room from the verified socket. It never trusts a `playerId` or `roomCode` in a later payload.
 
@@ -562,6 +583,7 @@ After connecting, the server takes the player and room from the verified socket.
 | `select_attribute` | Active player | `{ turnId, attributeKey }` | The `completeTurn` checks | `GAME_NOT_ACTIVE`, `TURN_ENDED`, `NOT_YOUR_TURN`, `UNKNOWN_ATTRIBUTE`, `ATTRIBUTE_FILLED` |
 | `set_rematch_ready` | Any player still in the room, on a finished match's results page | `{ ready }` | A finished match with a rematch on offer. Sending the same value twice changes nothing. | `GAME_ALREADY_STARTED`, `GAME_NOT_ACTIVE` |
 | `start_rematch` | Host, on a finished match's results page | `{}` | The host is ready, at least two players are ready and connected, and 10 eligible characters | `GAME_ALREADY_STARTED`, `GAME_NOT_ACTIVE`, `NOT_HOST`, `NOT_READY`, `NOT_ENOUGH_PLAYERS`, `POOL_TOO_SMALL` |
+| `flag_pick` | Any player in the room, while a finished match's results are shown | `{ turnId, direction }`, where `direction` is `better`, `worse`, or `null` to take the flag back | The player is in this match, and the pick was made in it | `NOT_ON_RESULTS`, `UNKNOWN_PICK`, `NOT_SAVED` |
 | `leave_room` | Any player | `{}` | Player is in a room | None |
 | `request_sync` | Any player | `{}` | Player is in a room | None |
 
@@ -707,6 +729,17 @@ The server adds up whole numbers only, so equal profiles always produce a true d
 - **Ranking:** the highest score wins, and exactly equal top scores are a draw. Equal scores share a rank and the next rank is skipped: 1, 1, 3. Forfeited players are listed below the ranking without a score.
 - **Walkover:** the winner is shown without a score or pick labels, because their profile may be incomplete. This applies even when it is full.
 - **Best and weakest pick:** the highest and lowest value of (rating − pool average) × weight. Ties go to the attribute listed first. An average has decimals, so the server compares (rating × `poolSize` − `poolTotals`) × weight instead. The order is the same, and whole numbers keep ties exact. Both fields are PRIVATE, like ratings.
+
+### This feels wrong
+
+On the results page, a player can flag any pick on any team as "Should be better" or "Should be worse".
+
+- **One per player per pick.** Choosing the other direction replaces the flag, and "Take my flag back" deletes it.
+- **Checked by the server:** the player is in the room and in this match, the match has finished and its results are shown, and a pick with that `turnId` was made in it. Anything else is refused, and nothing is saved.
+- **Saved before the reply:** the reply is `{ ok: true, data: {} }` once MongoDB has the flag, or `NOT_SAVED` if it couldn't be written. It never holds a rating, a score or anything about one. Nobody else in the room hears about a flag, and `room_state` doesn't change.
+- **The page remembers its own flags** in `sessionStorage`, for the match on screen, so a refresh shows them again. `room_state` goes to everyone, so it can't say what one player chose.
+- **Never changes a rating by itself.** `npm run flags` writes `server/data/flags.csv`, which git ignores: one row per character and attribute, with Id, name, attribute, how many said better and worse, and from how many matches, most-flagged first. It reads only the flags and the characters' Ids and names, so no rating is read, written or printed. A person reads the file and decides whether to change the sheet.
+- **Requests** count towards the limit of 10 events per second.
 
 ### Universal rating scale
 

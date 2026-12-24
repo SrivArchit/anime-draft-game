@@ -1,6 +1,7 @@
 import {
   createRoomSchema,
   emptyReplySchema,
+  flagPickSchema,
   errorCodeSchema,
   joinRoomSchema,
   leaveRoomSchema,
@@ -261,7 +262,17 @@ test('internal codes are not public error codes', () => {
     rejects(roomReplySchema, { ok: false, error: { code, message: 'No.' } });
   }
   accepts(emptyReplySchema, { ok: false, error: { code: 'TURN_ENDED', message: 'That turn is already over.' } });
-  assert.equal(errorCodeSchema.options.length, 19);
+  assert.equal(errorCodeSchema.options.length, 22);
+});
+
+test('a flag names a pick by its turn, says which way, and holds nothing else', () => {
+  accepts(flagPickSchema, { turnId: 14, direction: 'worse' });
+  accepts(flagPickSchema, { turnId: 14, direction: 'better' });
+  accepts(flagPickSchema, { turnId: 14, direction: null });
+  rejects(flagPickSchema, { turnId: 14 });
+  rejects(flagPickSchema, { turnId: 0, direction: 'worse' });
+  rejects(flagPickSchema, { turnId: 14, direction: 'up' });
+  rejects(flagPickSchema, { turnId: 14, direction: 'worse', rating: 50 });
 });
 
 test('the token is allowed only in the session', () => {

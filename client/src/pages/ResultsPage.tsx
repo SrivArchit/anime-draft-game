@@ -1,5 +1,6 @@
 import type { RoomState } from '@anime-draft/shared';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { FlagDialog } from '../components/FlagDialog.tsx';
 import { PageHeading } from '../components/PageHeading.tsx';
 import { RematchButtons, RematchStatus } from '../components/Rematch.tsx';
 import { ResultCards } from '../components/ResultCards.tsx';
@@ -19,13 +20,16 @@ type ResultsPageProps = {
 
 /** Who won, every score, one player's cards, and the rematch. The winner's cards come first. */
 export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = false }: ResultsPageProps) {
-  const { config } = useRoom();
+  const { config, choices } = useRoom();
   const { ranking, winnerIds } = results;
   // In a draw that you are a part of, your own cards come first.
   const firstId = winnerIds.includes(myId) ? myId : (winnerIds[0] ?? myId);
   const [shownId, setShownId] = useState(firstId);
   const [hasChosen, setHasChosen] = useState(false);
+  const [flagging, setFlagging] = useState<RoomState['selections'][number] | null>(null);
+  const flagDialog = useRef<HTMLDialogElement>(null);
 
+  const teamOf = (id: string) => (id === myId ? 'your team' : `${nameOf(id)}’s team`);
   const nameOf = (id: string) => (id === myId ? 'You' : (state.players.find(({ playerId }) => playerId === id)?.username ?? 'Unknown player'));
   const kanjiOf = (key: string) => config?.attributes.find((attribute) => attribute.key === key)?.kanji ?? '';
   const shown = ranking.find(({ playerId }) => playerId === shownId);
@@ -87,7 +91,15 @@ export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = fa
           <h2 className="m-0 mr-2 inline font-body text-[length:inherit] font-bold text-text" aria-live="polite">
             {shownId === myId ? 'Your cards' : `${nameOf(shownId)}’s cards`}
           </h2>
-          <p className="inline">Choose a player to see theirs.</p>
+          {isLeftOut ? (
+            <p className="inline">Choose a player to see theirs.</p>
+          ) : (
+            <p className="inline">
+              {/* A phone has room for one line. Its player buttons already look like buttons. */}
+              <span className="tablet:hidden">Tap a card if it feels wrong.</span>
+              <span className="max-tablet:hidden">Choose a player to see theirs, or a card that feels wrong.</span>
+            </p>
+          )}
         </div>
         {!isDesktop && <RematchStatus {...rematch} />}
       </div>
@@ -100,8 +112,24 @@ export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = fa
           weakestAttribute={shown?.weakestAttribute ?? null}
           kanjiOf={kanjiOf}
           isDealt={hasJustEnded && !hasChosen}
+          flags={choices?.flags}
+          // A player the rematch left behind is no longer in the room, so they can't flag.
+          onChoose={
+            isLeftOut
+              ? undefined
+              : (pick) => {
+                  setFlagging(pick);
+                  flagDialog.current?.showModal();
+                }
+          }
         />
       </div>
+      <FlagDialog
+        ref={flagDialog}
+        pick={flagging}
+        attributeName={state.attributes.find(({ key }) => key === flagging?.attributeKey)?.name ?? ''}
+        team={flagging ? teamOf(flagging.playerId) : ''}
+      />
       <div className="row-start-4 desktop:row-start-3 desktop:flex desktop:items-center desktop:gap-8">
         {isDesktop && <RematchStatus {...rematch} />}
         <div className="desktop:ml-auto desktop:shrink-0">

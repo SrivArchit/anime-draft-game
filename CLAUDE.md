@@ -44,6 +44,7 @@ Read `docs/game-rules.md` before changing game behaviour. It holds the approved 
 - `npm test` runs the tests with Node's built-in test runner. It may take up to 30 seconds
 - `npm run typecheck` checks all three folders
 - `npm run characters:check`, `characters:import` and `characters:sample` handle the character sheet
+- `npm run flags` writes `server/data/flags.csv`: the picks players said feel wrong, most-flagged first. It never reads a rating
 
 Run `npm test` and `npm run typecheck` before saying something is finished.
 

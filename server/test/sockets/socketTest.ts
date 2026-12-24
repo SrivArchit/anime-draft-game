@@ -19,7 +19,7 @@ import { createMatchSaver } from '../../src/rooms/matchSaver.ts';
 import { readProxyList } from '../../src/sockets/clientAddress.ts';
 import { createSocketServer, scheduleWithTimeout } from '../../src/sockets/socketServer.ts';
 import { makeFakeClock, type FakeClock } from '../rooms/fakeClock.ts';
-import { makeFakeCollection } from '../rooms/fakeStores.ts';
+import { makeFakeCollection, makeFakeFlagStore } from '../rooms/fakeStores.ts';
 
 // --- Private numbers that are easy to recognise -------------------------------
 
@@ -156,6 +156,8 @@ export type World = {
   visit: (path: string) => Promise<HttpReply>;
   /** The stored copy of a room's match. */
   findSaved: (roomCode: string) => SavedMatch | undefined;
+  /** "This feels wrong", as saved. `failNext` makes the next saves fail. */
+  flags: ReturnType<typeof makeFakeFlagStore>;
   /** What the server logged as an error. A test that expects errors must empty this list. */
   errors: string[];
   warnings: string[];
@@ -213,9 +215,10 @@ export function socketTest(name: string, run: (world: World) => Promise<void>, t
     const { collection, find, documents } = makeFakeCollection();
     const store = createMongoMatchStore(collection);
     const saver = createMatchSaver({ store, now: () => clock.now, schedule: scheduleWithTimeout });
+    const flags = makeFakeFlagStore();
     const trustedProxies = trustedProxy === undefined ? null : readProxyList(trustedProxy);
     const time = { now: () => clock.now, schedule: clock.schedule };
-    const options = { ...numbers, saver, ...time, randomInt, limits, trustedProxies };
+    const options = { ...numbers, saver, flags: flags.store, ...time, randomInt, limits, trustedProxies };
     const server = createSocketServer(httpServer, buildState ? { ...options, buildState } : options);
     await new Promise<void>((resolve) => httpServer.listen(0, resolve));
     const url = `http://localhost:${(httpServer.address() as AddressInfo).port}`;
@@ -246,6 +249,7 @@ export function socketTest(name: string, run: (world: World) => Promise<void>, t
         errors,
         warnings,
         findSaved: (roomCode) => find(server.rooms.findRoom(roomCode)?.gameId ?? ''),
+        flags,
         repeatRandomNumbers: () => void (isRepeating = true),
         breakNextRandomNumber: (text = 'broken on purpose') => void (errorText = text),
       });

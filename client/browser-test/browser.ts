@@ -102,7 +102,8 @@ export async function startGameServer({ isPhoneMode = false } = {}) {
     await kill();
     await rm(folder, { recursive: true, force: true, maxRetries: 5 });
   });
-  return { start, kill };
+  /** `folder` holds what the server saved: its matches, and the flags in flags.json. */
+  return { start, kill, folder };
 }
 
 export async function startChrome() {
@@ -248,6 +249,42 @@ export async function resize(page: Page, width: number, height: number): Promise
     await nextFrame();
     await nextFrame();
   }, [width, height] as const);
+}
+
+// --- What the server sent ------------------------------------------------------
+
+/** Keys that only the server may know. The server's own tests also check every number. */
+const privateKeys = ['rating', 'ratings', 'ratingVersion', 'weight', 'weights', 'tokenHash', 'deck', 'recentlyDealt'];
+
+/** Keeps every message that the page gets from the server, also after a reload. Call it before the page opens. */
+export function recordMessages(page: Page, received: string[]): void {
+  page.on('websocket', (socket) => socket.on('framereceived', ({ payload }) => void received.push(String(payload))));
+}
+
+/** Socket.IO puts a number before the JSON: 42 for an event, 43 and an ID for a reply. */
+export function readMessages(received: string[]): { kind: 'event' | 'reply'; content: unknown[] }[] {
+  return received.flatMap((message) => {
+    const [, type, json] = /^4(\d)\d*(.*)$/s.exec(message) ?? [];
+    if (!json || (type !== '2' && type !== '3')) return [];
+    return [{ kind: type === '2' ? 'event' : 'reply', content: JSON.parse(json) as unknown[] }];
+  });
+}
+
+/** No message to the browser holds a key that only the server may know. */
+export function checkNoPrivateKeys(received: string[], fewest = 100): void {
+  assert.ok(received.length >= fewest, `only ${received.length} messages`);
+  const found = new Set<string>();
+  const walk = (value: unknown): void => {
+    if (Array.isArray(value)) value.forEach(walk);
+    else if (value && typeof value === 'object') {
+      for (const [key, inner] of Object.entries(value)) {
+        if (privateKeys.includes(key)) found.add(key);
+        walk(inner);
+      }
+    }
+  };
+  for (const { content } of readMessages(received)) walk(content);
+  assert.deepEqual([...found], [], 'LEAK CHECK: the browser got a private key');
 }
 
 export async function noSidewaysScroll(page: Page): Promise<void> {

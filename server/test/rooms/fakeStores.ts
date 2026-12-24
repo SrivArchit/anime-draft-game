@@ -1,5 +1,6 @@
 // Stand-ins for the database, so no test needs a real one.
 
+import type { Flag, FlagKey, FlagStore } from '../../src/persistence/flagStore.ts';
 import type { GamesCollection } from '../../src/persistence/matchStore.ts';
 import type { SavedMatch } from '../../src/persistence/savedMatch.ts';
 import type { MatchSaver, MatchStore } from '../../src/rooms/matchSaver.ts';
@@ -12,6 +13,35 @@ export const noSaver: MatchSaver = {
   abandon: () => {},
   saveAll: async () => {},
 };
+
+/** Named like the class that every MongoDB error is based on, so the log treats it as one. */
+class MongoError extends Error {}
+
+/** Keeps flags in a list, one per player per pick, as MongoDB's unique index does. */
+export function makeFakeFlagStore() {
+  const flags: Flag[] = [];
+  let failures = 0;
+  const isSamePick = (flag: Flag, { gameId, turnId, seat }: FlagKey) => flag.gameId === gameId && flag.turnId === turnId && flag.seat === seat;
+  const fail = () => {
+    if (failures === 0) return;
+    failures -= 1;
+    throw Object.assign(new MongoError('the database is down on purpose'), { name: 'MongoNetworkError' });
+  };
+  const store: FlagStore = {
+    async save(flag) {
+      fail();
+      const index = flags.findIndex((other) => isSamePick(other, flag));
+      if (index === -1) flags.push(structuredClone(flag));
+      else flags[index] = structuredClone(flag);
+    },
+    async remove(key) {
+      fail();
+      const index = flags.findIndex((other) => isSamePick(other, key));
+      if (index !== -1) flags.splice(index, 1);
+    },
+  };
+  return { store, flags, failNext: (times = 1) => void (failures = times) };
+}
 
 /** One request to the database. The test decides when and how it ends. */
 export type Request<T> = { details: T; finish: () => void; fail: (error: Error) => void };

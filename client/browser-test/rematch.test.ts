@@ -6,7 +6,22 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import type { BrowserContext, Page } from 'playwright-core';
 import { attributes } from '../../server/src/config/game.ts';
-import { button, countPicks, findActive, heading, pickSection, resize, sees, startChrome, startGameServer, startPage, until, waitForPicks } from './browser.ts';
+import {
+  button,
+  checkNoPrivateKeys,
+  countPicks,
+  findActive,
+  heading,
+  pickSection,
+  recordMessages,
+  resize,
+  sees,
+  startChrome,
+  startGameServer,
+  startPage,
+  until,
+  waitForPicks,
+} from './browser.ts';
 
 const game = await startGameServer();
 const gamePort = await game.start();
@@ -17,8 +32,6 @@ const limit = { timeout: 240_000 };
 const themeName = 'soft-2-lofi-night';
 /** The theme's level in a match. */
 const matchLevel = 0.28;
-/** Keys that only the server may know. The server's own tests also check every number. */
-const privateKeys = ['rating', 'ratings', 'ratingVersion', 'weight', 'weights', 'tokenHash', 'deck', 'recentlyDealt'];
 
 afterEach(() => assert.deepEqual(problems.splice(0), [], 'the browser console has errors'));
 
@@ -49,7 +62,7 @@ async function openPlayer(name: string, { address = home, hasSound = false } = {
   const window = await openWindow({ hasSound });
   await window.addInitScript(keepSounds);
   const page = await window.newPage();
-  page.on('websocket', (socket) => socket.on('framereceived', ({ payload }) => void received.push(String(payload))));
+  recordMessages(page, received);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(address);
   await page.getByLabel('Your name').fill(name);
@@ -88,26 +101,6 @@ async function playToEnd(pages: Page[]): Promise<void> {
 /** On a player's own page, their button says "You". */
 const isReadyOn = (page: Page, name: string) => page.locator(`button[data-name="${name}"][data-ready]`).count().then((found) => found === 1);
 const status = (page: Page) => page.getByRole('region', { name: 'Rematch' }).getByRole('status');
-
-/** No message to the browser holds a key that only the server may know. */
-function checkReceived(): void {
-  assert.ok(received.length > 100, `only ${received.length} messages`);
-  const found = new Set<string>();
-  const walk = (value: unknown): void => {
-    if (Array.isArray(value)) value.forEach(walk);
-    else if (value && typeof value === 'object') {
-      for (const [key, inner] of Object.entries(value)) {
-        if (privateKeys.includes(key)) found.add(key);
-        walk(inner);
-      }
-    }
-  };
-  for (const message of received) {
-    const json = message.replace(/^\d+/, ''); // socket.io puts a number before the JSON
-    if (json.startsWith('[') || json.startsWith('{')) walk(JSON.parse(json));
-  }
-  assert.deepEqual([...found], [], 'LEAK CHECK: the browser got a private key');
-}
 
 test('three players: Play again live, a reload while ready, the next match, a rematch without one of them, and another', limit, async () => {
   received.length = 0;
@@ -186,7 +179,7 @@ test('three players: Play again live, a reload while ready, the next match, a re
   assert.equal(endings.length, 2, 'one ending for each match');
   assert.equal(await count(archit.page, themeName), 1, 'the theme still started once');
 
-  checkReceived();
+  checkNoPrivateKeys(received);
   for (const { window } of [archit, rin, kabir]) await window.close();
 });
 

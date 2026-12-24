@@ -28,6 +28,7 @@ import {
 import { findPlayer, type ActionResult, type Match, type RandomInt, type RuleErrorCode } from '../domain/match.ts';
 import { completeTurn, startMatch } from '../domain/turns.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
+import type { Flag } from '../persistence/flagStore.ts';
 import { hashToken, makeGameId, makePlayerId, makeRoomCode, makeToken, tokenMatches } from './identity.ts';
 import type { MatchSaver } from './matchSaver.ts';
 import type { Room, RoomPlayer } from './room.ts';
@@ -62,6 +63,9 @@ export type Member = { roomCode: string; playerId: string };
 type Failure = { ok: false; code: ErrorCode };
 export type EnterResult = { ok: true; session: Session; room: Room } | Failure;
 export type RoomResult = { ok: true } | Failure;
+/** Which pick a flag is about, and who flagged it. The caller adds the direction and the time. */
+export type PickToFlag = Omit<Flag, 'direction' | 'flaggedAt'>;
+export type FlagResult = { ok: true; pick: PickToFlag } | Failure;
 /** A player who can't come back gets session_ended with the reason. */
 export type ReconnectResult = { ok: true; room: Room } | { ok: false; reason: 'INVALID_SESSION' | 'FORFEITED' };
 
@@ -259,6 +263,24 @@ export function createRoomService(options: RoomServiceOptions) {
     if (leftOut.length > 0) events.leftOut(room, leftOut);
     announceChange(room);
     return done;
+  }
+
+  /**
+   * "This feels wrong" about a pick, on the results page. Checks that the player was in
+   * the match and that the pick was really made. Changes nothing: flags are kept apart
+   * from the match, and never reach a rating by themselves.
+   */
+  function findPickToFlag(member: Member, turnId: number): FlagResult {
+    const room = findRoomOf(member);
+    if (!room) return refuse('NOT_IN_ROOM');
+    const { match, gameId } = room;
+    if (!match || match.status !== 'finished' || gameId === null) return refuse('NOT_ON_RESULTS');
+    const player = findPlayer(match, member.playerId);
+    if (player.status !== 'active') return refuse('NOT_ON_RESULTS');
+    const pick = match.selections.find((selection) => selection.turnId === turnId);
+    if (!pick) return refuse('UNKNOWN_PICK');
+    const { character, attributeKey } = pick;
+    return { ok: true, pick: { characterId: character.characterId, attributeKey, gameId, turnId, seat: player.seat } };
   }
 
   function selectAttribute(member: Member, { turnId, attributeKey }: SelectAttribute): RoomResult {
@@ -592,6 +614,7 @@ export function createRoomService(options: RoomServiceOptions) {
     startGame,
     setRematchReady,
     startRematch,
+    findPickToFlag,
     selectAttribute,
     leaveRoom,
     dropPlayer,

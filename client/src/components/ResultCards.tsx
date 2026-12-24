@@ -1,4 +1,4 @@
-import type { RoomState } from '@anime-draft/shared';
+import type { FlagDirection, RoomState } from '@anime-draft/shared';
 import { useLayoutEffect, useRef, type CSSProperties } from 'react';
 import { useIsStill } from '../scene/useMedia.ts';
 import { CardBack } from './CardBack.tsx';
@@ -18,10 +18,16 @@ type ResultCardsProps = {
   kanjiOf: (key: string) => string;
   /** Deals the cards one by one. Otherwise they only fade in, for another player's cards. */
   isDealt: boolean;
+  /** This player's flags, by turn. */
+  flags?: Record<number, FlagDirection>;
+  /** With this, each card is a button that asks whether the pick feels wrong. */
+  onChoose?: (pick: Pick) => void;
 };
 
+type Pick = RoomState['selections'][number];
+
 /** One player's finished build: a card for each attribute. Give it a new key for every player. */
-export function ResultCards({ state, playerId, bestAttribute, weakestAttribute, kanjiOf, isDealt }: ResultCardsProps) {
+export function ResultCards({ state, playerId, bestAttribute, weakestAttribute, kanjiOf, isDealt, flags = {}, onChoose }: ResultCardsProps) {
   const list = useRef<HTMLUListElement>(null);
   const isStill = useIsStill();
 
@@ -58,7 +64,22 @@ export function ResultCards({ state, playerId, bestAttribute, weakestAttribute, 
             <div className="grid size-full place-items-center">
               <div data-dealt className="relative h-full w-full desktop:h-[min(100cqh,190cqw)] perspective-[900px]">
                 <div data-front className="relative size-full">
-                  {pick ? (
+                  {pick && onChoose ? (
+                    <button
+                      type="button"
+                      aria-haspopup="dialog"
+                      aria-label={describeCard(name, pick, flags[pick.turnId])}
+                      onClick={() => onChoose(pick)}
+                      className="group m-0 block size-full cursor-pointer border-0 bg-transparent p-0 text-left text-text"
+                    >
+                      <FilledSlot
+                        name={name}
+                        pick={pick}
+                        className="border-line-2 group-hover:border-highlight group-focus-visible:border-highlight"
+                        badge={<FlagBadge direction={flags[pick.turnId]} />}
+                      />
+                    </button>
+                  ) : pick ? (
                     <FilledSlot name={name} pick={pick} className="border-line-2" />
                   ) : (
                     <div className={`${slot} relative size-full border-mute bg-bg-2`}>
@@ -82,6 +103,27 @@ export function ResultCards({ state, playerId, bestAttribute, weakestAttribute, 
         );
       })}
     </ul>
+  );
+}
+
+/** What a screen reader says for a card that can be flagged. */
+function describeCard(attributeName: string, { character, source }: Pick, flag: FlagDirection | undefined): string {
+  const byServer = source === 'auto' ? ' (picked by the server)' : '';
+  const flagged = flag ? `. Your flag: should be ${flag}` : '';
+  return `${attributeName}: ${character.name}${byServer}${flagged}. Does it feel wrong?`;
+}
+
+/** The player's own flag on a pick: an arrow, and a word where the card is wide enough. */
+function FlagBadge({ direction }: { direction: FlagDirection | undefined }) {
+  if (!direction) return null;
+  const isBetter = direction === 'better';
+  return (
+    <span className="absolute bottom-0 left-0 bg-highlight px-1.5 py-0.5 text-[13px] leading-tight font-bold text-bg">
+      <span aria-hidden>
+        {isBetter ? '↑' : '↓'}
+        <span className="hidden @min-[108px]:inline"> {isBetter ? 'Better' : 'Worse'}</span>
+      </span>
+    </span>
   );
 }
 

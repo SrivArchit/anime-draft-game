@@ -235,3 +235,40 @@ test('a notice keeps the name of a player who has left, and goes away after the 
   server.send('room_state', stateOf(3));
   assert.equal(store.read().notice, null);
 });
+
+test('a flag is kept once the server saved it, survives a refresh, and a rematch starts with none', async () => {
+  const { storage, server, store } = setUp({ saved: true });
+  server.connect();
+  server.send('room_state', stateOf(5, { matchNumber: 1 }));
+  const flags = () => store.read().choices?.flags;
+
+  const flagging = store.actions.flagPick(7, 'worse');
+  assert.deepEqual(server.sent.at(-1)?.payload, { turnId: 7, direction: 'worse' });
+  server.answer(ok);
+  assert.deepEqual(await flagging, { ok: true });
+  const refused = store.actions.flagPick(8, 'better');
+  server.answer({ ok: false, error: { code: 'NOT_SAVED', message: 'That wasn’t saved. Try again.' } });
+  assert.equal((await refused).ok, false);
+  assert.deepEqual(flags(), { 7: 'worse' }, 'only what the server saved');
+
+  // A refresh: a new store with the same tab's storage.
+  const again = createRoomStore({ ...optionsWith(storage, server), inviteCode: '' });
+  server.send('room_state', stateOf(5, { matchNumber: 1 }));
+  assert.deepEqual(again.read().choices?.flags, { 7: 'worse' });
+
+  // Taking it back, then a rematch.
+  const takingBack = again.actions.flagPick(7, null);
+  server.answer(ok);
+  await takingBack;
+  assert.deepEqual(again.read().choices?.flags, {});
+  void again.actions.flagPick(3, 'better');
+  server.send('room_state', stateOf(6, { matchNumber: 2 }));
+  server.answer(ok); // the reply came after the rematch started, so it belongs to no match on screen
+  await Promise.resolve();
+  assert.deepEqual(again.read().choices?.flags, {});
+  assert.equal(again.read().choices?.matchNumber, 2);
+});
+
+function optionsWith(storage: Storage, server: ReturnType<typeof makeServer>): RoomStoreOptions {
+  return { socket: server.socket, storage, inviteCode: '', loadConfig: async () => ({}) as PublicConfig, showPath: () => {}, now: () => 0 };
+}
