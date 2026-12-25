@@ -1,5 +1,6 @@
-// The draft's slots and the lobby's cards in real Chrome, with made-up rooms from a
-// stand-in server. These check sizes that the screenshots don't cover.
+// The draft's slots, the build rows' small cells, the lobby's cards, and the vote in real
+// Chrome, with made-up rooms from a stand-in server. These check sizes that the screenshots
+// don't cover.
 
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -51,7 +52,8 @@ async function openRoom(screenName: string, count: number): Promise<Page> {
   await page.addInitScript((saved) => sessionStorage.setItem('anime-draft-session', saved), session);
   await page.goto(home);
   // "Returning to your seat…" shows until the room arrives, so wait for the room's own page.
-  const headings: Partial<Record<string, string>> = { lobby: 'Lobby', in_progress: 'Draft', voting: 'Who do you think won?' };
+  const draft = screen.state.settings.mode === 'mega-draft' ? 'Mega draft' : 'Draft';
+  const headings: Partial<Record<string, string>> = { lobby: 'Lobby', in_progress: draft, voting: 'Who do you think won?' };
   const heading = headings[screen.state.status];
   const pageHeading = page.getByRole('heading', { level: 1 });
   await (heading ? page.getByRole('heading', { level: 1, name: heading, exact: true }) : pageHeading.filter({ hasNotText: 'Returning to your seat' })).waitFor();
@@ -137,6 +139,67 @@ for (const [screenName, about] of [
     });
   }
 }
+
+// --- The build rows' small cells ----------------------------------------------------
+
+/**
+ * What is wrong with the small cells of the build rows at this size, and how many show the
+ * kanji. Empty when all is well. An empty cell shows its short label, inside the cell. Only a
+ * cell under 25px, too narrow for three letters in 13px, shows the kanji in its place.
+ */
+const findCellProblems = (page: Page) =>
+  page.evaluate(() => {
+    const problems: string[] = [];
+    const isShown = (element: Element | null) => element !== null && element.checkVisibility() && element.getBoundingClientRect().width > 0;
+    const labels = [...document.querySelectorAll('[data-short]')];
+    let kanji = 0;
+    for (const label of labels) {
+      const name = label.textContent ?? '';
+      const cell = label.parentElement!.getBoundingClientRect();
+      if (name === '') problems.push('an empty cell without its short label');
+      if (isShown(label) === isShown(label.nextElementSibling)) problems.push(`"${name}" and its kanji both ${isShown(label) ? 'show' : 'hide'}`);
+      if (!isShown(label)) {
+        kanji += 1;
+        if (cell.width >= 25) problems.push(`a kanji in place of "${name}" in a ${cell.width.toFixed(1)}px cell`);
+        continue;
+      }
+      // The letters themselves: a range measures the text, not the box around it.
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      const letters = range.getBoundingClientRect();
+      if (letters.left < cell.left - 0.5 || letters.right > cell.right + 0.5) problems.push(`"${name}" is ${letters.width.toFixed(1)}px wide in a ${cell.width.toFixed(1)}px cell`);
+      const size = parseFloat(getComputedStyle(label).fontSize);
+      if (size < 13) problems.push(`"${name}" is ${size}px`);
+    }
+    return { problems: [...new Set(problems)], kanji, cells: labels.length };
+  });
+
+test('the build rows name every empty attribute with its short label, from phones to laptops, in every mode', limit, async () => {
+  const sizes = [
+    ...[[360, 640], [390, 664], [390, 844], [430, 932], [620, 1000], [768, 1024], [820, 1180]],
+    ...[[1024, 768], [1024, 600], [1100, 800], [1280, 720], [1280, 800], [1366, 768], [1528, 732], [1920, 1080]],
+    // Phones held sideways.
+    ...[[740, 360], [812, 375], [844, 390], [915, 412]],
+  ] as const;
+  // The smallest phones held sideways have no room for three letters in a Normal draft's or a
+  // Team duel's rows, so the kanji may stay there. A Mega draft's rows are wider.
+  const smallest = [[667, 325], [640, 360]] as const;
+  for (const count of [10, 9, 8]) {
+    for (const screen of ['draft-friend', 'draft-team-other', 'mega-friend', 'mega-team-other']) {
+      const page = await openRoom(screen, count);
+      for (const [width, height] of [...sizes, ...smallest]) {
+        await resize(page, width, height);
+        const where = `${screen} with ${count} attributes at ${width} x ${height}`;
+        const { problems, kanji, cells } = await findCellProblems(page);
+        assert.deepEqual(problems, [], where);
+        assert.ok(cells > 0, `no empty cells in ${where}`);
+        const mayKeepKanji = !screen.startsWith('mega') && smallest.some((size) => size[0] === width && size[1] === height);
+        if (!mayKeepKanji) assert.equal(kanji, 0, `kanji in place of short labels in ${where}`);
+      }
+      await page.context().close();
+    }
+  }
+});
 
 // --- The lobby's cards -------------------------------------------------------------
 

@@ -4,7 +4,7 @@ import { landingMark } from './Flight.tsx';
 import { PlayerStatus } from './PlayerStatus.tsx';
 import { buildKey, hasTeams, namesOf, playersOf, teamOf, teams } from './teams.ts';
 
-type FriendsProps = { state: RoomState; myId: string; kanjiOf: (key: string) => string };
+type FriendsProps = { state: RoomState; myId: string; kanjiOf: (key: string) => string; shortOf: (key: string) => string };
 type Player = RoomState['players'][number];
 
 const isHere = ({ status, connection }: Player): boolean => status === 'active' && connection === 'connected';
@@ -16,7 +16,7 @@ type Row = { key: string; name: string; builders: Player[]; isTeam: boolean };
  * What everyone else has picked so far: one row for each friend, with a small cell for each
  * attribute. In a Team duel, one row for the other team, named by its number and players.
  */
-export function Friends({ state, myId, kanjiOf }: FriendsProps) {
+export function Friends({ state, myId, kanjiOf, shortOf }: FriendsProps) {
   const { players } = state;
   const myTeam = teamOf(state, myId);
   const rows: Row[] = hasTeams(state)
@@ -33,7 +33,7 @@ export function Friends({ state, myId, kanjiOf }: FriendsProps) {
     <section aria-label={title} className="bg-card py-1.5 short:py-1 desktop:max-w-[460px] desktop:py-2">
       <h2 className="sr-only">{title}</h2>
       {rows.map((row) => (
-        <FriendRow key={row.key} state={state} row={row} kanjiOf={kanjiOf} />
+        <FriendRow key={row.key} state={state} row={row} kanjiOf={kanjiOf} shortOf={shortOf} />
       ))}
     </section>
   );
@@ -43,18 +43,20 @@ export function Friends({ state, myId, kanjiOf }: FriendsProps) {
  * In a Mega draft below a laptop's width: your own build, or your team's, as one row like a
  * friend's. The open cards take the room that the slots have in the other modes.
  */
-export function OwnBuild({ state, myId, kanjiOf }: FriendsProps) {
+export function OwnBuild({ state, myId, kanjiOf, shortOf }: FriendsProps) {
   const myTeam = teamOf(state, myId);
   const builders = myTeam === null ? state.players.filter(({ playerId }) => playerId === myId) : playersOf(state, myTeam);
   const name = myTeam === null ? 'Your build' : `Your team · ${namesOf(builders)}`;
   return (
     <div className="bg-card py-1.5 short:py-1">
-      <FriendRow state={state} row={{ key: buildKey(state, myId), name, builders, isTeam: myTeam !== null }} kanjiOf={kanjiOf} />
+      <FriendRow state={state} row={{ key: buildKey(state, myId), name, builders, isTeam: myTeam !== null }} kanjiOf={kanjiOf} shortOf={shortOf} />
     </div>
   );
 }
 
-function FriendRow({ state, row, kanjiOf }: { state: RoomState; row: Row; kanjiOf: FriendsProps['kanjiOf'] }) {
+type FriendRowProps = { state: RoomState; row: Row; kanjiOf: (key: string) => string; shortOf: (key: string) => string };
+
+function FriendRow({ state, row, kanjiOf, shortOf }: FriendRowProps) {
   const { attributes, selections, turn } = state;
   const { name, builders, isTeam } = row;
   const builderIds = builders.map(({ playerId }) => playerId);
@@ -91,7 +93,7 @@ function FriendRow({ state, row, kanjiOf }: { state: RoomState; row: Row; kanjiO
       </div>
       {/* Only the pictures fade when someone is out. Their name and "Forfeited" must stay easy to read. */}
       <ul
-        className={`grid auto-cols-[minmax(0,1fr)] grid-flow-col gap-[3px] desktop:gap-1 ${builders.every(({ status }) => status === 'forfeited') ? 'opacity-50' : ''}`}
+        className={`grid auto-cols-[minmax(0,1fr)] grid-flow-col gap-[3px] ${builders.every(({ status }) => status === 'forfeited') ? 'opacity-50' : ''}`}
       >
         {attributes.map(({ key, name: attribute }) => {
           const pick = picks.find(({ attributeKey }) => attributeKey === key);
@@ -105,15 +107,20 @@ function FriendRow({ state, row, kanjiOf }: { state: RoomState; row: Row; kanjiO
               key={key}
               data-landing={landingMark(landing, key)}
               title={text}
-              className={`relative h-[25px] border-b-[3px] tablet:h-[38px] short:h-[clamp(20px,6svh,25px)] bg-bg-2 ${pick ? 'border-purple' : isSuggested ? 'border-text outline-2 -outline-offset-2 outline-text' : 'border-mute'}`}
+              className={`relative h-[25px] border-b-[3px] tablet:h-[38px] short:h-[clamp(20px,6svh,25px)] bg-bg-2 [container-type:inline-size] ${pick ? 'border-purple' : isSuggested ? 'border-text outline-2 -outline-offset-2 outline-text' : 'border-mute'}`}
             >
               <span className="sr-only">{text}</span>
               {pick ? (
                 <CharacterPicture character={pick.character} shape="face" />
               ) : (
-                <span aria-hidden className="grid size-full place-items-center font-display text-[13px] leading-none text-line desktop:text-[17px]">
-                  {kanjiOf(key)}
-                </span>
+                <>
+                  <span aria-hidden data-short className={shortLabel}>
+                    {shortOf(key)}
+                  </span>
+                  <span aria-hidden className={narrowKanji}>
+                    {kanjiOf(key)}
+                  </span>
+                </>
               )}
             </li>
           );
@@ -122,3 +129,12 @@ function FriendRow({ state, row, kanjiOf }: { state: RoomState; row: Row; kanjiO
     </section>
   );
 }
+
+// An empty cell says what the build still needs, with the same short labels as the vote: STR,
+// SPD and so on. The widest, CMB, is 27px in bold 13px. In a cell under 28px the letters sit
+// closer, and under 25px, where even then they wouldn't fit, the cell keeps its kanji. The
+// cell is the container that these sizes measure. Only very narrow rows get under 25px, such as
+// a Normal draft's on the smallest phones held sideways.
+const shortLabel =
+  'grid size-full place-items-center text-[13px] leading-none font-bold whitespace-nowrap text-text-2 [@container(width<28px)]:tracking-[-0.06em] [@container(width<25px)]:hidden';
+const narrowKanji = 'hidden size-full place-items-center font-display text-[13px] leading-none text-line [@container(width<25px)]:grid';

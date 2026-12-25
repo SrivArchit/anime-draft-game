@@ -40,8 +40,9 @@ export function MegaDraftPage({ state, myId }: MegaDraftPageProps) {
   const [chosenId, setChosenId] = useState<string | null>(null);
   const panel = useRef<HTMLDialogElement>(null);
   const statusHeading = useRef<HTMLHeadingElement>(null);
-  // The kanji is only decoration, so it isn't a part of the match. It may still be loading.
+  // The kanji and the short labels aren't a part of the match, so they come from the config. It may still be loading.
   const kanjiOf = (key: string) => config?.attributes.find((attribute) => attribute.key === key)?.kanji ?? '';
+  const shortOf = (key: string) => config?.attributes.find((attribute) => attribute.key === key)?.short ?? '';
   const { turn } = state;
   const chosen = state.openCards?.find(({ characterId }) => characterId === chosenId) ?? null;
   const taker = chosen && takerOf(state, myId, chosen.characterId);
@@ -62,7 +63,7 @@ export function MegaDraftPage({ state, myId }: MegaDraftPageProps) {
           <MegaStatus state={state} myId={myId} chosen={isWide ? placeable : null} isWide={isWide} heading={statusHeading} />
         </div>
         <div data-region="other" className="[grid-area:other] desktop:w-[400px] desktop:max-w-full desktop:justify-self-end">
-          <Friends state={state} myId={myId} kanjiOf={kanjiOf} />
+          <Friends state={state} myId={myId} kanjiOf={kanjiOf} shortOf={shortOf} />
         </div>
         <div data-region="cards" className="min-h-0 [grid-area:cards]">
           <OpenCards state={state} myId={myId} chosenId={isWide ? (shown?.characterId ?? null) : undefined} onChoose={choose} />
@@ -77,7 +78,7 @@ export function MegaDraftPage({ state, myId }: MegaDraftPageProps) {
             // The key gives every turn new buttons, without the last turn's error.
             <Hand key={turn?.turnId ?? 0} state={state} turn={turn} myId={myId} card={isWide ? placeable : null} kanjiOf={kanjiOf} nextFocus={statusHeading} />
           ) : (
-            <OwnBuild state={state} myId={myId} kanjiOf={kanjiOf} />
+            <OwnBuild state={state} myId={myId} kanjiOf={kanjiOf} shortOf={shortOf} />
           )}
         </div>
         {/* Only a laptop has room for it. Elsewhere a screen reader still hears it, and the rows show the same. */}

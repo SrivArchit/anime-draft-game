@@ -19,8 +19,9 @@ type DraftPageProps = { state: RoomState; turn: NonNullable<RoomState['turn']>; 
 export function DraftPage({ state, turn, myId }: DraftPageProps) {
   const { config } = useRoom();
   const turnHeading = useRef<HTMLHeadingElement>(null);
-  // The kanji is only decoration, so it isn't a part of the match. It may still be loading.
+  // The kanji and the short labels aren't a part of the match, so they come from the config. It may still be loading.
   const kanjiOf = (key: string) => config?.attributes.find((attribute) => attribute.key === key)?.kanji ?? '';
+  const shortOf = (key: string) => config?.attributes.find((attribute) => attribute.key === key)?.short ?? '';
   // Normal and Team duel deal a card every turn. A Mega draft has its own page.
   const { character } = turn;
   if (!character) return null;
@@ -46,7 +47,7 @@ export function DraftPage({ state, turn, myId }: DraftPageProps) {
           <News state={state} myId={myId} />
         </div>
         <div data-region="friends" className="[grid-area:friends]">
-          <Friends state={state} myId={myId} kanjiOf={kanjiOf} />
+          <Friends state={state} myId={myId} kanjiOf={kanjiOf} shortOf={shortOf} />
         </div>
       </div>
       <Flights state={state} />
