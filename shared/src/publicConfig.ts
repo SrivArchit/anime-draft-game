@@ -24,22 +24,25 @@ export const publicConfigSchema = z.strictObject({
       characterCount: z.number().int(),
     }),
   ),
-  /** The ways to play, in the order the lobby lists them. The first one is the default. */
   /** Every way to play, in the order the lobby lists them. The first is the default. */
   modes: z.array(
     z.strictObject({
       key: modeKeySchema,
       name: z.string(),
       description: z.string(),
-      /** The lobby's seats: always this many, or null when the host chooses. */
-      seats: z.number().int().nullable(),
+      /** The seat counts the host can choose. With only one, it is fixed. */
+      seats: z.array(z.number().int()).min(1),
+      /** True when a match needs every seat filled by a connected player. */
+      fillsEverySeat: z.boolean(),
       /** Connected players a match needs, at least and at most. */
       minPlayers: z.number().int(),
       maxPlayers: z.number().int(),
-      /** Two teams that each build one character. */
-      hasTeams: z.boolean(),
       /** "Who do you think won?" before the scores. */
       hasVote: z.boolean(),
+      /** A match needs at least this many characters in its chosen anime. */
+      minPool: z.number().int(),
+      /** Mega draft: how long everyone looks at the open cards before the first turn. Null in a mode that deals its cards. */
+      lookSeconds: z.number().int().nullable(),
     }),
   ),
   lobbyOptions: z.strictObject({

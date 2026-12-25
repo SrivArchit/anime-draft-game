@@ -198,6 +198,7 @@ test('a player who forfeits on their own turn hands it to their teammate, with a
   const next = currentTurn(match);
   assert.equal(next.playerId, 'a');
   assert.equal(next.turnId, turn.turnId + 1);
+  assert.ok(next.character && turn.character);
   assert.notEqual(next.character.slug, turn.character.slug);
   assert.equal(match.selections.length, 2, 'b’s turn ended with no pick');
 });
@@ -321,14 +322,14 @@ test('a Team duel has no vote, and a Normal match still has one', () => {
 test('a Team duel starts only with 4 connected players, 2 on each team', () => {
   const { checkStart, teamForNewcomer } = modeOf('team-duel');
   const here = (team: 1 | 2) => ({ team, isConnected: true });
-  assert.equal(checkStart([here(1), here(1), here(2), here(2)]), null);
-  assert.equal(checkStart([here(1), here(1), here(2)]), 'TEAMS_NOT_READY');
-  assert.equal(checkStart([here(1), here(1), here(1), here(2)]), 'TEAMS_NOT_READY');
-  assert.equal(checkStart([here(1), here(1), here(2), { team: 2, isConnected: false }]), 'TEAMS_NOT_READY');
+  assert.equal(checkStart([here(1), here(1), here(2), here(2)], 4), null);
+  assert.equal(checkStart([here(1), here(1), here(2)], 4), 'TEAMS_NOT_READY');
+  assert.equal(checkStart([here(1), here(1), here(1), here(2)], 4), 'TEAMS_NOT_READY');
+  assert.equal(checkStart([here(1), here(1), here(2), { team: 2, isConnected: false }], 4), 'TEAMS_NOT_READY');
 
   // Newcomers fill Team 1 first.
   const taken: (1 | 2)[][] = [[], [1], [1, 1], [1, 1, 2], [1, 2, 2]];
-  assert.deepEqual(taken.map((teams) => teamForNewcomer(teams)), [1, 1, 2, 2, 1]);
+  assert.deepEqual(taken.map((teams) => teamForNewcomer(teams, 2)), [1, 1, 2, 2, 1]);
 
   const wrong = players.map((player) => ({ ...player, team: 1 as const }));
   const setup = { mode: 'team-duel' as const, players: wrong, attributes, pool: [makeCharacter('hero', 1, 1, 1)], turnSeconds: 10 };
@@ -347,10 +348,11 @@ test('a Normal match ignores teams', () => {
 
 test('on the results page, a Team duel can always become Normal, and Normal a Team duel only with exactly 4 players here', () => {
   // The next match's mode, and how many players are still here.
-  assert.deepEqual(rematchModes('team-duel', 4), ['team-duel', 'normal'], 'also with all 4 here');
+  // A Mega draft fits 2 or 4 players, so it joins the list then.
+  assert.deepEqual(rematchModes('team-duel', 4), ['team-duel', 'normal', 'mega-draft'], 'also with all 4 here');
   assert.deepEqual(rematchModes('team-duel', 3), ['team-duel', 'normal']);
   assert.deepEqual(rematchModes('team-duel', 1), ['team-duel', 'normal']);
-  assert.deepEqual(rematchModes('normal', 4), ['normal', 'team-duel']);
+  assert.deepEqual(rematchModes('normal', 4), ['normal', 'team-duel', 'mega-draft']);
   assert.deepEqual(rematchModes('normal', 3), ['normal'], 'a Team duel needs exactly 4');
-  assert.deepEqual(rematchModes('normal', 2), ['normal']);
+  assert.deepEqual(rematchModes('normal', 2), ['normal', 'mega-draft']);
 });

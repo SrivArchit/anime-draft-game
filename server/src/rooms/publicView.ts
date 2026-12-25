@@ -5,7 +5,7 @@
 
 import type { RoomSettings, RoomState } from '@anime-draft/shared';
 import { timing, type Attribute } from '../config/game.ts';
-import { unfilledAttributes, type Match, type MatchPlayer, type Turn } from '../domain/match.ts';
+import { unfilledAttributes, type DraftCharacter, type Match, type MatchPlayer, type Turn } from '../domain/match.ts';
 import { modeOf, rematchModes } from '../domain/modes/index.ts';
 import { countVotes, type Vote } from '../domain/vote.ts';
 import type { Rematch, Room } from './room.ts';
@@ -32,6 +32,8 @@ export function buildRoomState(room: Room, lobbyAttributes: Attribute[], now: nu
       wantsToSwitch,
     })),
     turn: match?.turn ? viewTurn(match, match.turn, now) : null,
+    openCards: match && modeOf(match.mode).cards.from === 'open' ? viewOpenCards(match) : null,
+    look: match ? viewLook(match, now) : null,
     selections: (match?.selections ?? []).map(({ turnId, playerId, attributeKey, character, source }) => ({
       turnId,
       playerId,
@@ -51,9 +53,9 @@ export function buildRoomState(room: Room, lobbyAttributes: Attribute[], now: nu
   };
 }
 
-/** The next match: who is ready, its settings, the modes the host can choose, and in a Team duel its teams. */
+/** The next match: who is ready, its settings, the modes the host can choose, and with teams its teams. */
 function viewRematch({ readyIds, settings, lineup }: Rematch): RoomState['rematch'] {
-  const hasTeams = modeOf(settings.mode).hasTeams;
+  const hasTeams = modeOf(settings.mode).hasTeams(settings.maxPlayers);
   return {
     readyIds: [...readyIds],
     settings: copySettings(settings),
@@ -94,25 +96,44 @@ function statusOf({ status, connection, graceEndsAt }: StatusSource, now: number
   return { status, connection, graceRemainingMs: graceEndsAt === null ? null : Math.max(0, graceEndsAt - now) };
 }
 
+/** The public part of a character: never its ratings. */
+const viewCharacter = ({ slug, name, title, anime, imageUrl }: DraftCharacter) => ({ characterId: slug, name, title, anime, imageUrl });
+
 function viewTurn(match: Match, turn: Turn, now: number): RoomState['turn'] {
-  const { turnId, playerId, character, deadlineAt, pausedRemainingMs, suggestion } = turn;
+  const { turnId, playerId, character, deadlineAt, pausedRemainingMs, suggestion, suggestedCard } = turn;
   const timeLeft = deadlineAt === null ? (pausedRemainingMs ?? 0) : deadlineAt - now;
   return {
     turnId,
     playerId,
-    character: {
-      characterId: character.slug,
-      name: character.name,
-      title: character.title,
-      anime: character.anime,
-      imageUrl: character.imageUrl,
-    },
+    character: character && viewCharacter(character),
     availableAttributes: unfilledAttributes(match, playerId).map(({ key }) => key),
     remainingMs: Math.max(0, timeLeft - timing.turnBufferMs), // players never see the buffer
     paused: deadlineAt === null,
     suggesterIds: modeOf(match.mode).suggestersOf(match, playerId),
     suggestion: suggestion && { playerId: suggestion.playerId, attributeKey: suggestion.attributeKey },
+    suggestedCard: suggestedCard && { playerId: suggestedCard.playerId, characterId: suggestedCard.characterId },
   };
+}
+
+/**
+ * A Mega draft's open cards, in the order they're shown, taken or not. Only these: the rest
+ * of the pool never leaves the server. A taken card comes from its pick, which keeps it even
+ * if it has left the game since.
+ */
+function viewOpenCards({ openCards, pool, selections }: Match): NonNullable<RoomState['openCards']> {
+  return openCards.flatMap((id) => {
+    const inPool = pool.find(({ slug }) => slug === id);
+    if (inPool) return [viewCharacter(inPool)];
+    const taken = selections.find(({ character }) => character.characterId === id)?.character;
+    return taken ? [{ characterId: taken.characterId, name: taken.name, title: taken.title, anime: taken.anime, imageUrl: taken.imageUrl }] : [];
+  });
+}
+
+/** While everyone looks at a Mega draft's cards: the time left, and who takes the first turn. */
+function viewLook(match: Match, now: number): RoomState['look'] {
+  if (match.status !== 'in_progress' || match.lookEndsAt === null) return null;
+  const starter = modeOf(match.mode).nextPlayer(match, null);
+  return { remainingMs: Math.max(0, match.lookEndsAt - now), starterId: starter.playerId };
 }
 
 const viewResults = ({ endReason, winnerIds, ranking, teams }: NonNullable<Match['results']>): RoomState['results'] => ({

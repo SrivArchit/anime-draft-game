@@ -57,6 +57,9 @@ function withoutNewFields(state: Json): Json {
     delete object[key];
   };
   takeOut(copy.settings, 'mode', 'normal');
+  // Open cards are only for a Mega draft.
+  takeOut(copy, 'openCards', null);
+  takeOut(copy, 'look', null);
   for (const player of copy.players) {
     takeOut(player, 'team', null);
     takeOut(player, 'wantsToSwitch', false);
@@ -65,6 +68,7 @@ function withoutNewFields(state: Json): Json {
   if (copy.turn) {
     takeOut(copy.turn, 'suggesterIds', []);
     takeOut(copy.turn, 'suggestion', null);
+    takeOut(copy.turn, 'suggestedCard', null);
   }
   if (copy.results) takeOut(copy.results, 'teams', null);
   if (copy.rematch) {

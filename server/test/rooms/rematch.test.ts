@@ -284,7 +284,7 @@ test('a rematch shuffles the whole pool again, but never starts with the last 5 
   ready(as('Rin'));
   service.startRematch(as('Archit'));
   const { match } = room;
-  assert.ok(match?.turn);
+  assert.ok(match?.turn?.character);
   const dealtFirst = [match.turn.character.slug, ...match.deck].slice(0, freshStart);
   assert.deepEqual(dealtFirst.filter((slug) => lastDealt.includes(slug)), []);
   // Every Naruto character is in the new deck, including the ones dealt last match.
@@ -316,7 +316,7 @@ test('the host can change the rematch\'s anime and turn length, with the lobby\'
   ready(as('Rin'));
   service.startRematch(as('Archit'));
   assert.deepEqual(room.settings, { mode: 'normal', maxPlayers: 4, turnSeconds: 20, animeCategories: ['bleach'] });
-  assert.equal(room.match?.turn?.character.anime, 'Bleach');
+  assert.equal(room.match?.turn?.character?.anime, 'Bleach');
   assert.equal(room.match?.turnMs, 20_000 + timing.turnBufferMs);
 });
 

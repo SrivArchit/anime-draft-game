@@ -44,15 +44,17 @@ export function createApp({ catalogue, isDatabaseConnected, randomInt = cryptoRa
       // Copy fields by name. Spreading the whole attribute would leak its weight.
       attributes: attributes.map(({ key, name, description, kanji, short }) => ({ key, name, description, kanji, short })),
       animeCategories: catalogue.categories,
-      modes: modes.map(({ key, name, description, seats, players, hasTeams, hasVote }) => ({
+      modes: modes.map(({ key, name, description, seats, fillsEverySeat, players, hasVote, minPool, cards }) => ({
         key,
         name,
         description,
-        seats,
+        seats: [...seats],
+        fillsEverySeat,
         minPlayers: players.min,
         maxPlayers: players.max,
-        hasTeams,
         hasVote,
+        minPool,
+        lookSeconds: cards.from === 'open' ? cards.lookSeconds : null,
       })),
       lobbyOptions,
       reconnectSeconds: timing.graceMs / 1_000,

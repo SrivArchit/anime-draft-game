@@ -144,6 +144,7 @@ async function playOnce(world: World): Promise<{ recording: Recording; ranking: 
 
   while ((await look(table)).turn) {
     const { turn, player } = await lookAtTurn(table);
+    assert.ok(turn.character);
     const character = Number(turn.character.characterId.replace('trigun-', ''));
     if (turn.turnId === autoTurn) {
       // The same refused requests in both runs, then the time runs out.

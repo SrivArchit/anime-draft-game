@@ -199,7 +199,8 @@ socketTest('the stored match follows every pick, drop and return', async (world)
 
   const saved = world.findSaved(roomCode);
   assert.deepEqual(saved?.selections.map(({ attributeKey }) => attributeKey), state.selections.map((s) => s.attributeKey));
-  assert.equal(saved?.turn?.character.characterId, state.turn?.character.characterId);
+  assert.ok(state.turn?.character);
+  assert.equal(saved?.turn?.character?.characterId, state.turn.character.characterId);
 });
 
 // --- Two tabs -----------------------------------------------------------------

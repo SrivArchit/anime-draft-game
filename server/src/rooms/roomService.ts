@@ -16,7 +16,9 @@ import {
   type Session,
   type SetRematchReady,
   type SuggestAttribute,
+  type SuggestCard,
   type SwitchTeam,
+  type TakeCard,
   type Team,
   type UpdateLobbySettings,
 } from '@anime-draft/shared';
@@ -31,7 +33,7 @@ import {
 } from '../domain/connection.ts';
 import { findPlayer, type ActionResult, type Match, type RandomInt, type RuleErrorCode } from '../domain/match.ts';
 import { findMode, modeOf, rematchModes, teamSizeOf, type Mode } from '../domain/modes/index.ts';
-import { completeTurn, startMatch, suggestAttribute as suggestToTeammate } from '../domain/turns.ts';
+import { completeTurn, openFirstTurn, startMatch, suggestAttribute as suggestToTeammate, suggestCard as suggestCardToTeammate } from '../domain/turns.ts';
 import { castBallot, isInVote, isVoteOver, shouldHoldVote, startVote, type Vote } from '../domain/vote.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
 import type { Flag } from '../persistence/flagStore.ts';
@@ -82,7 +84,8 @@ type Deadline =
   | { at: number; kind: 'turn'; turnId: number }
   | { at: number; kind: 'countdown'; playerId: string }
   | { at: number; kind: 'host' }
-  | { at: number; kind: 'vote' };
+  | { at: number; kind: 'vote' }
+  | { at: number; kind: 'look' };
 
 const maxRoomCodeTries = 100;
 
@@ -100,7 +103,8 @@ export function createRoomService(options: RoomServiceOptions) {
 
   function createRoom({ username }: CreateRoom): EnterResult {
     const roomCode = findFreeRoomCode();
-    const { player, token } = makePlayer(username, modeOf(lobbyDefaults.mode).teamForNewcomer([]));
+    const mode = modeOf(lobbyDefaults.mode);
+    const { player, token } = makePlayer(username, mode.teamForNewcomer([], teamSizeOf(mode, lobbyDefaults.maxPlayers)));
     const room: Room = {
       roomCode,
       version: 1,
@@ -129,7 +133,11 @@ export function createRoomService(options: RoomServiceOptions) {
     const key = usernameKey(username);
     if (room.players.some((player) => usernameKey(player.username) === key)) return refuse('USERNAME_TAKEN');
 
-    const team = modeOf(room.settings.mode).teamForNewcomer(room.players.map((other) => other.team));
+    const mode = modeOf(room.settings.mode);
+    const team = mode.teamForNewcomer(
+      room.players.map((other) => other.team),
+      teamSizeOf(mode, room.settings.maxPlayers),
+    );
     const { player, token } = makePlayer(username, team);
     room.players.push(player);
     room.lobbyActiveAt = now();
@@ -140,8 +148,9 @@ export function createRoomService(options: RoomServiceOptions) {
 
   /**
    * Changes every setting in the request, or none of them. On the results page it
-   * changes the next match's settings. The rematch has only the players who are ready,
-   * so its seat count stays as it was, and its mode can change only as rematchModes allows.
+   * changes the next match's settings. The rematch has only the players who are ready, and
+   * its mode can change only as rematchModes allows. Its seat count stays as it was, except
+   * in a mode that needs every seat filled: there it is the number of players still here.
    */
   function updateSettings(member: Member, changes: UpdateLobbySettings): RoomResult {
     const room = findRoomOf(member);
@@ -149,21 +158,22 @@ export function createRoomService(options: RoomServiceOptions) {
     if (room.hostId !== member.playerId) return refuse('NOT_HOST');
     const { rematch } = room;
     if (room.match && !rematch) return refuse('GAME_ALREADY_STARTED');
-    if (rematch && changes.maxPlayers !== undefined) return refuse('INVALID_SETTINGS');
 
-    const settings = checkSettings(rematch?.settings ?? room.settings, changes, room.players.length);
+    const current = rematch?.settings ?? room.settings;
+    const settings = rematch ? checkRematchSettings(rematch, changes) : checkSettings(current, changes, room.players.length);
     if (!settings) return refuse('INVALID_SETTINGS');
+    const mode = modeOf(settings.mode);
+    // A new mode, or a Mega draft that becomes 2 against 2 or 1 against 1, makes the teams again.
+    const isNewMode = settings.mode !== current.mode;
+    const hasNewTeams = isNewMode || teamSizeOf(mode, settings.maxPlayers) !== teamSizeOf(mode, current.maxPlayers);
 
     if (rematch) {
-      const allowed = rematchModes(rematch.settings.mode, rematch.lineup.length);
-      if (!allowed.includes(settings.mode)) return refuse('INVALID_SETTINGS');
-      if (settings.mode !== rematch.settings.mode) rematch.lineup = arrangeLineup(room, rematch.lineup, modeOf(settings.mode));
+      if (hasNewTeams) rematch.lineup = arrangeLineup(room, rematch.lineup, mode, settings.maxPlayers);
       rematch.settings = settings;
       rematch.activeAt = now();
     } else {
-      const isNewMode = settings.mode !== room.settings.mode;
       room.settings = settings;
-      if (isNewMode) arrangeTeams(room.players, modeOf(settings.mode));
+      if (hasNewTeams) arrangeTeams(room.players, mode, settings.maxPlayers);
       room.lobbyActiveAt = now();
     }
     announceChange(room);
@@ -174,18 +184,40 @@ export function createRoomService(options: RoomServiceOptions) {
   function checkSettings(current: RoomSettings, changes: UpdateLobbySettings, playerCount: number): RoomSettings | null {
     const mode = findMode(changes.mode ?? current.mode);
     if (!mode) return null;
-    // A mode with a fixed number of seats sets it, and the host can't change it.
-    if (mode.seats !== null && changes.maxPlayers !== undefined && changes.maxPlayers !== mode.seats) return null;
-    const maxPlayers = mode.seats ?? changes.maxPlayers ?? current.maxPlayers;
-    const turnSeconds = changes.turnSeconds ?? current.turnSeconds;
+    const isNewMode = mode.key !== current.mode;
+    // A mode keeps the seat count if it has it. Otherwise it takes the next larger one it
+    // has, so 3 seats become 4 in a Mega draft, and a Team duel always has 4.
+    const keptSeats = mode.seats.includes(current.maxPlayers) ? current.maxPlayers : (mode.seats.find((seats) => seats >= current.maxPlayers) ?? mode.seats.at(-1));
+    const maxPlayers = changes.maxPlayers ?? keptSeats ?? current.maxPlayers;
+    // Choosing a mode can set its turn length, such as 20 seconds for a Mega draft. The host can change it again.
+    const turnSeconds = changes.turnSeconds ?? (isNewMode && mode.turnSeconds !== null ? mode.turnSeconds : current.turnSeconds);
     const chosen = new Set(changes.animeCategories ?? current.animeCategories);
     const known = catalogue.categories.map(({ key }) => key);
 
-    const seatsAreValid = lobbyOptions.maxPlayers.includes(maxPlayers) && maxPlayers >= playerCount;
+    const seatsAreValid = mode.seats.includes(maxPlayers) && maxPlayers >= playerCount;
     const timerIsValid = lobbyOptions.turnSeconds.includes(turnSeconds);
     const categoriesAreValid = chosen.size > 0 && [...chosen].every((key) => known.includes(key));
     if (!seatsAreValid || !timerIsValid || !categoriesAreValid) return null;
     return { mode: mode.key, maxPlayers, turnSeconds, animeCategories: known.filter((key) => chosen.has(key)) };
+  }
+
+  /**
+   * The next match's settings on the results page, or null if they aren't allowed. Its mode
+   * must fit the players still here (see rematchModes). A mode that needs every seat filled
+   * gets as many seats as there are players here, when the host chooses it, and the host can
+   * set that number again later, such as a Mega draft of 2 against 2 with only 2 left.
+   * Every other mode keeps the seat count as it was.
+   */
+  function checkRematchSettings(rematch: Rematch, changes: UpdateLobbySettings): RoomSettings | null {
+    const here = rematch.lineup.length;
+    const mode = findMode(changes.mode ?? rematch.settings.mode);
+    if (!mode) return null;
+    if (changes.maxPlayers !== undefined && (!mode.fillsEverySeat || changes.maxPlayers !== here)) return null;
+    const isNewMode = mode.key !== rematch.settings.mode;
+    const maxPlayers = changes.maxPlayers ?? (isNewMode && mode.fillsEverySeat ? here : undefined);
+    const settings = checkSettings(rematch.settings, maxPlayers === undefined ? changes : { ...changes, maxPlayers }, here);
+    if (!settings || !rematchModes(rematch.settings.mode, here).includes(settings.mode)) return null;
+    return settings;
   }
 
   /** Every character in the chosen anime. */
@@ -193,8 +225,8 @@ export function createRoomService(options: RoomServiceOptions) {
     catalogue.characters.filter(({ categoryKey }) => animeCategories.includes(categoryKey));
 
   /**
-   * In a Team duel lobby, or on its results page for the next match: a player who asks
-   * moves to the other team at once if it has a free seat. If it is full, they wait as
+   * In a lobby with teams, or on the results page for a next match with teams: a player who
+   * asks moves to the other team at once if it has a free seat. If it is full, they wait as
    * "Wants to switch" until someone there asks too, and then the two swap places.
    * wants: false cancels the wait.
    */
@@ -203,9 +235,9 @@ export function createRoomService(options: RoomServiceOptions) {
     if (!room) return refuse('NOT_IN_ROOM');
     const { match, rematch } = room;
     if (match && !rematch) return refuse('GAME_ALREADY_STARTED');
-    const mode = modeOf(rematch ? rematch.settings.mode : room.settings.mode);
-    if (!mode.hasTeams) return refuse('NOT_TEAM_DUEL');
-    const teamSize = teamSizeOf(mode);
+    const settings = rematch?.settings ?? room.settings;
+    const teamSize = teamSizeOf(modeOf(settings.mode), settings.maxPlayers);
+    if (teamSize === 0) return refuse('NOT_TEAM_DUEL');
 
     if (rematch) {
       // Someone who has left the results page, or forfeited, isn't in the next match.
@@ -234,18 +266,19 @@ export function createRoomService(options: RoomServiceOptions) {
 
     const reconnecting = room.players.filter(({ graceEndsAt }) => graceEndsAt !== null);
     const starters = room.players.map(({ team, graceEndsAt }) => ({ team, isConnected: graceEndsAt === null }));
-    const problem = modeOf(room.settings.mode).checkStart(starters);
+    const mode = modeOf(room.settings.mode);
+    const problem = mode.checkStart(starters, room.settings.maxPlayers);
     if (problem) return refuse(problem);
 
     const pool = findPool(room.settings);
-    if (pool.length < lobbyOptions.minPoolSize) return refuse('POOL_TOO_SMALL');
+    if (pool.length < mode.minPool) return refuse('POOL_TOO_SMALL');
 
     const time = now();
     // Nobody waits to switch teams once the match starts.
     for (const player of room.players) player.wantsToSwitch = false;
     const players = room.players.map(({ playerId, team }, seat) => ({ playerId, seat, team }));
-    const { mode, turnSeconds } = room.settings;
-    const match = startMatch({ mode, players, attributes, pool, turnSeconds }, time, randomInt);
+    const { turnSeconds } = room.settings;
+    const match = startMatch({ mode: mode.key, players, attributes, pool, turnSeconds }, time, randomInt);
 
     // Someone who is reconnecting plays too, with a fresh 10 seconds to return.
     for (const player of reconnecting) {
@@ -297,16 +330,20 @@ export function createRoomService(options: RoomServiceOptions) {
       const isReady = rematch.readyIds.includes(playerId) && findPlayer(match, playerId).connection === 'connected';
       return player && isReady ? [{ ...player, team, wantsToSwitch: false, graceEndsAt: null }] : [];
     });
-    const problem = modeOf(rematch.settings.mode).checkStart(playing.map(({ team }) => ({ team, isConnected: true })));
+    const mode = modeOf(rematch.settings.mode);
+    const problem = mode.checkStart(
+      playing.map(({ team }) => ({ team, isConnected: true })),
+      rematch.settings.maxPlayers,
+    );
     if (problem) return refuse(problem);
     const pool = findPool(rematch.settings);
-    if (pool.length < lobbyOptions.minPoolSize) return refuse('POOL_TOO_SMALL');
+    if (pool.length < mode.minPool) return refuse('POOL_TOO_SMALL');
 
     const time = now();
     const players = playing.map(({ playerId, team }, seat) => ({ playerId, seat, team }));
-    const { mode, turnSeconds } = rematch.settings;
+    const { turnSeconds } = rematch.settings;
     const { recentlyDealt } = match;
-    const next = startMatch({ mode, players, attributes, pool, turnSeconds, recentlyDealt }, time, randomInt);
+    const next = startMatch({ mode: mode.key, players, attributes, pool, turnSeconds, recentlyDealt }, time, randomInt);
     const isPlaying = (playerId: string) => playing.some((player) => player.playerId === playerId);
     const leftOut = room.players.filter(({ playerId }) => !isPlaying(playerId)).map(({ playerId }) => playerId);
 
@@ -370,6 +407,36 @@ export function createRoomService(options: RoomServiceOptions) {
 
     const request = { source: 'manual', turnId, playerId: member.playerId, attributeKey } as const;
     const result = changeMatch(room, 'A pick', () => completeTurn(match, request, now(), randomInt));
+    if (!result) return refuse('SERVER_ERROR');
+    if (!result.ok) return refuse(toPublicCode(result.code));
+    if (result.changed) announceChange(room);
+    return done;
+  }
+
+  /** In a Mega draft: one of the open cards, into a free attribute of the player's build. */
+  function takeCard(member: Member, { turnId, characterId, attributeKey }: TakeCard): RoomResult {
+    const room = findRoomOf(member);
+    if (!room) return refuse('NOT_IN_ROOM');
+    const { match } = room;
+    if (!match) return refuse('GAME_NOT_ACTIVE');
+
+    const request = { source: 'manual', turnId, playerId: member.playerId, attributeKey, characterId } as const;
+    const result = changeMatch(room, 'A pick', () => completeTurn(match, request, now(), randomInt));
+    if (!result) return refuse('SERVER_ERROR');
+    if (!result.ok) return refuse(toPublicCode(result.code));
+    if (result.changed) announceChange(room);
+    return done;
+  }
+
+  /** In a Mega draft of 2 against 2: an open card suggested to the teammate who is picking, or null to take it back. */
+  function suggestCard(member: Member, { turnId, characterId }: SuggestCard): RoomResult {
+    const room = findRoomOf(member);
+    if (!room) return refuse('NOT_IN_ROOM');
+    const { match } = room;
+    if (!match) return refuse('GAME_NOT_ACTIVE');
+
+    const request = { turnId, playerId: member.playerId, characterId };
+    const result = changeMatch(room, 'A suggestion', () => suggestCardToTeammate(match, request));
     if (!result) return refuse('SERVER_ERROR');
     if (!result.ok) return refuse(toPublicCode(result.code));
     if (result.changed) announceChange(room);
@@ -494,7 +561,9 @@ export function createRoomService(options: RoomServiceOptions) {
             ? expireCountdown(room, deadline.playerId, time)
             : deadline.kind === 'vote'
               ? expireVote(room, time)
-              : expireHostAway(room, time);
+              : deadline.kind === 'look'
+                ? expireLook(room, time)
+                : expireHostAway(room, time);
       if (hasChanged) return; // announcing the change has set the next timer
 
       // Setting a due timer again would run it again at once, forever.
@@ -546,6 +615,17 @@ export function createRoomService(options: RoomServiceOptions) {
     const { vote } = room;
     if (!vote || vote.endedAt !== null || time < vote.endsAt) return false;
     announceChange(room); // which ends the vote
+    return true;
+  }
+
+  /** A Mega draft's look at the cards is over, so the first turn starts. Returns false if it was too early. */
+  function expireLook(room: Room, time: number): boolean {
+    const { match } = room;
+    if (!match) return false;
+    const result = changeMatch(room, 'Starting the first turn', () => openFirstTurn(match, time, randomInt));
+    if (!result) return true; // it broke, so the room is closed
+    if (!result.ok || !result.changed) return false;
+    announceChange(room);
     return true;
   }
 
@@ -755,6 +835,8 @@ export function createRoomService(options: RoomServiceOptions) {
     castVote,
     selectAttribute,
     suggestAttribute,
+    takeCard,
+    suggestCard,
     leaveRoom,
     dropPlayer,
     reconnect,
@@ -777,11 +859,15 @@ function isHere(match: Match, playerId: string): boolean {
   return status === 'active' && connection !== 'offline';
 }
 
-/** After the mode changes: seats 1 and 2 go to Team 1, and 3 and 4 to Team 2. Without teams, nobody has one. */
-function arrangeTeams(seats: TeamSeat[], mode: Mode): void {
+/**
+ * After the mode or the seat count changes: seats 1 and 2 go to Team 1, and 3 and 4 to
+ * Team 2. Without teams, nobody has one.
+ */
+function arrangeTeams(seats: TeamSeat[], mode: Mode, seatCount: number): void {
   const teams: (Team | null)[] = [];
+  const teamSize = teamSizeOf(mode, seatCount);
   for (const seat of seats) {
-    seat.team = mode.teamForNewcomer(teams);
+    seat.team = mode.teamForNewcomer(teams, teamSize);
     seat.wantsToSwitch = false;
     teams.push(seat.team);
   }
@@ -792,12 +878,12 @@ const inRoomOrder = (room: Room, lineup: TeamSeat[]): TeamSeat[] =>
   room.players.flatMap(({ playerId }) => lineup.filter((seat) => seat.playerId === playerId));
 
 /**
- * After the host changes the mode on the results page. The players go back to the finished
- * match's order, and then into teams as arrangeTeams does in the lobby.
+ * After the host changes the mode or the seat count on the results page. The players go
+ * back to the finished match's order, and then into teams as arrangeTeams does in the lobby.
  */
-function arrangeLineup(room: Room, lineup: TeamSeat[], mode: Mode): TeamSeat[] {
+function arrangeLineup(room: Room, lineup: TeamSeat[], mode: Mode, seatCount: number): TeamSeat[] {
   const seats = inRoomOrder(room, lineup);
-  arrangeTeams(seats, mode);
+  arrangeTeams(seats, mode, seatCount);
   return seats;
 }
 
@@ -805,12 +891,16 @@ function arrangeLineup(room: Room, lineup: TeamSeat[], mode: Mode): TeamSeat[] {
 function addToLineup(room: Room, rematch: Rematch, playerId: string): void {
   const { lineup } = rematch;
   if (lineup.some((seat) => seat.playerId === playerId)) return;
-  const mode = modeOf(rematch.settings.mode);
-  const team = mode.teamForNewcomer(lineup.map((seat) => seat.team));
+  const { mode: key, maxPlayers } = rematch.settings;
+  const mode = modeOf(key);
+  const team = mode.teamForNewcomer(
+    lineup.map((seat) => seat.team),
+    teamSizeOf(mode, maxPlayers),
+  );
   const added = [...lineup, { playerId, team, wantsToSwitch: false }];
   // With teams, they join the end of the team that has room. Without, nobody changes
   // places, so the next match keeps the finished one's order.
-  rematch.lineup = mode.hasTeams ? added : inRoomOrder(room, added);
+  rematch.lineup = mode.hasTeams(maxPlayers) ? added : inRoomOrder(room, added);
 }
 
 // The helpers below move players in the lobby and in the next match's lineup. <Seat extends
@@ -883,6 +973,7 @@ function findNextDeadline({ match, players, rematch, hostId, vote }: Room): Dead
   );
   if (rematch && rematch.hostMovesAt !== null && someoneCanHost) deadlines.push({ at: rematch.hostMovesAt, kind: 'host' });
   if (vote && vote.endedAt === null) deadlines.push({ at: vote.endsAt, kind: 'vote' });
+  if (match?.status === 'in_progress' && match.lookEndsAt !== null) deadlines.push({ at: match.lookEndsAt, kind: 'look' });
   const earliest = Math.min(...deadlines.map(({ at }) => at));
   return deadlines.find(({ at }) => at === earliest) ?? null;
 }

@@ -87,8 +87,9 @@ test('a match is saved from its start, and a lobby never is', async (t) => {
   const { details } = at(saves, 0);
   assert.equal(details.status, 'in_progress');
   assert.equal(details.version, room.version);
-  assert.equal(details.turn?.character.characterId, room.match?.turn?.character.slug);
-  assert.deepEqual(details.turn?.character.ratings, room.match?.turn?.character.ratings);
+  assert.ok(room.match?.turn?.character);
+  assert.equal(details.turn?.character?.characterId, room.match.turn.character.slug);
+  assert.deepEqual(details.turn?.character?.ratings, room.match.turn.character.ratings);
   assert.deepEqual(details.players.map(({ username, seat }) => [username, seat]), [['Archit', 0], ['Rin', 1]]);
 
   // The hash is stored, and the token itself never is.

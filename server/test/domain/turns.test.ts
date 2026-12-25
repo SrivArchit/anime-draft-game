@@ -4,6 +4,7 @@ import { leaveMatch } from '../../src/domain/connection.ts';
 import { completeTurn, startMatch } from '../../src/domain/turns.ts';
 import {
   attributes,
+  currentCard,
   currentTurn,
   first,
   makeCharacter,
@@ -78,7 +79,7 @@ test('each turn deals the next character from the deck, and a used-up deck is sh
   assert.deepEqual(match.deck, ['one', 'two']);
   const dealt: string[] = [];
   for (const key of ['strength', 'strength', 'speed', 'speed', 'iq', 'iq']) {
-    dealt.push(currentTurn(match).character.slug);
+    dealt.push(currentCard(match).slug);
     pick(match, key);
   }
   // In a group of 3, the second deck doesn't start with the last one dealt, which was two.

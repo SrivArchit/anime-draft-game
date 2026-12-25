@@ -65,6 +65,7 @@ function playWholeMatch(playerCount: number, groupSize: number, randomInt: Rando
   const dealt: string[] = [];
   while (match.turn) {
     const { turnId, deadlineAt, character } = match.turn;
+    assert.ok(character, 'a Normal match deals a card each turn');
     dealt.push(character.slug);
     // The turn times out, so the server picks for the player with the same random numbers.
     const result = completeTurn(match, { source: 'auto', turnId }, deadlineAt ?? 0, randomInt);

@@ -49,6 +49,13 @@ export function currentTurn(match: Match): Turn {
   return match.turn;
 }
 
+/** The current turn's card, in a mode that deals one card per turn. */
+export function currentCard(match: Match): DraftCharacter {
+  const { character } = currentTurn(match);
+  assert.ok(character, 'expected a dealt card');
+  return character;
+}
+
 /** The active player picks an attribute. */
 export function pick(match: Match, attributeKey: string, now = startTime, randomInt: RandomInt = first) {
   const { turnId, playerId } = currentTurn(match);

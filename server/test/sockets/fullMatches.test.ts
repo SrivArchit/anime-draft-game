@@ -44,21 +44,37 @@ async function visitAll({ visit }: World, current: CharacterCatalogue = catalogu
         key: 'normal',
         name: 'Normal',
         description: '2 to 4 players. Each builds their own character.',
-        seats: null,
+        seats: [2, 3, 4],
+        fillsEverySeat: false,
         minPlayers: 2,
         maxPlayers: 4,
-        hasTeams: false,
         hasVote: true,
+        minPool: 10,
+        lookSeconds: null,
       },
       {
         key: 'team-duel',
         name: 'Team duel',
         description: '2 against 2. Each team builds one character, and teammates take turns.',
-        seats: 4,
+        seats: [4],
+        fillsEverySeat: true,
         minPlayers: 4,
         maxPlayers: 4,
-        hasTeams: true,
         hasVote: false,
+        minPool: 10,
+        lookSeconds: null,
+      },
+      {
+        key: 'mega-draft',
+        name: 'Mega draft',
+        description: '30 cards lie open. 1 against 1 or 2 against 2.',
+        seats: [2, 4],
+        fillsEverySeat: true,
+        minPlayers: 2,
+        maxPlayers: 4,
+        hasVote: false,
+        minPool: 30,
+        lookSeconds: 15,
       },
     ],
     lobbyOptions,
@@ -131,11 +147,11 @@ socketTest('match A: two players with equal profiles draw', async (world) => {
   for (let round = 0; round < attributes.length; round += 1) {
     think(world);
     const { turn } = await lookAtTurn(table);
-    assert.equal(turn.character.characterId, `trigun-${2 * round}`);
+    assert.equal(turn.character?.characterId, `trigun-${2 * round}`);
     const key = turn.availableAttributes[round % turn.availableAttributes.length];
     await takeTurn(table, key);
     think(world);
-    assert.equal((await lookAtTurn(table)).turn.character.characterId, `trigun-${2 * round + 1}`, 'its twin');
+    assert.equal((await lookAtTurn(table)).turn.character?.characterId, `trigun-${2 * round + 1}`, 'its twin');
     await takeTurn(table, key);
   }
 
@@ -218,6 +234,7 @@ socketTest('matches B and C: an auto-pick, a return, a closed tab, a forfeit and
     const notice = client.notices().at(-1);
     assert.ok(notice?.type === 'auto_picked' && notice.playerId === rin.session.playerId);
     if (client !== rin.client) continue;
+    assert.ok(waiting.turn.character);
     const { characterId } = waiting.turn.character;
     b.picks.push({ playerId: notice.playerId, characterId, attributeKey: notice.attributeKey });
   }

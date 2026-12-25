@@ -12,6 +12,7 @@ import {
   type MatchPlayer,
   type RandomInt,
 } from './match.ts';
+import { modeOf } from './modes/index.ts';
 import { finishIfOver } from './results.ts';
 import { endTurn, pauseTurn, resumeTurn } from './turns.ts';
 
@@ -62,6 +63,7 @@ export function reconnectPlayer(match: Match, playerId: string, now: number): Ac
 /**
  * The server restarted, so nobody is connected. Everyone with attributes left to
  * fill has 60 seconds to return. The turn waits, then starts again with full time.
+ * A look at the open cards starts again with its full time too.
  */
 export function resumeAfterRestart(match: Match, now: number): ActionResult {
   for (const player of match.players) {
@@ -74,6 +76,8 @@ export function resumeAfterRestart(match: Match, now: number): ActionResult {
     match.turn.pausedRemainingMs = match.turnMs;
     match.turn.pauseUsed = true;
   }
+  const { cards } = modeOf(match.mode);
+  if (cards.from === 'open' && match.lookEndsAt !== null) match.lookEndsAt = now + cards.lookSeconds * 1_000;
   return changed;
 }
 

@@ -4,7 +4,9 @@ import { timing, type Attribute } from '../config/game.ts';
 import {
   buildOf,
   findPlayer,
+  freeCards,
   hasFullProfile,
+  isTeamMatch,
   ratingOf,
   unfilledAttributes,
   type ActionResult,
@@ -16,7 +18,7 @@ import {
   type Team,
   type Turn,
 } from './match.ts';
-import { freshStart, newDeck } from './deck.ts';
+import { freshStart, layOut, newDeck } from './deck.ts';
 import { modeOf } from './modes/index.ts';
 import { finishIfOver } from './results.ts';
 
@@ -33,14 +35,20 @@ export type MatchSetup = {
   recentlyDealt?: string[];
 };
 
-/** Starts a match with everyone connected. The mode says who goes first. */
+/**
+ * Starts a match with everyone connected. The mode says who goes first. With open cards,
+ * everyone first looks at them, and the first turn starts when the look is over.
+ */
 export function startMatch(setup: MatchSetup, now: number, randomInt: RandomInt): Match {
   // The room service checks these first and tells the host. Reaching here is a bug.
   const mode = modeOf(setup.mode ?? 'normal');
+  const { cards } = mode;
+  const seats = setup.players.length;
   const starters = setup.players.map(({ team = null }) => ({ team, isConnected: true }));
-  if (setup.players.length < 2) throw new Error('A match needs at least 2 players.');
-  if (mode.checkStart(starters)) throw new Error(`These players can't start a ${mode.name} match.`);
+  if (seats < 2) throw new Error('A match needs at least 2 players.');
+  if (mode.checkStart(starters, seats)) throw new Error(`These players can't start a ${mode.name} match.`);
   if (setup.pool.length === 0) throw new Error('A match needs at least one character.');
+  if (cards.from === 'open' && setup.pool.length < cards.count) throw new Error(`A ${mode.name} needs ${cards.count} characters.`);
 
   const players = setup.players
     .map(
@@ -51,7 +59,7 @@ export function startMatch(setup: MatchSetup, now: number, randomInt: RandomInt)
         connection: 'connected',
         graceEndsAt: null,
         forfeitedAt: null,
-        team: mode.hasTeams ? team : null,
+        team: mode.hasTeams(seats) ? team : null,
       }),
     )
     .sort((a, b) => a.seat - b.seat);
@@ -71,25 +79,47 @@ export function startMatch(setup: MatchSetup, now: number, randomInt: RandomInt)
     poolTotals,
     poolSize: setup.pool.length,
     // A rematch shuffles the whole pool again, but doesn't start with the last few
-    // characters of the match before.
-    deck: newDeck(
-      setup.pool.map(({ slug }) => slug),
-      setup.recentlyDealt ?? [],
-      randomInt,
-    ),
+    // characters of the match before. Open cards need no deck.
+    deck:
+      cards.from === 'deck'
+        ? newDeck(
+            setup.pool.map(({ slug }) => slug),
+            setup.recentlyDealt ?? [],
+            randomInt,
+          )
+        : [],
     recentlyDealt: [...(setup.recentlyDealt ?? [])],
+    openCards: cards.from === 'open' ? layOut(setup.pool, cards.count, randomInt) : [],
+    lookEndsAt: cards.from === 'open' ? now + cards.lookSeconds * 1_000 : null,
+    order: mode.orderOfPlay(players, randomInt),
     players,
     turn: null,
     selections: [],
     results: null,
   };
-  match.turn = createTurn(match, 1, mode.nextPlayer(match, null), now, randomInt);
+  if (cards.from === 'deck') match.turn = createTurn(match, 1, mode.nextPlayer(match, null), now, randomInt);
   return match;
 }
 
-/** A player's click names an attribute. The server's timer does not. */
+/**
+ * With open cards: the look at them is over, so the first turn starts. If its player is
+ * reconnecting, the turn starts paused, as any turn does. Only the server's timer calls this.
+ */
+export function openFirstTurn(match: Match, now: number, randomInt: RandomInt): ActionResult {
+  if (match.status !== 'in_progress' || match.lookEndsAt === null) return { ok: true, changed: false };
+  if (now < match.lookEndsAt) return { ok: false, code: 'TURN_NOT_DUE' };
+  match.lookEndsAt = null;
+  if (finishIfOver(match)) return { ok: true, changed: true };
+  match.turn = createTurn(match, 1, modeOf(match.mode).nextPlayer(match, null), now, randomInt);
+  return { ok: true, changed: true };
+}
+
+/**
+ * A player's click names an attribute, and with open cards also the card. The server's
+ * timer names neither.
+ */
 export type PickRequest =
-  | { source: 'manual'; turnId: number; playerId: string; attributeKey: string }
+  | { source: 'manual'; turnId: number; playerId: string; attributeKey: string; characterId?: string }
   | { source: 'auto'; turnId: number };
 
 /**
@@ -105,6 +135,7 @@ export function completeTurn(match: Match, request: PickRequest, now: number, ra
 
   const unfilled = unfilledAttributes(match, turn.playerId);
   let attribute: Attribute | undefined;
+  let character: DraftCharacter | null;
 
   if (request.source === 'manual') {
     if (request.playerId !== turn.playerId) return { ok: false, code: 'NOT_YOUR_TURN' };
@@ -113,14 +144,18 @@ export function completeTurn(match: Match, request: PickRequest, now: number, ra
     }
     attribute = unfilled.find(({ key }) => key === request.attributeKey);
     if (!attribute) return { ok: false, code: 'ATTRIBUTE_FILLED' };
+    character = chosenCard(match, turn, request.characterId);
+    if (!character) return { ok: false, code: 'CARD_NOT_OPEN' };
   } else {
     // A resumed turn keeps its turnId, so a timer from before the pause gets this far.
     if (turn.deadlineAt === null || now < turn.deadlineAt) return { ok: false, code: 'TURN_NOT_DUE' };
-    attribute = modeOf(match.mode).autoPick(match, unfilled, randomInt);
+    const mode = modeOf(match.mode);
+    attribute = mode.autoPick(match, unfilled, randomInt);
     if (!attribute) throw new Error('The active player has no attribute left to fill.');
+    character = turn.character ?? findInPool(match, mode.autoCard(match, randomInt));
+    if (!character) throw new Error('No open card is left to take.');
   }
 
-  const { character } = turn;
   match.selections.push({
     turnId: turn.turnId,
     playerId: turn.playerId,
@@ -137,6 +172,8 @@ export function completeTurn(match: Match, request: PickRequest, now: number, ra
     ratingVersion: character.ratingVersion,
     pickedAt: now,
   });
+  // A card taken from the open ones counts as dealt, so a rematch's first deck doesn't start with it.
+  if (!turn.character) match.recentlyDealt = [...match.recentlyDealt, character.slug].slice(-freshStart);
 
   // An auto-pick can fill the last attribute of someone who is reconnecting, or of their
   // team. They have no turns left, so they keep their place instead of forfeiting.
@@ -152,11 +189,24 @@ export function completeTurn(match: Match, request: PickRequest, now: number, ra
   return { ok: true, changed: true };
 }
 
-const isAlreadyRecorded = (match: Match, request: { turnId: number; playerId: string; attributeKey: string }) =>
+const isAlreadyRecorded = (match: Match, request: { turnId: number; playerId: string; attributeKey: string; characterId?: string }) =>
   match.selections.some(
-    ({ turnId, playerId, attributeKey }) =>
-      turnId === request.turnId && playerId === request.playerId && attributeKey === request.attributeKey,
+    ({ turnId, playerId, attributeKey, character }) =>
+      turnId === request.turnId &&
+      playerId === request.playerId &&
+      attributeKey === request.attributeKey &&
+      (request.characterId === undefined || character.characterId === request.characterId),
   );
+
+/** The card a player's pick takes: the one dealt for the turn, or one of the open cards nobody has taken. */
+function chosenCard(match: Match, turn: Turn, characterId: string | undefined): DraftCharacter | null {
+  if (turn.character) return characterId === undefined ? turn.character : null;
+  if (characterId === undefined || !freeCards(match).includes(characterId)) return null;
+  return findInPool(match, characterId);
+}
+
+const findInPool = (match: Match, characterId: string | undefined): DraftCharacter | null =>
+  match.pool.find(({ slug }) => slug === characterId) ?? null;
 
 /** Finishes the match, or hands the turn to whoever the mode says plays next. */
 export function endTurn(match: Match, turn: Turn, now: number, randomInt: RandomInt): void {
@@ -165,9 +215,9 @@ export function endTurn(match: Match, turn: Turn, now: number, randomInt: Random
   match.turn = createTurn(match, turn.turnId + 1, next, now, randomInt);
 }
 
-/** Every mode so far deals one card per turn (Mode.cards). */
+/** Deals the turn's card, unless the player chooses one of the open cards (Mode.cards). */
 function createTurn(match: Match, turnId: number, player: MatchPlayer, now: number, randomInt: RandomInt): Turn {
-  const character = deal(match, randomInt);
+  const character = modeOf(match.mode).cards.from === 'deck' ? deal(match, randomInt) : null;
 
   // A turn that starts paused has used its one pause.
   const startsPaused = player.connection === 'reconnecting';
@@ -179,6 +229,7 @@ function createTurn(match: Match, turnId: number, player: MatchPlayer, now: numb
     pausedRemainingMs: startsPaused ? match.turnMs : null,
     pauseUsed: startsPaused,
     suggestion: null,
+    suggestedCard: null,
   };
 }
 
@@ -194,7 +245,8 @@ export function suggestAttribute(match: Match, request: SuggestRequest): ActionR
   const { turn } = match;
   if (request.turnId !== turn.turnId) return { ok: false, code: 'TURN_ENDED' };
   const mode = modeOf(match.mode);
-  if (!mode.hasTeams) return { ok: false, code: 'NOT_TEAM_DUEL' };
+  // A Mega draft's teammates suggest a card instead.
+  if (mode.cards.from !== 'deck' || !isTeamMatch(match)) return { ok: false, code: 'NOT_TEAM_DUEL' };
   if (!mode.suggestersOf(match, turn.playerId).includes(request.playerId)) return { ok: false, code: 'NOT_TEAMMATE' };
 
   const { attributeKey } = request;
@@ -207,6 +259,33 @@ export function suggestAttribute(match: Match, request: SuggestRequest): ActionR
   if (!unfilledAttributes(match, turn.playerId).some(({ key }) => key === attributeKey)) return { ok: false, code: 'ATTRIBUTE_FILLED' };
   if (turn.suggestion?.attributeKey === attributeKey && turn.suggestion.playerId === request.playerId) return { ok: true, changed: false };
   turn.suggestion = { playerId: request.playerId, attributeKey };
+  return { ok: true, changed: true };
+}
+
+export type CardRequest = { turnId: number; playerId: string; characterId: string | null };
+
+/**
+ * With open cards, as 2 against 2: a teammate suggests one of the open cards to the player
+ * whose turn it is, changes it, or takes it back with null. The picker decides. When time
+ * runs out, the server takes the suggested card. The same request twice changes nothing.
+ */
+export function suggestCard(match: Match, request: CardRequest): ActionResult {
+  if (match.status !== 'in_progress' || !match.turn) return { ok: false, code: 'GAME_NOT_ACTIVE' };
+  const { turn } = match;
+  if (request.turnId !== turn.turnId) return { ok: false, code: 'TURN_ENDED' };
+  const mode = modeOf(match.mode);
+  if (mode.cards.from !== 'open') return { ok: false, code: 'CARD_NOT_OPEN' };
+  if (!mode.suggestersOf(match, turn.playerId).includes(request.playerId)) return { ok: false, code: 'NOT_TEAMMATE' };
+
+  const { characterId } = request;
+  if (characterId === null) {
+    if (turn.suggestedCard === null) return { ok: true, changed: false };
+    turn.suggestedCard = null;
+    return { ok: true, changed: true };
+  }
+  if (!freeCards(match).includes(characterId)) return { ok: false, code: 'CARD_NOT_OPEN' };
+  if (turn.suggestedCard?.characterId === characterId && turn.suggestedCard.playerId === request.playerId) return { ok: true, changed: false };
+  turn.suggestedCard = { playerId: request.playerId, characterId };
   return { ok: true, changed: true };
 }
 

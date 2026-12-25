@@ -60,6 +60,8 @@ test('the view of a lobby has its players, settings and attributes', () => {
       { playerId: guest, username: 'Rin', seat: 1, team: null, wantsToSwitch: false, status: 'active', connection: 'connected', graceRemainingMs: null },
     ],
     turn: null,
+    openCards: null,
+    look: null,
     selections: [],
     results: null,
     rematch: null,
@@ -95,9 +97,10 @@ test('the view of a match has the turn and the picks, without ratings', () => {
     availableAttributes: ['strength', 'iq'],
     remainingMs: 10_000,
     paused: false,
-    // Only a Team duel has suggestions.
+    // Only teammates make suggestions.
     suggesterIds: [],
     suggestion: null,
+    suggestedCard: null,
   });
   assert.deepEqual(selections, [
     { turnId: 1, playerId: host, attributeKey: 'speed', character, source: 'manual' },

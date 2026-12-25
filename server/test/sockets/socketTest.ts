@@ -31,7 +31,7 @@ import { makeFakeCollection, makeFakeFlagStore } from '../rooms/fakeStores.ts';
 // that, and fullMatches.test.ts checks that nothing later changes the numbers.
 export const attributes = realAttributes.map((attribute, index) => ({ ...attribute, weight: 40_009 + index * 101 }));
 
-const makeCharacters = (anime: string, count: number, firstRating: number) =>
+export const makeCharacters = (anime: string, count: number, firstRating: number) =>
   Array.from({ length: count }, (_, index) => ({
     slug: `${anime.toLowerCase()}-${index}`,
     name: `${anime} ${index}`,
@@ -57,7 +57,7 @@ const privateNumbersOf = (characters: CharacterCatalogue) => [
 const privateNames = [
   ...['rating', 'ratings', 'ratingVersion', 'weight', 'weights', 'tokenHash'],
   ...['isHidden', 'isActive', 'pool', 'poolSize', 'poolTotals', 'poolAverages', 'deadlineAt', 'pauseUsed', 'graceEndsAt'],
-  ...['deck', 'recentlyDealt'],
+  ...['deck', 'recentlyDealt', 'lookEndsAt', 'order'],
   // Who voted for whom stays on the server, during the vote and after it.
   ...['ballots', 'voterId', 'choiceId', 'endsAt', 'endedAt'],
 ];
@@ -258,7 +258,7 @@ export function socketTest(name: string, run: (world: World) => Promise<void>, t
       for (const { client } of records) if (client.isConnected()) await client.flush();
       const saved = [...documents.values()] as SavedMatch[];
       checkForLeaks(records, pages, saved, realNumbers ? [] : privateNumbersOf(numbers.catalogue));
-      checkNoUpcomingCharacters(records, numbers.catalogue);
+      checkNoUpcomingCharacters(records, numbers.catalogue, saved);
       checkVoteKeepsResultsBack(records);
       assert.deepEqual(errors, [], 'the server logged errors that the test did not expect');
     } finally {
@@ -301,17 +301,26 @@ function checkForLeaks(records: ClientRecord[], pages: HttpReply[], saved: Saved
 }
 
 /**
- * The deck is private, so a message may name a character only as the turn's own or as
- * a pick that was made. Any other Id, in any field or text, would give away what comes next.
+ * The deck is private, so a message may name a character only as the turn's own, as a
+ * pick that was made, or as one of a Mega draft's open cards. Any other Id, in any field
+ * or text, would give away what comes next. The open cards must be exactly the ones the
+ * server saved for that match, so that they can't carry a card from outside it either.
  */
-function checkNoUpcomingCharacters(records: ClientRecord[], characters: CharacterCatalogue): void {
+function checkNoUpcomingCharacters(records: ClientRecord[], characters: CharacterCatalogue, saved: SavedMatch[]): void {
   const ids = characters.characters.map(({ slug }) => slug);
+  const savedCards = new Map(saved.map(({ roomCode, matchNumber, openCards }) => [`${roomCode}:${matchNumber}`, openCards]));
   for (const { client } of records) {
     for (const { event, payload } of client.messages) {
       const state = event === null ? (payload as Reply | undefined)?.data?.state : event === 'room_state' ? (payload as RoomState) : undefined;
+      const openCards = (state?.openCards ?? []).map(({ characterId }) => characterId);
+      if (state?.openCards) {
+        const expected = savedCards.get(`${state.roomCode}:${state.matchNumber}`);
+        assert.deepEqual(openCards, expected, 'LEAK CHECK: the open cards are not the ones the server laid out');
+      }
       const allowed = new Set([
-        ...(state?.turn ? [state.turn.character.characterId] : []),
+        ...(state?.turn?.character ? [state.turn.character.characterId] : []),
         ...(state?.selections ?? []).map(({ character }) => character.characterId),
+        ...openCards,
       ]);
       const text = JSON.stringify(payload);
       for (const id of ids) {

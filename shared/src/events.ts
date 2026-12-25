@@ -49,6 +49,22 @@ export const suggestAttributeSchema = z.strictObject({
   attributeKey: z.string().min(1).max(100).nullable(),
 });
 
+/** Mega draft, on your turn: take one of the open cards into a free attribute of your build. */
+export const takeCardSchema = z.strictObject({
+  turnId: z.number().int().min(1),
+  characterId: z.string().min(1).max(100),
+  attributeKey: z.string().min(1).max(100),
+});
+
+/**
+ * Mega draft, 2 against 2, while a teammate picks: suggest one of the open cards to them, or
+ * null to take the suggestion back. The picker decides.
+ */
+export const suggestCardSchema = z.strictObject({
+  turnId: z.number().int().min(1),
+  characterId: z.string().min(1).max(100).nullable(),
+});
+
 /** Play again, or undo it. Only on the results page. */
 export const setRematchReadySchema = z.strictObject({ ready: z.boolean() });
 
@@ -137,6 +153,8 @@ export type SelectAttribute = z.infer<typeof selectAttributeSchema>;
 export type SetRematchReady = z.infer<typeof setRematchReadySchema>;
 export type SwitchTeam = z.infer<typeof switchTeamSchema>;
 export type SuggestAttribute = z.infer<typeof suggestAttributeSchema>;
+export type TakeCard = z.infer<typeof takeCardSchema>;
+export type SuggestCard = z.infer<typeof suggestCardSchema>;
 export type FlagPick = z.infer<typeof flagPickSchema>;
 export type FlagDirection = NonNullable<FlagPick['direction']>;
 export type CastVote = z.infer<typeof castVoteSchema>;
@@ -160,6 +178,8 @@ export type ClientToServerEvents = {
   start_game: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
   select_attribute: (payload: SelectAttribute, reply: (result: EmptyReply) => void) => void;
   suggest_attribute: (payload: SuggestAttribute, reply: (result: EmptyReply) => void) => void;
+  take_card: (payload: TakeCard, reply: (result: EmptyReply) => void) => void;
+  suggest_card: (payload: SuggestCard, reply: (result: EmptyReply) => void) => void;
   set_rematch_ready: (payload: SetRematchReady, reply: (result: EmptyReply) => void) => void;
   start_rematch: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
   flag_pick: (payload: FlagPick, reply: (result: EmptyReply) => void) => void;

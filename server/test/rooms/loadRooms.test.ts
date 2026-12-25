@@ -132,6 +132,7 @@ test('a loaded match is the same, except that it waits for everyone', async (t) 
   for (const field of fields) {
     assert.deepEqual(loaded.match[field], room.match[field], field);
   }
+  assert.ok(room.match.turn.character);
   assert.deepEqual(loaded.match.turn.character, withoutCategory(room.match.turn.character));
   assert.equal(loaded.match.turn.turnId, room.match.turn.turnId);
   assert.equal(loaded.version, room.version + 1);
@@ -152,7 +153,7 @@ test('draws come from the current characters, but the saved totals stay', async 
   const { service, rooms } = await startServer(buildCatalogue([...replaced, ...makeCharacters('Bleach', 12)]));
   const loaded = firstOf(rooms);
 
-  assert.ok(room.match?.turn);
+  assert.ok(room.match?.turn?.character);
   assert.deepEqual(loaded.match?.turn?.character, withoutCategory(room.match.turn.character), 'the current character stays');
   assert.deepEqual([loaded.match?.poolTotals, loaded.match?.poolSize], [room.match?.poolTotals, 12]);
   for (const session of sessions) assert.ok(service.reconnect(session).ok);
@@ -180,7 +181,7 @@ test('after a restart, the same deck carries on in the same order', async (t) =>
   const dealt: string[] = [];
   for (let picks = 0; picks < 6; picks += 1) {
     pick(service, loaded);
-    dealt.push(loaded.match?.turn?.character.slug ?? '');
+    dealt.push(loaded.match?.turn?.character?.slug ?? '');
   }
   assert.deepEqual(dealt, deck.filter((slug) => slug !== removed));
 
@@ -190,7 +191,7 @@ test('after a restart, the same deck carries on in the same order', async (t) =>
   const next: string[] = [];
   for (let picks = 0; picks < 9; picks += 1) {
     pick(service, loaded);
-    next.push(loaded.match?.turn?.character.slug ?? '');
+    next.push(loaded.match?.turn?.character?.slug ?? '');
   }
   assert.ok(!next.slice(0, 5).some((slug) => lastFive.includes(slug)), `${lastFive.join(' ')} | ${next.join(' ')}`);
   assert.equal(new Set(next).size, 9);
@@ -280,12 +281,14 @@ test('a match saved before characters had titles still loads', async (t) => {
   const { startServer, playMatch, documents } = setUp(t);
   const { gameId } = await playMatch(2, 1);
   const document = documents.get(gameId) as unknown as SavedMatch;
-  assert.ok(document.turn);
-  for (const { character } of [...document.selections, document.turn]) Reflect.deleteProperty(character, 'title');
+  assert.ok(document.turn?.character);
+  for (const { character } of [...document.selections, { character: document.turn.character }]) {
+    Reflect.deleteProperty(character, 'title');
+  }
 
   const { rooms } = await startServer();
   const { match } = firstOf(rooms);
-  assert.deepEqual([match?.selections[0]?.character.title, match?.turn?.character.title], ['', '']);
+  assert.deepEqual([match?.selections[0]?.character.title, match?.turn?.character?.title], ['', '']);
 });
 
 test('a failed query is an error, never an empty list', async (t) => {
@@ -598,3 +601,134 @@ function pickForTeam(service: RoomService, room: Room): void {
   const attributeKey = attributes.find(({ key }) => !filled.includes(key))?.key ?? '';
   assert.deepEqual(service.selectAttribute({ roomCode: room.roomCode, playerId }, { turnId, attributeKey }), { ok: true });
 }
+
+// --- Mega draft --------------------------------------------------------------------
+
+// Naruto has enough characters for the 30 open cards.
+const bigCatalogue = buildCatalogue([...makeCharacters('Naruto', 35), ...makeCharacters('Bleach', 12)]);
+
+/** A Mega draft of 2 against 2 on Naruto, started on a server of its own. Players 1 and 2 are Team 1. */
+async function startMegaDraft(startServer: (current?: CharacterCatalogue) => Promise<{ service: RoomService; clock: { advance: (ms: number) => void } }>) {
+  const { service, clock } = await startServer(bigCatalogue);
+  const created = service.createRoom({ username: 'Player 1' });
+  assert.ok(created.ok);
+  const { room } = created;
+  const sessions = [created.session];
+  for (const username of ['Player 2', 'Player 3', 'Player 4']) {
+    const joined = service.joinRoom({ roomCode: room.roomCode, username });
+    assert.ok(joined.ok);
+    sessions.push(joined.session);
+  }
+  assert.deepEqual(service.updateSettings(created.session, { mode: 'mega-draft', animeCategories: ['naruto'] }), { ok: true });
+  assert.deepEqual(service.startGame(created.session), { ok: true });
+  return { service, clock, room, sessions };
+}
+
+/** The active player takes the first free card into their team's first free attribute. */
+function takeForTeam(service: RoomService, room: Room): void {
+  const { match } = room;
+  assert.ok(match?.turn);
+  const { turnId, playerId } = match.turn;
+  const attributeKey = unfilledAttributes(match, playerId)[0]?.key ?? '';
+  const taken = match.selections.map(({ character }) => character.characterId);
+  const characterId = match.openCards.find((id) => !taken.includes(id)) ?? '';
+  assert.deepEqual(service.takeCard({ roomCode: room.roomCode, playerId }, { turnId, characterId, attributeKey }), { ok: true });
+}
+
+test('a Mega draft restarted during the look keeps its cards and order, and everyone gets 15 seconds again', async (t) => {
+  const { startServer, time } = setUp(t);
+  const { room, sessions } = await startMegaDraft(startServer);
+  const saved = structuredClone(room.match);
+  assert.ok(saved?.lookEndsAt);
+  await nextTick();
+
+  time.now += 9_000; // the server was down for 9 seconds
+  const restarted = await startServer(bigCatalogue);
+  const loaded = firstOf(restarted.rooms);
+  assert.equal(loaded.match?.mode, 'mega-draft');
+  assert.deepEqual(loaded.match?.openCards, saved.openCards);
+  assert.deepEqual(loaded.match?.order, saved.order);
+  assert.equal(loaded.match?.lookEndsAt, time.now + 15_000);
+  assert.equal(loaded.match?.turn, null);
+
+  for (const session of sessions) assert.ok(restarted.service.reconnect(session).ok);
+  restarted.clock.advance(15_000);
+  const { match } = restarted.service.findRoom(loaded.roomCode) ?? {};
+  assert.equal(match?.turn?.playerId, saved.order[0], 'the chosen player still starts');
+});
+
+test('a Mega draft restarted mid-match keeps the taken cards, the order of play and the suggested card', async (t) => {
+  const { startServer } = setUp(t);
+  const { service, clock, room, sessions } = await startMegaDraft(startServer);
+  clock.advance(15_000);
+  for (let picks = 0; picks < 3; picks += 1) takeForTeam(service, room);
+  const { match } = room;
+  assert.ok(match?.turn);
+  const picker = match.players.find(({ playerId }) => playerId === match.turn?.playerId);
+  const mate = match.players.find(({ team, playerId }) => team === picker?.team && playerId !== picker?.playerId);
+  const mateSession = sessions.find(({ playerId }) => playerId === mate?.playerId);
+  assert.ok(mateSession);
+  const taken = match.selections.map(({ character }) => character.characterId);
+  const suggested = match.openCards.find((id) => !taken.includes(id)) ?? '';
+  assert.deepEqual(service.suggestCard(mateSession, { turnId: match.turn.turnId, characterId: suggested }), { ok: true });
+  const saved = structuredClone(match);
+  await nextTick();
+
+  const restarted = await startServer(bigCatalogue);
+  const loaded = firstOf(restarted.rooms);
+  assert.deepEqual(loaded.match?.openCards, saved.openCards);
+  assert.deepEqual(loaded.match?.order, saved.order);
+  assert.deepEqual(loaded.match?.selections, saved.selections);
+  assert.deepEqual(loaded.match?.turn?.suggestedCard, saved.turn?.suggestedCard);
+  assert.equal(loaded.match?.turn?.playerId, saved.turn?.playerId);
+  assert.equal(loaded.match?.lookEndsAt, null);
+
+  for (const session of sessions) assert.ok(restarted.service.reconnect(session).ok);
+  while (loaded.match?.turn) takeForTeam(restarted.service, loaded);
+  assert.equal(loaded.match?.status, 'finished');
+  assert.equal(loaded.vote, null, 'no vote');
+  const cards = loaded.match?.selections.map(({ character }) => character.characterId) ?? [];
+  assert.equal(new Set(cards).size, 2 * attributes.length, 'no card was taken twice');
+});
+
+test('a Mega draft whose open cards are gone from the game is logged and abandoned', async (t) => {
+  const { startServer, logs, documents } = setUp(t);
+  const { clock, room } = await startMegaDraft(startServer);
+  clock.advance(15_000);
+  await nextTick();
+  const { gameId } = room;
+  // Only 12 Naruto characters are left, too few open cards for the 20 picks to come.
+  const { rooms } = await startServer(buildCatalogue([...makeCharacters('Naruto', 12), ...makeCharacters('Bleach', 12)]));
+  assert.deepEqual(rooms, []);
+  assert.equal((documents.get(gameId ?? '') as unknown as SavedMatch).status, 'abandoned');
+  assert.deepEqual(logs, [`The saved match ${gameId} was not loaded: Too few open cards are left to finish the match.`]);
+});
+
+test('a Team duel saved before Mega draft existed loads, with its order of play worked out from the seats', async (t) => {
+  const { startServer, documents } = setUp(t);
+  const { service } = await startServer();
+  const created = service.createRoom({ username: 'Player 1' });
+  assert.ok(created.ok);
+  const { room } = created;
+  const sessions = [created.session];
+  for (const username of ['Player 2', 'Player 3', 'Player 4']) {
+    const joined = service.joinRoom({ roomCode: room.roomCode, username });
+    assert.ok(joined.ok);
+    sessions.push(joined.session);
+  }
+  assert.deepEqual(service.updateSettings(created.session, { mode: 'team-duel', animeCategories: ['naruto'] }), { ok: true });
+  assert.deepEqual(service.startGame(created.session), { ok: true });
+  for (let picks = 0; picks < 3; picks += 1) pickForTeam(service, room);
+  await nextTick();
+
+  const document = documents.get(room.gameId ?? '') as unknown as SavedMatch;
+  assert.ok(document.turn);
+  for (const key of ['openCards', 'lookEndsAt', 'order']) Reflect.deleteProperty(document, key);
+  Reflect.deleteProperty(document.turn, 'suggestedCard');
+
+  const restarted = await startServer();
+  const loaded = firstOf(restarted.rooms);
+  assert.deepEqual(loaded.match?.order, [0, 2, 1, 3].map((index) => sessions[index]?.playerId), 'Team 1 first, then turn about');
+  assert.deepEqual([loaded.match?.openCards, loaded.match?.lookEndsAt, loaded.match?.turn?.suggestedCard], [[], null, null]);
+  assert.equal(loaded.match?.turn?.playerId, sessions[3]?.playerId, 'the 4th turn is Team 2’s second player’s');
+});

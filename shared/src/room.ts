@@ -18,9 +18,27 @@ const positiveNumber = z.number().int().min(1);
 const maxGraceMs = 120_000;
 /** The vote lasts 30 seconds. A little room, so that a longer one can't break the game. */
 const maxVoteMs = 120_000;
+/** A Mega draft's look at the cards lasts 15 seconds. A little room here too. */
+const maxLookMs = 60_000;
+/** A Mega draft lays out 30 cards. */
+const maxOpenCards = 60;
 
 /** The ways to play. Each one's rules are in server/src/domain/modes/. */
-export const modeKeySchema = z.enum(['normal', 'team-duel']);
+export const modeKeySchema = z.enum(['normal', 'team-duel', 'mega-draft']);
+
+/**
+ * What the checks below need to know about a match's mode: whether it is played in two
+ * teams, whether players choose from open cards, and whether it has a vote. The rules
+ * themselves are in the server's mode files, and a test there checks that the two agree.
+ * A Mega draft has teams only as 2 against 2.
+ */
+export function shapeOf({ mode, maxPlayers }: { mode: ModeKey; maxPlayers: number }) {
+  return {
+    hasTeams: mode === 'team-duel' || (mode === 'mega-draft' && maxPlayers === 4),
+    hasOpenCards: mode === 'mega-draft',
+    hasVote: mode === 'normal',
+  };
+}
 
 /** Team 1 or Team 2, in a mode with teams. */
 export const teamSchema = z.union([z.literal(1), z.literal(2)]);
@@ -73,7 +91,8 @@ const publicTurnSchema = z
   .strictObject({
     turnId: positiveNumber,
     playerId: playerIdSchema,
-    character: publicCharacterSchema,
+    /** The card dealt for this turn. Null in a Mega draft, where the player chooses one of the open cards. */
+    character: publicCharacterSchema.nullable(),
     availableAttributes: z.array(keySchema).min(1),
     /** Without the hidden 1.5-second buffer, and never below 0. */
     remainingMs: wholeNumber,
@@ -82,11 +101,24 @@ const publicTurnSchema = z
     suggesterIds: z.array(playerIdSchema),
     /** A teammate's suggestion, which everyone sees. Null until there is one, and again in every new turn. */
     suggestion: z.strictObject({ playerId: playerIdSchema, attributeKey: keySchema }).nullable(),
+    /** In a Mega draft with teams: the open card that a teammate suggests, which everyone sees. Null until there is one. */
+    suggestedCard: z.strictObject({ playerId: playerIdSchema, characterId: keySchema }).nullable(),
   })
   .refine(({ suggestion, suggesterIds, availableAttributes }) => suggestion === null || (suggesterIds.includes(suggestion.playerId) && availableAttributes.includes(suggestion.attributeKey)), {
     message: 'only a teammate can suggest, and only a free attribute',
     path: ['suggestion'],
+  })
+  .refine(({ suggestedCard, suggesterIds }) => suggestedCard === null || suggesterIds.includes(suggestedCard.playerId), {
+    message: 'only a teammate can suggest a card',
+    path: ['suggestedCard'],
   });
+
+/** Mega draft: everyone looks at the open cards before the first turn. Nobody can take one yet. */
+const lookSchema = z.strictObject({
+  remainingMs: wholeNumber.max(maxLookMs),
+  /** Who takes the first turn. */
+  starterId: playerIdSchema,
+});
 
 const publicSelectionSchema = z.strictObject({
   turnId: positiveNumber,
@@ -121,8 +153,8 @@ const rematchSchema = z
      */
     teams: z.array(z.strictObject({ playerId: playerIdSchema, team: teamSchema, wantsToSwitch: z.boolean() })).nullable(),
   })
-  .refine(({ settings, modes, teams }) => modes[0] === settings.mode && (teams !== null) === (settings.mode === 'team-duel'), {
-    message: 'the next match’s own mode comes first, and only a Team duel has teams',
+  .refine(({ settings, modes, teams }) => modes[0] === settings.mode && (teams !== null) === shapeOf(settings).hasTeams, {
+    message: 'the next match’s own mode comes first, and only a mode with teams has them',
     path: ['teams'],
   });
 
@@ -181,8 +213,12 @@ export const roomStateSchema = z
     settings: roomSettingsSchema,
     attributes: z.array(publicAttributeSchema),
     players: z.array(publicPlayerSchema),
-    /** Null outside a live match. */
+    /** Null outside a live match, and while a Mega draft's players look at the cards. */
     turn: publicTurnSchema.nullable(),
+    /** Mega draft: the cards laid out at the start, in the order they're shown. Taken ones are in selections. Null in other modes. */
+    openCards: z.array(publicCharacterSchema).max(maxOpenCards).nullable(),
+    /** Mega draft: while everyone looks at the cards, before the first turn. Null otherwise. */
+    look: lookSchema.nullable(),
     selections: z.array(publicSelectionSchema),
     /** Null until the match ends. */
     results: matchResultsSchema.nullable(),
@@ -191,8 +227,8 @@ export const roomStateSchema = z
     /** Null if the match had no vote: before it ends, after a walkover, or after everyone left. */
     vote: voteSchema.nullable(),
   })
-  .refine(({ status, turn }) => (turn !== null) === (status === 'in_progress'), {
-    message: 'there must be a turn only while the match is in progress',
+  .refine(({ status, turn, look }) => (turn !== null || look !== null) === (status === 'in_progress') && (turn === null || look === null), {
+    message: 'a match in progress has a turn, or in a Mega draft first the look at the cards, never both',
     path: ['turn'],
   })
   .refine(({ status, results }) => (results !== null) === (status === 'finished' || status === 'abandoned'), {
@@ -207,18 +243,35 @@ export const roomStateSchema = z
     message: 'the vote is open only while the status is voting, and there is none during a match',
     path: ['vote'],
   })
-  .refine(({ settings, players }) => players.every(({ team }) => (team !== null) === (settings.mode === 'team-duel')), {
-    message: 'players have a team only in a Team duel',
+  .refine(({ settings, players }) => players.every(({ team }) => (team !== null) === shapeOf(settings).hasTeams), {
+    message: 'players have a team only in a mode with teams',
     path: ['players'],
   })
-  .refine(({ settings, turn }) => settings.mode === 'team-duel' || turn === null || (turn.suggesterIds.length === 0 && turn.suggestion === null), {
-    message: 'only a Team duel has suggestions',
-    path: ['turn'],
-  })
-  .refine(({ settings, results, vote }) => (results === null || (results.teams !== null) === (settings.mode === 'team-duel')) && (settings.mode !== 'team-duel' || vote === null), {
-    message: 'only a Team duel has team results, and it has no vote',
+  .refine(
+    ({ settings, turn }) => {
+      const { hasTeams, hasOpenCards } = shapeOf(settings);
+      if (turn === null) return true;
+      return (hasTeams || turn.suggesterIds.length === 0) && (turn.suggestion === null || (hasTeams && !hasOpenCards)) && (turn.suggestedCard === null || (hasTeams && hasOpenCards));
+    },
+    { message: 'only teammates suggest: an attribute in a Team duel, a card in a Mega draft', path: ['turn'] },
+  )
+  .refine(({ settings, results, vote }) => (results === null || (results.teams !== null) === shapeOf(settings).hasTeams) && (shapeOf(settings).hasVote || vote === null), {
+    message: 'only a mode with teams has team results, and only a mode with a vote has one',
     path: ['results'],
-  });
+  })
+  .refine(
+    ({ settings, status, turn, openCards, look }) => {
+      const { hasOpenCards } = shapeOf(settings);
+      const isCardOpen = (characterId: string) => openCards?.some((card) => card.characterId === characterId) ?? false;
+      return (
+        (openCards !== null) === (hasOpenCards && status !== 'lobby') &&
+        (look === null || hasOpenCards) &&
+        (turn === null || (turn.character === null) === hasOpenCards) &&
+        (turn?.suggestedCard == null || isCardOpen(turn.suggestedCard.characterId))
+      );
+    },
+    { message: 'only a Mega draft has open cards and a look at them, and its turns deal no card', path: ['openCards'] },
+  );
 
 export type RoomState = z.infer<typeof roomStateSchema>;
 export type RoomSettings = z.infer<typeof roomSettingsSchema>;

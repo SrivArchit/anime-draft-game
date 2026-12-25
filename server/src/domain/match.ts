@@ -40,7 +40,8 @@ export type MatchPlayer = {
 export type Turn = {
   turnId: number;
   playerId: string;
-  character: DraftCharacter;
+  /** The card dealt for this turn. Null in a mode with open cards, where the player chooses one. */
+  character: DraftCharacter | null;
   /** When the turn times out. Null while it is paused. */
   deadlineAt: number | null;
   /** The time left on a paused turn. Null while it is running. */
@@ -48,9 +49,12 @@ export type Turn = {
   pauseUsed: boolean;
   /** A teammate's suggestion of a free attribute. Null until there is one. Each turn starts without. */
   suggestion: Suggestion | null;
+  /** With open cards: a teammate's suggestion of a card. Null until there is one. Each turn starts without. */
+  suggestedCard: CardSuggestion | null;
 };
 
 export type Suggestion = { playerId: string; attributeKey: string };
+export type CardSuggestion = { playerId: string; characterId: string };
 
 export type Selection = {
   turnId: number;
@@ -76,9 +80,19 @@ export type Match = {
   deck: string[];
   /** PRIVATE. The last few Ids dealt, newest last, which a new deck doesn't start with. */
   recentlyDealt: string[];
+  /**
+   * With open cards: the Ids of the cards laid out at the start, in the order they're shown.
+   * Everyone sees them. A taken card stays in the list, and its pick says who took it.
+   * Empty when cards are dealt.
+   */
+  openCards: string[];
+  /** With open cards: when the look at the cards ends and the first turn starts. Null once it has. */
+  lookEndsAt: number | null;
+  /** Who plays first, second and so on in the first round, as player Ids. See the mode's orderOfPlay. */
+  order: string[];
   /** In seat order. */
   players: MatchPlayer[];
-  /** Null once the match is over. */
+  /** Null once the match is over, and while players look at the open cards. */
   turn: Turn | null;
   selections: Selection[];
   /** Null until the match is over. */
@@ -89,7 +103,14 @@ export type RuleErrorCode =
   // Extract keeps only the codes that also exist in the public list.
   | Extract<
       ErrorCode,
-      'GAME_NOT_ACTIVE' | 'TURN_ENDED' | 'NOT_YOUR_TURN' | 'UNKNOWN_ATTRIBUTE' | 'ATTRIBUTE_FILLED' | 'NOT_TEAM_DUEL' | 'NOT_TEAMMATE'
+      | 'GAME_NOT_ACTIVE'
+      | 'TURN_ENDED'
+      | 'NOT_YOUR_TURN'
+      | 'UNKNOWN_ATTRIBUTE'
+      | 'ATTRIBUTE_FILLED'
+      | 'CARD_NOT_OPEN'
+      | 'NOT_TEAM_DUEL'
+      | 'NOT_TEAMMATE'
     >
   // Not a public error code. The player gets session_ended with this reason instead.
   | 'FORFEITED'
@@ -104,6 +125,15 @@ export function findPlayer(match: Match, playerId: string): MatchPlayer {
   const player = match.players.find((candidate) => candidate.playerId === playerId);
   if (!player) throw new Error(`Player ${playerId} is not in this match.`);
   return player;
+}
+
+/** True when the players build in two teams. In a Mega draft that is 2 against 2. */
+export const isTeamMatch = ({ players }: Match): boolean => players.some(({ team }) => team !== null);
+
+/** With open cards: the Ids of those nobody has taken yet, in the order they're shown. */
+export function freeCards({ openCards, selections }: Match): string[] {
+  const taken = new Set(selections.map(({ character }) => character.characterId));
+  return openCards.filter((id) => !taken.has(id));
 }
 
 /**

@@ -6,7 +6,7 @@
 import { modeKeySchema, teamSchema } from '@anime-draft/shared';
 import { z } from 'zod';
 import { lobbyOptions, timing } from '../config/game.ts';
-import { findPlayer, hasFullProfile, unfilledAttributes, type DraftCharacter, type Match } from '../domain/match.ts';
+import { buildOf, freeCards, findPlayer, hasFullProfile, unfilledAttributes, type DraftCharacter, type Match, type MatchPlayer } from '../domain/match.ts';
 import { modeOf } from '../domain/modes/index.ts';
 import type { Room } from '../rooms/room.ts';
 import { nameAndCode } from '../errorText.ts';
@@ -49,6 +49,13 @@ const savedMatchFields = z.strictObject({
   // Matches saved before there was a deck start a new one.
   deck: z.array(text).default([]),
   recentlyDealt: z.array(text).default([]),
+  // A Mega draft's open cards, in the order they're shown, and when the look at them ends.
+  // Matches saved before Mega draft existed have none.
+  openCards: z.array(text).default([]),
+  lookEndsAt: z.date().nullable().default(null),
+  // Who plays first, second and so on in the first round. Matches saved before it was kept
+  // get it from their seats again, as their mode decided it then.
+  order: z.array(text).default([]),
 
   players: z
     .array(
@@ -68,11 +75,14 @@ const savedMatchFields = z.strictObject({
     .strictObject({
       turnId: positiveNumber,
       playerId: text,
-      // The whole character, so an import before a restart can't change it.
-      character: z.strictObject({ ...characterFields, ratings: numberPerAttribute, ratingVersion: positiveNumber }),
+      // The whole character, so an import before a restart can't change it. Null in a Mega
+      // draft, where the player chooses one of the open cards.
+      character: z.strictObject({ ...characterFields, ratings: numberPerAttribute, ratingVersion: positiveNumber }).nullable(),
       pauseUsed: z.boolean(),
       // A teammate's suggestion in a Team duel. Matches saved before suggestions existed have none.
       suggestion: z.strictObject({ playerId: text, attributeKey: text }).nullable().default(null),
+      // A teammate's suggested card in a Mega draft.
+      suggestedCard: z.strictObject({ playerId: text, characterId: text }).nullable().default(null),
     })
     .nullable(),
 
@@ -149,12 +159,16 @@ const savedMatchFields = z.strictObject({
 
 export type SavedMatch = z.infer<typeof savedMatchFields>;
 
-/** A live match has a turn and no ending. An ended match has an ending and no turn. */
+/**
+ * A live match has a turn, or in a Mega draft first the look at the cards, and no ending.
+ * An ended match has an ending and neither.
+ */
 export const savedMatchSchema = savedMatchFields
   .refine(
-    ({ status, turn, endReason, completedAt, expiresAt }) => {
+    ({ status, turn, lookEndsAt, endReason, completedAt, expiresAt }) => {
       const isLive = status === 'in_progress';
-      return (turn !== null) === isLive && [endReason, completedAt, expiresAt].every((value) => (value === null) === isLive);
+      const isPlaying = (turn !== null) !== (lookEndsAt !== null); // one of the two, never both
+      return isPlaying === isLive && [endReason, completedAt, expiresAt].every((value) => (value === null) === isLive);
     },
     { message: 'the turn and the ending must fit the status', path: ['status'] },
   )
@@ -209,6 +223,9 @@ export function buildSavedMatch(room: Room, now: number): SavedMatch {
     poolSize: match.poolSize,
     deck: [...match.deck],
     recentlyDealt: [...match.recentlyDealt],
+    openCards: [...match.openCards],
+    lookEndsAt: toDate(match.lookEndsAt),
+    order: [...match.order],
     players: match.players.map(({ playerId, seat, status, forfeitedAt, team }) => {
       const player = room.players[seat];
       if (player?.playerId !== playerId) throw new SavedMatchError('The room and the match disagree about a seat.');
@@ -218,9 +235,10 @@ export function buildSavedMatch(room: Room, now: number): SavedMatch {
     turn: match.turn && {
       turnId: match.turn.turnId,
       playerId: match.turn.playerId,
-      character: copyCharacter(match.turn.character),
+      character: match.turn.character && copyCharacter(match.turn.character),
       pauseUsed: match.turn.pauseUsed,
       suggestion: match.turn.suggestion && { playerId: match.turn.suggestion.playerId, attributeKey: match.turn.suggestion.attributeKey },
+      suggestedCard: match.turn.suggestedCard && { playerId: match.turn.suggestedCard.playerId, characterId: match.turn.suggestedCard.characterId },
     },
     selections: match.selections.map((selection) => ({
       turnId: selection.turnId,
@@ -291,6 +309,17 @@ export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): 
   const { turn } = record;
   const pool = findPool(record, catalogue);
   const inPool = new Set(pool.map(({ slug }) => slug));
+  const taken = new Set(record.selections.map(({ character }) => character.characterId));
+  const mode = modeOf(record.settings.mode);
+  const players = record.players.map(({ playerId, seat, status, forfeitedAt, team }): MatchPlayer => ({
+    playerId,
+    seat,
+    status,
+    connection: 'offline',
+    graceEndsAt: null,
+    forfeitedAt: forfeitedAt?.getTime() ?? null,
+    team,
+  }));
   const match: Match = {
     mode: record.settings.mode,
     status: record.status,
@@ -304,19 +333,16 @@ export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): 
     // and one added since then joins the next deck.
     deck: record.deck.filter((id) => inPool.has(id)),
     recentlyDealt: record.recentlyDealt,
-    players: record.players.map(({ playerId, seat, status, forfeitedAt, team }) => ({
-      playerId,
-      seat,
-      status,
-      connection: 'offline',
-      graceEndsAt: null,
-      forfeitedAt: forfeitedAt?.getTime() ?? null,
-      team,
-    })),
+    // An open card taken out of the game since then leaves the grid, unless it was taken.
+    openCards: record.openCards.filter((id) => inPool.has(id) || taken.has(id)),
+    lookEndsAt: record.lookEndsAt?.getTime() ?? null,
+    // The modes that saved no order decided it from the seats alone, so it comes out the same.
+    order: record.order.length > 0 ? record.order : mode.orderOfPlay(players, () => 0),
+    players,
     turn: turn && {
       turnId: turn.turnId,
       playerId: turn.playerId,
-      character: {
+      character: turn.character && {
         slug: turn.character.characterId,
         name: turn.character.name,
         title: turn.character.title,
@@ -329,6 +355,7 @@ export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): 
       pausedRemainingMs: turnMs,
       pauseUsed: turn.pauseUsed,
       suggestion: turn.suggestion && { playerId: turn.suggestion.playerId, attributeKey: turn.suggestion.attributeKey },
+      suggestedCard: turn.suggestedCard && { playerId: turn.suggestedCard.playerId, characterId: turn.suggestedCard.characterId },
     },
     selections: record.selections.map((selection) => ({ ...selection, pickedAt: selection.pickedAt.getTime() })),
     results: record.endReason && {
@@ -340,15 +367,21 @@ export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): 
   };
 
   if (match.turn) {
-    const { playerId, suggestion } = match.turn;
+    const { playerId, suggestion, suggestedCard } = match.turn;
     const canPlay = findPlayer(match, playerId).status === 'active' && !hasFullProfile(match, playerId);
     if (!canPlay) throw new SavedMatchError('The turn belongs to a player who has no turns left.');
     // A suggestion that no longer fits is dropped. The turn can go on without it.
+    const suggesters = mode.suggestersOf(match, playerId);
     const fits =
       suggestion !== null &&
-      modeOf(match.mode).suggestersOf(match, playerId).includes(suggestion.playerId) &&
+      suggesters.includes(suggestion.playerId) &&
       unfilledAttributes(match, playerId).some(({ key }) => key === suggestion.attributeKey);
     if (!fits) match.turn.suggestion = null;
+    const cardFits = suggestedCard !== null && suggesters.includes(suggestedCard.playerId) && freeCards(match).includes(suggestedCard.characterId);
+    if (!cardFits) match.turn.suggestedCard = null;
+  }
+  if (match.status === 'in_progress' && mode.cards.from === 'open' && freeCards(match).length < countPicksLeft(match)) {
+    throw new SavedMatchError('Too few open cards are left to finish the match.');
   }
 
   const matchEndedAt = record.completedAt?.getTime() ?? null;
@@ -367,6 +400,18 @@ export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): 
     vote: restoreVote(record),
     rematch: restoreRematch(record, matchEndedAt),
   };
+}
+
+/** How many picks every build still needs, counting a team's build once. */
+function countPicksLeft(match: Match): number {
+  const counted = new Set<string>();
+  let left = 0;
+  for (const { playerId, status } of match.players) {
+    if (status !== 'active' || counted.has(playerId)) continue;
+    for (const builder of buildOf(match, playerId)) counted.add(builder);
+    left += unfilledAttributes(match, playerId).length;
+  }
+  return left;
 }
 
 /** Only votes by and for players still in the ranking count. The service gives an open vote its time again. */
@@ -401,7 +446,7 @@ function findPool({ status, settings, attributes }: SavedMatch, catalogue: Chara
 function restoreRematch({ status, rematch, settings, players, vote }: SavedMatch, endedAt: number | null): Room['rematch'] {
   if (status !== 'finished' || endedAt === null || vote?.endedAt === null) return null;
   const nextSettings = rematch?.settings ?? settings;
-  const hasTeams = modeOf(nextSettings.mode).hasTeams;
+  const hasTeams = modeOf(nextSettings.mode).hasTeams(nextSettings.maxPlayers);
   const canPlay = (playerId: string) => players.some((player) => player.playerId === playerId && player.status === 'active');
   const saved = rematch?.lineup ?? players.map(({ playerId, team }) => ({ playerId, team, wantsToSwitch: false }));
   const lineup = saved

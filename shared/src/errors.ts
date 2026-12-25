@@ -32,6 +32,8 @@ export const errorCodeSchema = z.enum([
   'NOT_YOUR_TURN',
   'UNKNOWN_ATTRIBUTE',
   'ATTRIBUTE_FILLED',
+  // Mega draft: the card isn't one of the open cards, or it's taken
+  'CARD_NOT_OPEN',
   // "This feels wrong" on the results page
   'NOT_ON_RESULTS',
   'UNKNOWN_PICK',

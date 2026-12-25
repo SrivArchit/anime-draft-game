@@ -63,6 +63,7 @@ export const errorMessages: Record<ErrorCode, string> = {
   NOT_YOUR_TURN: 'It is not your turn.',
   UNKNOWN_ATTRIBUTE: 'There is no such attribute.',
   ATTRIBUTE_FILLED: 'You have already filled that attribute.',
+  CARD_NOT_OPEN: 'That card has been taken, or it isn’t one of the open cards.',
   NOT_ON_RESULTS: 'That works only while the results are shown.',
   UNKNOWN_PICK: 'There is no such pick in this match.',
   NOT_SAVED: 'That wasn’t saved. Try again.',

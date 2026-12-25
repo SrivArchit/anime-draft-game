@@ -79,6 +79,7 @@ export async function takeTurn(table: Table, wanted?: string): Promise<void> {
   const { turnId, character, availableAttributes } = turn;
   const attributeKey = wanted ?? availableAttributes[(turnId * 3) % availableAttributes.length];
   assert.ok(attributeKey);
+  assert.ok(character, 'this mode deals a card each turn');
   assert.deepEqual(await player.client.ask('select_attribute', { turnId, attributeKey }), done);
   table.picks.push({ playerId: turn.playerId, characterId: character.characterId, attributeKey });
 }

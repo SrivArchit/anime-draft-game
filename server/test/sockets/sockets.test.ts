@@ -21,6 +21,7 @@ socketTest('a match can be played to the end, and the results contain no private
     const key = firstOf(turn.availableAttributes);
     const reply = await player?.client.ask('select_attribute', { turnId: turn.turnId, attributeKey: key });
     assert.deepEqual(reply, done);
+    assert.ok(turn.character);
     picks.push({ playerId: turn.playerId, slug: turn.character.characterId, key });
     await host.client.flush();
   }

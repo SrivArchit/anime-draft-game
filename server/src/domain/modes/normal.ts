@@ -2,6 +2,7 @@
 // game had before there were modes. test/rooms/normalBaseline.test.ts checks that they
 // stay exactly the same.
 
+import { lobbyOptions } from '../../config/game.ts';
 import { hasFullProfile, type EndReason, type Match, type MatchPlayer, type MatchResults } from '../match.ts';
 import { rankByScore, unscoredEntry } from '../scoring.ts';
 import type { Mode } from './types.ts';
@@ -10,19 +11,26 @@ export const normal: Mode = {
   key: 'normal',
   name: 'Normal',
   description: '2 to 4 players. Each builds their own character.',
-  seats: null,
+  seats: lobbyOptions.maxPlayers,
+  fillsEverySeat: false,
   players: { min: 2, max: 4 },
-  hasTeams: false,
-  cards: 'dealt',
+  minPool: lobbyOptions.minPoolSize,
+  turnSeconds: null,
+  hasTeams: () => false,
+  cards: { from: 'deck' },
   hasVote: true,
   teamForNewcomer: () => null,
   // Someone who is reconnecting plays too, with a fresh 10 seconds to return.
   checkStart: (starters) => (starters.filter(({ isConnected }) => isConnected).length >= 2 ? null : 'NOT_ENOUGH_PLAYERS'),
+  // Seat 0 goes first, then round the table.
+  orderOfPlay: (players) => players.map(({ playerId }) => playerId),
   nextPlayer,
   suggestersOf: () => [],
   autoPick: (_match, unfilled, randomInt) => unfilled[randomInt(unfilled.length)],
+  autoCard: () => undefined, // the cards are dealt
   findEndReason,
   buildResults,
+  fitsRematch: () => true,
 };
 
 /** The next seat that is still playing and has something to fill, going round the table. */

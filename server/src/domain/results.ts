@@ -12,6 +12,7 @@ export function finishIfOver(match: Match): boolean {
 
   match.status = endReason === 'abandoned' ? 'abandoned' : 'finished';
   match.turn = null;
+  match.lookEndsAt = null; // everyone on one side may leave while the cards are looked at
   match.results = mode.buildResults(match, endReason);
   return true;
 }

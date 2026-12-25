@@ -53,12 +53,24 @@ const lobby: RoomState = {
   results: null,
   rematch: null,
   vote: null,
+  openCards: null,
+  look: null,
 };
 
 const inProgress: RoomState = {
   ...lobby,
   status: 'in_progress',
-  turn: { turnId: 2, playerId: guest, character, availableAttributes: ['speed'], remainingMs: 15_000, paused: true, suggesterIds: [], suggestion: null },
+  turn: {
+    turnId: 2,
+    playerId: guest,
+    character,
+    availableAttributes: ['speed'],
+    remainingMs: 15_000,
+    paused: true,
+    suggesterIds: [],
+    suggestion: null,
+    suggestedCard: null,
+  },
   selections: [{ turnId: 1, playerId: host, attributeKey: 'speed', character, source: 'manual' }],
 };
 
@@ -315,7 +327,7 @@ test('internal codes are not public error codes', () => {
     rejects(roomReplySchema, { ok: false, error: { code, message: 'No.' } });
   }
   accepts(emptyReplySchema, { ok: false, error: { code: 'TURN_ENDED', message: 'That turn is already over.' } });
-  assert.equal(errorCodeSchema.options.length, 27);
+  assert.equal(errorCodeSchema.options.length, 28);
 });
 
 test('a flag names a pick by its turn, says which way, and holds nothing else', () => {

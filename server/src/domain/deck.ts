@@ -1,10 +1,10 @@
 // The characters of a match come from a deck: every character in the chosen
 // categories once, in a fair random order, one per turn. When it runs out, a new
-// deck is shuffled.
+// deck is shuffled. A Mega draft deals none: it lays out open cards instead.
 //
 // The deck is PRIVATE. Its order would tell players which characters come next.
 
-import type { RandomInt } from './match.ts';
+import type { DraftCharacter, RandomInt } from './match.ts';
 
 /** A new deck never starts with any of the last this many characters dealt. */
 export const freshStart = 5;
@@ -28,6 +28,17 @@ export function shuffle<Item>(items: readonly Item[], randomInt: RandomInt): Ite
     shuffled[other] = item;
   }
   return shuffled;
+}
+
+/**
+ * The open cards of a Mega draft: a fair draw of this many from the pool, so every
+ * character has the same chance. They are shown in order of anime, then name, so they are
+ * easy to find. Returns their Ids.
+ */
+export function layOut(pool: readonly DraftCharacter[], count: number, randomInt: RandomInt): string[] {
+  const drawn = shuffle(pool, randomInt).slice(0, count);
+  drawn.sort((a, b) => a.anime.localeCompare(b.anime, 'en') || a.name.localeCompare(b.name, 'en'));
+  return drawn.map(({ slug }) => slug);
 }
 
 /**

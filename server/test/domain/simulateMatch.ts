@@ -557,7 +557,7 @@ const clockRules: Record<TurnChange, string> = {
 /** Compares the match's turn with the test's own record: whose it is, and its clock. */
 function checkTurn(sim: Simulation, change: TurnChange): void {
   const actual = sim.match.turn;
-  if (actual && actual.turnId > sim.dealt.length) checkDeal(sim, actual.character.slug);
+  if (actual?.character && actual.turnId > sim.dealt.length) checkDeal(sim, actual.character.slug);
   const expected = sim.turn;
   if (!actual || !expected) return; // the end reason check covers a match that ended wrongly
 
@@ -610,7 +610,7 @@ function checkPicks(sim: Simulation, before: Turn | null): void {
   check(!player.filled.has(attributeKey), 'no attribute is filled twice', label);
   check(sim.attributes.some(({ key }) => key === attributeKey), 'picked attributes exist', label);
   player.filled.add(attributeKey);
-  const slug = before?.character.slug ?? '';
+  const slug = before?.character?.slug ?? '';
   const rating = sim.pool.find((character) => character.slug === slug)?.ratings[attributeKey] ?? NaN;
   sim.picks.push({ turnId, playerId, attributeKey, source, slug, rating });
 
