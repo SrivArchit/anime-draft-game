@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { setImmediate as nextTick } from 'node:timers/promises';
 import { attributes, roomTimes, timing } from '../../src/config/game.ts';
-import type { DraftCharacter } from '../../src/domain/match.ts';
+import { unfilledAttributes, type DraftCharacter } from '../../src/domain/match.ts';
 import { buildCatalogue, type CharacterCatalogue } from '../../src/persistence/characterCatalogue.ts';
 import { createMongoMatchStore } from '../../src/persistence/matchStore.ts';
 import type { SavedMatch } from '../../src/persistence/savedMatch.ts';
@@ -473,7 +473,20 @@ test('a match saved before there were modes loads as Normal, with no teams', asy
   assert.equal(loaded.match?.results?.teams, null);
 });
 
-test('a Team duel survives a restart: the mode, the teams and who placed each pick', async (t) => {
+test('a live turn saved before there were suggestions loads without one', async (t) => {
+  const { startServer, playMatch, documents } = setUp(t);
+  const { gameId } = await playMatch(2, 3);
+  const document = documents.get(gameId) as unknown as SavedMatch;
+  assert.ok(document.turn);
+  Reflect.deleteProperty(document.turn, 'suggestion');
+
+  const { rooms } = await startServer();
+  const loaded = firstOf(rooms);
+  assert.equal(loaded.match?.status, 'in_progress');
+  assert.equal(loaded.match?.turn?.suggestion, null);
+});
+
+test('a Team duel survives a restart: the mode, the teams, who placed each pick and the suggestion', async (t) => {
   const { startServer } = setUp(t);
   const { service } = await startServer();
   const created = service.createRoom({ username: 'Player 1' });
@@ -488,10 +501,16 @@ test('a Team duel survives a restart: the mode, the teams and who placed each pi
   assert.deepEqual(service.updateSettings(created.session, { mode: 'team-duel', animeCategories: ['naruto'] }), { ok: true });
   assert.deepEqual(service.startGame(created.session), { ok: true });
   for (let picks = 0; picks < 5; picks += 1) pickForTeam(service, room); // players 1, 3, 2, 4 and 1
+  // Player 4 suggests a free attribute to player 3, whose turn it is.
+  const [picker, suggester] = [sessions[2]?.playerId ?? '', sessions[3]];
+  assert.ok(room.match?.turn && suggester);
+  const suggested = unfilledAttributes(room.match, picker)[1]?.key ?? '';
+  assert.deepEqual(service.suggestAttribute(suggester, { turnId: room.match.turn.turnId, attributeKey: suggested }), { ok: true });
   await nextTick();
 
   const first = await startServer();
   const loaded = firstOf(first.rooms);
+  assert.deepEqual(loaded.match?.turn?.suggestion, { playerId: suggester.playerId, attributeKey: suggested }, 'saved with the turn');
   assert.equal(loaded.settings.mode, 'team-duel');
   assert.equal(loaded.match?.mode, 'team-duel');
   assert.deepEqual(loaded.match?.players.map(({ team }) => team), [1, 1, 2, 2]);

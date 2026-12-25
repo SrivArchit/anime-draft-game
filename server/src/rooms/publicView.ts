@@ -6,6 +6,7 @@
 import type { RoomSettings, RoomState } from '@anime-draft/shared';
 import { timing, type Attribute } from '../config/game.ts';
 import { unfilledAttributes, type Match, type MatchPlayer, type Turn } from '../domain/match.ts';
+import { modeOf } from '../domain/modes/index.ts';
 import { countVotes, type Vote } from '../domain/vote.ts';
 import type { Room } from './room.ts';
 
@@ -82,7 +83,7 @@ function statusOf({ status, connection, graceEndsAt }: StatusSource, now: number
 }
 
 function viewTurn(match: Match, turn: Turn, now: number): RoomState['turn'] {
-  const { turnId, playerId, character, deadlineAt, pausedRemainingMs } = turn;
+  const { turnId, playerId, character, deadlineAt, pausedRemainingMs, suggestion } = turn;
   const timeLeft = deadlineAt === null ? (pausedRemainingMs ?? 0) : deadlineAt - now;
   return {
     turnId,
@@ -97,6 +98,8 @@ function viewTurn(match: Match, turn: Turn, now: number): RoomState['turn'] {
     availableAttributes: unfilledAttributes(match, playerId).map(({ key }) => key),
     remainingMs: Math.max(0, timeLeft - timing.turnBufferMs), // players never see the buffer
     paused: deadlineAt === null,
+    suggesterIds: modeOf(match.mode).suggestersOf(match, playerId),
+    suggestion: suggestion && { playerId: suggestion.playerId, attributeKey: suggestion.attributeKey },
   };
 }
 

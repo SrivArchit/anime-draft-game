@@ -15,6 +15,7 @@ import {
   type SelectAttribute,
   type Session,
   type SetRematchReady,
+  type SuggestAttribute,
   type SwitchTeam,
   type Team,
   type UpdateLobbySettings,
@@ -30,7 +31,7 @@ import {
 } from '../domain/connection.ts';
 import { findPlayer, type ActionResult, type Match, type RandomInt, type RuleErrorCode } from '../domain/match.ts';
 import { findMode, modeOf, teamSizeOf } from '../domain/modes/index.ts';
-import { completeTurn, startMatch } from '../domain/turns.ts';
+import { completeTurn, startMatch, suggestAttribute as suggestToTeammate } from '../domain/turns.ts';
 import { castBallot, isInVote, isVoteOver, shouldHoldVote, startVote, type Vote } from '../domain/vote.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
 import type { Flag } from '../persistence/flagStore.ts';
@@ -358,6 +359,21 @@ export function createRoomService(options: RoomServiceOptions) {
 
     const request = { source: 'manual', turnId, playerId: member.playerId, attributeKey } as const;
     const result = changeMatch(room, 'A pick', () => completeTurn(match, request, now(), randomInt));
+    if (!result) return refuse('SERVER_ERROR');
+    if (!result.ok) return refuse(toPublicCode(result.code));
+    if (result.changed) announceChange(room);
+    return done;
+  }
+
+  /** In a Team duel: a suggestion to the teammate who is picking, or null to take it back. */
+  function suggestAttribute(member: Member, { turnId, attributeKey }: SuggestAttribute): RoomResult {
+    const room = findRoomOf(member);
+    if (!room) return refuse('NOT_IN_ROOM');
+    const { match } = room;
+    if (!match) return refuse('GAME_NOT_ACTIVE');
+
+    const request = { turnId, playerId: member.playerId, attributeKey };
+    const result = changeMatch(room, 'A suggestion', () => suggestToTeammate(match, request));
     if (!result) return refuse('SERVER_ERROR');
     if (!result.ok) return refuse(toPublicCode(result.code));
     if (result.changed) announceChange(room);
@@ -722,6 +738,7 @@ export function createRoomService(options: RoomServiceOptions) {
     findPickToFlag,
     castVote,
     selectAttribute,
+    suggestAttribute,
     leaveRoom,
     dropPlayer,
     reconnect,

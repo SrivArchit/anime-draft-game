@@ -20,9 +20,10 @@ type HandProps = {
 /**
  * Your own build along the bottom: one slot for each attribute. On your turn, the open ones
  * are buttons. In a Team duel it is your team's build, and each card says who placed it.
+ * While your teammate picks, the open ones are buttons to suggest one to them.
  */
 export function Hand({ state, turn, myId, kanjiOf, nextFocus }: HandProps) {
-  const { isConnected, pick } = useRoom();
+  const { isConnected, pick, suggest } = useRoom();
   const { problem, run } = useAction();
   const section = useRef<HTMLElement>(null);
   const isMyTurn = turn.playerId === myId;
@@ -32,6 +33,11 @@ export function Hand({ state, turn, myId, kanjiOf, nextFocus }: HandProps) {
     myTeam === null ? undefined : playerId === myId ? 'You' : state.players.find((player) => player.playerId === playerId)?.username;
   const landing = buildKey(state, myId);
   const title = isMyTurn ? 'Pick one attribute' : myTeam === null ? 'Your build' : 'Your team’s build';
+  // The server says who may suggest. The suggestion is on this build only if its player is in your team.
+  const canSuggest = turn.suggesterIds.includes(myId);
+  const { suggestion } = turn;
+  const isOnMyBuild = myTeam !== null && teamOf(state, turn.playerId) === myTeam;
+  const suggester = suggestion && isOnMyBuild ? (suggestion.playerId === myId ? 'You' : (state.players.find(({ playerId }) => playerId === suggestion.playerId)?.username ?? '')) : null;
 
   // A keyboard user whose button went away would start again at the top of the page.
   useLayoutEffect(() => {
@@ -56,6 +62,8 @@ export function Hand({ state, turn, myId, kanjiOf, nextFocus }: HandProps) {
         {state.attributes.map(({ key, name, description }) => {
           const taken = picks.find(({ attributeKey }) => attributeKey === key);
           const isOpen = isMyTurn && turn.availableAttributes.includes(key);
+          const isSuggestable = canSuggest && turn.availableAttributes.includes(key);
+          const isSuggested = suggester !== null && suggestion?.attributeKey === key;
           return (
             <li key={key} data-landing={landingMark(landing, key)} className="[container-type:size]">
               {taken && <FilledSlot name={name} pick={taken} className="border-line" placer={placerOf(taken.playerId)} />}
@@ -65,11 +73,12 @@ export function Hand({ state, turn, myId, kanjiOf, nextFocus }: HandProps) {
                   type="button"
                   data-own-sound // it plays "pick" when the server takes it, not a click
                   aria-label={name}
-                  aria-describedby={`about-${key}`}
+                  aria-describedby={isSuggested ? `about-${key} tip-${key}` : `about-${key}`}
                   disabled={!isConnected}
                   onClick={() => void run(() => pick(turn.turnId, key))}
-                  className={`${slot} group relative m-0 size-full cursor-pointer rounded-none border-purple bg-card text-text transition-transform duration-150 disabled:cursor-not-allowed enabled:hover:-translate-y-2 enabled:focus-visible:-translate-y-2 enabled:active:-translate-y-2 motion-reduce:transition-none desktop:enabled:hover:-translate-y-[18px] desktop:enabled:focus-visible:-translate-y-[18px]`}
+                  className={`${slot} group relative m-0 size-full cursor-pointer rounded-none ${isSuggested ? 'border-highlight' : 'border-purple'} bg-card text-text transition-transform duration-150 disabled:cursor-not-allowed enabled:hover:-translate-y-2 enabled:focus-visible:-translate-y-2 enabled:active:-translate-y-2 motion-reduce:transition-none desktop:enabled:hover:-translate-y-[18px] desktop:enabled:focus-visible:-translate-y-[18px]`}
                 >
+                  {isSuggested && <Tip id={`tip-${key}`} suggester={suggester} />}
                   <Kanji text={kanjiOf(key)} className="text-highlight" />
                   <span className={`${slotName} ${kanjiSlotName}`}>{name}</span>
                   <span id={`about-${key}`} className={`${slotText} ${kanjiSlotText} text-text-2 max-tablet:hidden short:hidden`}>
@@ -86,8 +95,28 @@ export function Hand({ state, turn, myId, kanjiOf, nextFocus }: HandProps) {
                   </span>
                 </button>
               )}
-              {!taken && !isOpen && (
-                <div className={`${slot} relative size-full border-mute bg-bg-2`}>
+              {!taken && !isOpen && isSuggestable && (
+                // Pressed: this is your suggestion, and pressing it again takes it back.
+                <button
+                  type="button"
+                  aria-label={`Suggest ${name}`}
+                  aria-pressed={isSuggested}
+                  aria-describedby={`about-${key}`}
+                  disabled={!isConnected}
+                  onClick={() => void run(() => suggest(turn.turnId, isSuggested ? null : key))}
+                  className={`${slot} relative m-0 size-full cursor-pointer rounded-none ${isSuggested ? 'border-highlight bg-card' : 'border-dashed border-purple bg-bg-2'} text-text disabled:cursor-not-allowed enabled:hover:border-solid enabled:hover:border-highlight enabled:focus-visible:border-solid enabled:focus-visible:border-highlight`}
+                >
+                  {isSuggested && <Tip suggester={suggester} isHidden />}
+                  <Kanji text={kanjiOf(key)} className={isSuggested ? 'text-highlight' : 'text-line'} />
+                  <span className={`${slotName} ${kanjiSlotName}`}>{name}</span>
+                  <span id={`about-${key}`} className={`${slotText} ${kanjiSlotText} text-text-2 max-tablet:hidden short:hidden`}>
+                    {description}
+                  </span>
+                </button>
+              )}
+              {!taken && !isOpen && !isSuggestable && (
+                <div className={`${slot} relative size-full ${isSuggested ? 'border-highlight' : 'border-mute'} bg-bg-2`}>
+                  {isSuggested && <Tip suggester={suggester} />}
                   <Kanji text={kanjiOf(key)} className="text-line" />
                   <p className={`${slotName} ${kanjiSlotName}`}>{name}</p>
                   <p className={`${slotText} ${kanjiSlotText} text-text-2 max-tablet:hidden short:hidden`}>{description}</p>
@@ -101,6 +130,21 @@ export function Hand({ state, turn, myId, kanjiOf, nextFocus }: HandProps) {
         <Problem text={problem} />
       </div>
     </section>
+  );
+}
+
+/**
+ * "Tip" on the slot that a teammate suggested, in the top corner. Screen readers hear who
+ * suggested it, except on your own suggestion's button, which says so by being pressed.
+ */
+function Tip({ id, suggester, isHidden = false }: { id?: string; suggester: string | null; isHidden?: boolean }) {
+  return (
+    <span aria-hidden={isHidden || undefined} className="absolute top-0 left-0 z-10 bg-highlight px-1 text-[13px] leading-tight font-bold text-bg">
+      <span aria-hidden>Tip</span>
+      <span id={id} className="sr-only">
+        {suggester === 'You' ? 'You suggest this.' : `${suggester} suggests this.`}
+      </span>
+    </span>
   );
 }
 

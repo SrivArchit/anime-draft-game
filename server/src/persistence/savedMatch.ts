@@ -6,7 +6,8 @@
 import { modeKeySchema, teamSchema } from '@anime-draft/shared';
 import { z } from 'zod';
 import { lobbyOptions, timing } from '../config/game.ts';
-import { findPlayer, hasFullProfile, type DraftCharacter, type Match } from '../domain/match.ts';
+import { findPlayer, hasFullProfile, unfilledAttributes, type DraftCharacter, type Match } from '../domain/match.ts';
+import { modeOf } from '../domain/modes/index.ts';
 import type { Room } from '../rooms/room.ts';
 import { nameAndCode } from '../errorText.ts';
 import type { CharacterCatalogue } from './characterCatalogue.ts';
@@ -70,6 +71,8 @@ const savedMatchFields = z.strictObject({
       // The whole character, so an import before a restart can't change it.
       character: z.strictObject({ ...characterFields, ratings: numberPerAttribute, ratingVersion: positiveNumber }),
       pauseUsed: z.boolean(),
+      // A teammate's suggestion in a Team duel. Matches saved before suggestions existed have none.
+      suggestion: z.strictObject({ playerId: text, attributeKey: text }).nullable().default(null),
     })
     .nullable(),
 
@@ -205,6 +208,7 @@ export function buildSavedMatch(room: Room, now: number): SavedMatch {
       playerId: match.turn.playerId,
       character: copyCharacter(match.turn.character),
       pauseUsed: match.turn.pauseUsed,
+      suggestion: match.turn.suggestion && { playerId: match.turn.suggestion.playerId, attributeKey: match.turn.suggestion.attributeKey },
     },
     selections: match.selections.map((selection) => ({
       turnId: selection.turnId,
@@ -311,6 +315,7 @@ export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): 
       deadlineAt: null,
       pausedRemainingMs: turnMs,
       pauseUsed: turn.pauseUsed,
+      suggestion: turn.suggestion && { playerId: turn.suggestion.playerId, attributeKey: turn.suggestion.attributeKey },
     },
     selections: record.selections.map((selection) => ({ ...selection, pickedAt: selection.pickedAt.getTime() })),
     results: record.endReason && {
@@ -322,9 +327,15 @@ export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): 
   };
 
   if (match.turn) {
-    const { playerId } = match.turn;
+    const { playerId, suggestion } = match.turn;
     const canPlay = findPlayer(match, playerId).status === 'active' && !hasFullProfile(match, playerId);
     if (!canPlay) throw new SavedMatchError('The turn belongs to a player who has no turns left.');
+    // A suggestion that no longer fits is dropped. The turn can go on without it.
+    const fits =
+      suggestion !== null &&
+      modeOf(match.mode).suggestersOf(match, playerId).includes(suggestion.playerId) &&
+      unfilledAttributes(match, playerId).some(({ key }) => key === suggestion.attributeKey);
+    if (!fits) match.turn.suggestion = null;
   }
 
   const matchEndedAt = record.completedAt?.getTime() ?? null;

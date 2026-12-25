@@ -37,6 +37,20 @@ socketTest('a Team duel: two players swap teams, 20 turns in team order, a forfe
   assert.equal(settings.mode, 'team-duel');
   assert.equal(codeOf(await mei.client.ask('switch_team', { wants: true })), 'GAME_ALREADY_STARTED');
 
+  // Kabir suggests a free attribute to Archit, his teammate, and everyone sees it. Rin can't.
+  const { turn } = await look(table);
+  assert.ok(turn);
+  const tip = turn.availableAttributes[1] ?? '';
+  assert.deepEqual(turn.suggesterIds, [kabir.session.playerId]);
+  think(world);
+  assert.equal(codeOf(await rin.client.ask('suggest_attribute', { turnId: turn.turnId, attributeKey: tip })), 'NOT_TEAMMATE');
+  assert.equal(codeOf(await kabir.client.ask('suggest_attribute', { turnId: turn.turnId, attributeKey: 7 })), 'INVALID_PAYLOAD');
+  assert.equal(codeOf(await kabir.client.ask('suggest_attribute', { turnId: turn.turnId })), 'INVALID_PAYLOAD');
+  think(world);
+  assert.deepEqual(await kabir.client.ask('suggest_attribute', { turnId: turn.turnId, attributeKey: tip }), done);
+  assert.deepEqual((await look(table)).turn?.suggestion, { playerId: kabir.session.playerId, attributeKey: tip });
+  for (const client of table.clients) assert.ok(client.states().some((state) => state.turn?.suggestion?.attributeKey === tip));
+
   // Team 1's first player, Team 2's first, Team 1's second, Team 2's second.
   const order: string[] = [];
   const play = async () => {
@@ -45,8 +59,9 @@ socketTest('a Team duel: two players swap teams, 20 turns in team order, a forfe
     order.push(['Archit', 'Rin', 'Kabir', 'Mei'][table.players.indexOf(player)] ?? '');
     await takeTurn(table);
   };
-  for (let turn = 0; turn < 4; turn += 1) await play();
+  for (let turns = 0; turns < 4; turns += 1) await play();
   assert.deepEqual(order, ['Archit', 'Rin', 'Kabir', 'Mei']);
+  assert.equal((await look(table)).turn?.suggestion, null, 'each turn starts without one');
 
   // Mei leaves on Archit's turn, so Rin plays all of Team 2's turns from now on.
   think(world);

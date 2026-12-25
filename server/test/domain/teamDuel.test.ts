@@ -4,7 +4,7 @@ import type { Attribute } from '../../src/config/game.ts';
 import { disconnectPlayer, expireGrace, leaveMatch, reconnectPlayer } from '../../src/domain/connection.ts';
 import { unfilledAttributes, type DraftCharacter, type Match, type RandomInt } from '../../src/domain/match.ts';
 import { modeOf } from '../../src/domain/modes/index.ts';
-import { startMatch, type MatchSetup } from '../../src/domain/turns.ts';
+import { startMatch, suggestAttribute, type MatchSetup } from '../../src/domain/turns.ts';
 import { shouldHoldVote } from '../../src/domain/vote.ts';
 import {
   attributes,
@@ -94,6 +94,73 @@ test('when time runs out, the server fills a random free slot of the team', () =
   const last = match.selections.at(-1);
   assert.deepEqual([last?.playerId, last?.attributeKey, last?.source], ['b', 'iq', 'auto']);
   assert.equal(currentTurn(match).playerId, 'd');
+});
+
+test('the picker’s teammate can suggest a free slot, change it or take it back, and nobody else can', () => {
+  const match = makeDuel();
+  pickAll(match, 'strength', 'strength'); // a and c: now it is b's turn, and a may suggest
+  const { turnId } = currentTurn(match);
+  const suggest = (playerId: string, attributeKey: string | null, id = turnId) => suggestAttribute(match, { turnId: id, playerId, attributeKey });
+
+  assert.deepEqual(modeOf('team-duel').suggestersOf(match, 'b'), ['a']);
+  assert.deepEqual(suggest('b', 'speed'), { ok: false, code: 'NOT_TEAMMATE' }, 'the picker');
+  assert.deepEqual(suggest('c', 'speed'), { ok: false, code: 'NOT_TEAMMATE' }, 'the other team');
+  assert.deepEqual(suggest('a', 'strength'), { ok: false, code: 'ATTRIBUTE_FILLED' });
+  assert.deepEqual(suggest('a', 'luck'), { ok: false, code: 'UNKNOWN_ATTRIBUTE' });
+  assert.deepEqual(suggest('a', 'speed', turnId - 1), { ok: false, code: 'TURN_ENDED' });
+  assert.equal(currentTurn(match).suggestion, null);
+
+  assert.deepEqual(suggest('a', 'speed'), { ok: true, changed: true });
+  assert.deepEqual(suggest('a', 'speed'), { ok: true, changed: false }, 'the same again');
+  assert.deepEqual(currentTurn(match).suggestion, { playerId: 'a', attributeKey: 'speed' });
+  assert.deepEqual(suggest('a', 'iq'), { ok: true, changed: true });
+  assert.deepEqual(currentTurn(match).suggestion, { playerId: 'a', attributeKey: 'iq' });
+  assert.deepEqual(suggest('a', null), { ok: true, changed: true });
+  assert.deepEqual(suggest('a', null), { ok: true, changed: false }, 'nothing to take back');
+  assert.equal(currentTurn(match).suggestion, null);
+
+  // The picker decides, and the next turn starts without a suggestion.
+  suggest('a', 'iq');
+  pickAll(match, 'speed'); // b
+  assert.deepEqual(match.selections.at(-1)?.attributeKey, 'speed');
+  assert.equal(currentTurn(match).playerId, 'd');
+  assert.equal(currentTurn(match).suggestion, null);
+});
+
+test('when time runs out, the teammate’s suggestion is used', () => {
+  const match = makeDuel();
+  pickAll(match, 'strength', 'strength'); // a and c: b's turn, with speed and IQ free
+  suggestAttribute(match, { turnId: currentTurn(match).turnId, playerId: 'a', attributeKey: 'speed' });
+  // Without the suggestion, the random number 1 would choose IQ, as in the test above.
+  assert.deepEqual(timeOut(match, startTime + turnMs, sequence(1)), { ok: true, changed: true });
+  const last = match.selections.at(-1);
+  assert.deepEqual([last?.playerId, last?.attributeKey, last?.source], ['b', 'speed', 'auto']);
+  assert.equal(currentTurn(match).suggestion, null);
+});
+
+test('a suggestion waits while the picker reconnects, and a forfeit on their turn ends it with the turn', () => {
+  const match = makeDuel();
+  pickAll(match, 'strength', 'strength'); // b's turn
+  suggestAttribute(match, { turnId: currentTurn(match).turnId, playerId: 'a', attributeKey: 'iq' });
+  disconnectPlayer(match, 'b', startTime);
+  reconnectPlayer(match, 'b', startTime + 1_000);
+  assert.deepEqual(currentTurn(match).suggestion, { playerId: 'a', attributeKey: 'iq' });
+
+  // b leaves on their own turn, so a plays it, with a new card. Alone in the team, nobody suggests to them.
+  leaveMatch(match, 'b', startTime + 2_000, first);
+  const { playerId, turnId, suggestion } = currentTurn(match);
+  assert.deepEqual([playerId, suggestion], ['a', null]);
+  assert.deepEqual(modeOf('team-duel').suggestersOf(match, 'a'), []);
+  assert.deepEqual(suggestAttribute(match, { turnId, playerId: 'b', attributeKey: 'iq' }), { ok: false, code: 'NOT_TEAMMATE' });
+});
+
+test('a Normal match has no suggestions', () => {
+  const match = makeMatch(2);
+  const { turnId, playerId } = currentTurn(match);
+  const other = match.players.find((player) => player.playerId !== playerId)?.playerId ?? '';
+  assert.deepEqual(modeOf('normal').suggestersOf(match, playerId), []);
+  assert.deepEqual(suggestAttribute(match, { turnId, playerId: other, attributeKey: 'speed' }), { ok: false, code: 'NOT_TEAM_DUEL' });
+  assert.equal(currentTurn(match).suggestion, null);
 });
 
 test('a player who forfeits keeps their picks, and their teammate takes all of the team’s turns', () => {

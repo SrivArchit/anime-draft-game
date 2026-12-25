@@ -286,7 +286,7 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     createRoom: (username: string) => enter('create_room', { username }),
     joinRoom: (roomCode: string, username: string) => enter('join_room', { roomCode, username }),
     changeSettings: (settings: UpdateLobbySettings) => request('update_lobby_settings', settings),
-    /** In a Team duel lobby: move to the other team, or wait there to swap. False stops waiting. */
+    /** In a Team duel lobby, or on its results page: move to the other team, or wait there to swap. False stops waiting. */
     switchTeam: (wants: boolean) => request('switch_team', { wants }),
     chooseCategories,
     /** Sends any waiting ticks first. Otherwise the match would start without them. */
@@ -295,6 +295,8 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
       return sent.ok ? request('start_game') : sent;
     },
     pick: (turnId: number, attributeKey: string) => request('select_attribute', { turnId, attributeKey }),
+    /** In a Team duel, while your teammate picks: suggest a free attribute, or null to take it back. */
+    suggest: (turnId: number, attributeKey: string | null) => request('suggest_attribute', { turnId, attributeKey }),
     /** Play again, or undo it. */
     setReady: (ready: boolean) => request('set_rematch_ready', { ready }),
     /** Sends any waiting ticks first, as startGame does. */

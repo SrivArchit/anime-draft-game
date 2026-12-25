@@ -32,6 +32,8 @@ export type Mode = {
   checkStart: (starters: Starter[]) => Extract<ErrorCode, 'NOT_ENOUGH_PLAYERS' | 'TEAMS_NOT_READY'> | null;
   /** Who plays the next turn. afterSeat is the seat whose turn just ended, or null for the first turn. */
   nextPlayer: (match: Match, afterSeat: number | null) => MatchPlayer;
+  /** Who may suggest an attribute to the player whose turn it is. None in a mode without teams. */
+  suggestersOf: (match: Match, pickerId: string) => string[];
   /** The attribute that the server picks when time runs out. */
   autoPick: (match: Match, unfilled: Attribute[], randomInt: RandomInt) => Attribute | undefined;
   /** Why the match is over, or null while it goes on. */

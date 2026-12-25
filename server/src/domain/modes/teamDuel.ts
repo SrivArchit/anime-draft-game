@@ -30,8 +30,14 @@ export const teamDuel: Mode = {
   teamForNewcomer: (current) => (current.filter((team) => team === 1).length < teamSize ? 1 : 2),
   checkStart,
   nextPlayer,
-  // When time runs out, a random free attribute of the team's build.
-  autoPick: (_match, unfilled, randomInt) => unfilled[randomInt(unfilled.length)],
+  // The picker's teammate, while they are still playing.
+  suggestersOf: (match, pickerId) => {
+    const { team } = match.players.find(({ playerId }) => playerId === pickerId) ?? {};
+    return match.players.filter((player) => player.team === team && player.playerId !== pickerId && isPlaying(player)).map(({ playerId }) => playerId);
+  },
+  // When time runs out, the teammate's suggestion. Without one, a random free attribute of the team's build.
+  autoPick: (match, unfilled, randomInt) =>
+    unfilled.find(({ key }) => key === match.turn?.suggestion?.attributeKey) ?? unfilled[randomInt(unfilled.length)],
   findEndReason,
   buildResults,
 };

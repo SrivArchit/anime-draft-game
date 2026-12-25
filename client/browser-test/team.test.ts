@@ -92,6 +92,22 @@ test('four players: Team duel, a swap of teams, 20 turns in team order, the resu
   await sees(archit.getByRole('region', { name: 'The other team' }), 'Team 2 · Rin & Mei');
   await sees(mei.getByRole('region', { name: 'The other team' }), 'Team 1 · Archit & Kabir');
 
+  // Kabir suggests a slot to Archit, his teammate. Everyone sees it, and Kabir can take it back.
+  const tip = attributes[1]?.name ?? '';
+  const turnOf = (page: Page) => page.getByRole('region', { name: 'Turn', exact: true });
+  await sees(turnOf(kabir), 'Tap a free slot to suggest it to Archit.');
+  assert.equal(await button(rin, `Suggest ${tip}`).count(), 0, 'only a teammate can suggest');
+  await button(kabir, `Suggest ${tip}`).click();
+  await sees(archit, 'Kabir suggests this.');
+  await sees(turnOf(archit), `Kabir suggests ${tip}.`);
+  await sees(turnOf(rin), `Kabir suggests ${tip}.`);
+  await sees(rin.getByRole('region', { name: 'The other team' }).getByRole('listitem').filter({ hasText: 'suggested by Kabir' }), `${tip}: empty, suggested by Kabir`);
+  assert.equal(await button(kabir, `Suggest ${tip}`).getAttribute('aria-pressed'), 'true');
+  await button(kabir, `Suggest ${tip}`).click();
+  await until('the suggestion is taken back', async () => (await archit.getByText('Kabir suggests this.').count()) === 0);
+  await button(kabir, `Suggest ${tip}`).click();
+  await sees(archit, 'Kabir suggests this.');
+
   // Team 1's first player, Team 2's first, Team 1's second, Team 2's second.
   const order: string[] = [];
   const names = ['Archit', 'Rin', 'Kabir', 'Mei'];

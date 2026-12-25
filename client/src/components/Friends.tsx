@@ -49,6 +49,8 @@ function FriendRow({ state, row, kanjiOf }: { state: RoomState; row: Row; kanjiO
   const away = [picker, ...builders].find((player) => player && !isHere(player));
   const landing = buildKey(state, builderIds[0] ?? row.key);
   const placerOf = (playerId: string) => builders.find((player) => player.playerId === playerId)?.username ?? '';
+  // A suggestion to this team's picker, which everyone may see.
+  const suggestion = turn?.suggestion && builderIds.includes(turn.playerId) ? turn.suggestion : null;
 
   function describe() {
     // The turn panel says which of a team's players it is.
@@ -80,13 +82,15 @@ function FriendRow({ state, row, kanjiOf }: { state: RoomState; row: Row; kanjiO
           const pick = picks.find(({ attributeKey }) => attributeKey === key);
           const byServer = pick?.source === 'auto' ? ' (picked by the server)' : '';
           const placed = pick && isTeam ? `, placed by ${placerOf(pick.playerId)}` : '';
-          const text = `${attribute}: ${pick ? pick.character.name : 'empty'}${byServer}${placed}`;
+          const isSuggested = !pick && suggestion?.attributeKey === key;
+          const suggested = isSuggested ? `, suggested by ${placerOf(suggestion.playerId)}` : '';
+          const text = `${attribute}: ${pick ? pick.character.name : 'empty'}${byServer}${placed}${suggested}`;
           return (
             <li
               key={key}
               data-landing={landingMark(landing, key)}
               title={text}
-              className={`relative h-[25px] border-b-[3px] tablet:h-[38px] short:h-[clamp(20px,6svh,25px)] bg-bg-2 ${pick ? 'border-purple' : 'border-mute'}`}
+              className={`relative h-[25px] border-b-[3px] tablet:h-[38px] short:h-[clamp(20px,6svh,25px)] bg-bg-2 ${pick ? 'border-purple' : isSuggested ? 'border-text outline-2 -outline-offset-2 outline-text' : 'border-mute'}`}
             >
               <span className="sr-only">{text}</span>
               {pick ? (

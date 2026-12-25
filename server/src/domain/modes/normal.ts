@@ -19,6 +19,7 @@ export const normal: Mode = {
   // Someone who is reconnecting plays too, with a fresh 10 seconds to return.
   checkStart: (starters) => (starters.filter(({ isConnected }) => isConnected).length >= 2 ? null : 'NOT_ENOUGH_PLAYERS'),
   nextPlayer,
+  suggestersOf: () => [],
   autoPick: (_match, unfilled, randomInt) => unfilled[randomInt(unfilled.length)],
   findEndReason,
   buildResults,

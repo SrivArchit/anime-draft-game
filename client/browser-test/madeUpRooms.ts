@@ -144,6 +144,8 @@ export function makeScreens(count: number): Screen[] {
       availableAttributes: keys.filter((key) => !filled.includes(key)),
       remainingMs,
       paused,
+      suggesterIds: [],
+      suggestion: null,
     };
     return { ...base, status: 'in_progress', selections, turn, ...changes };
   }
@@ -224,18 +226,23 @@ export function makeScreens(count: number): Screen[] {
         source: turn === 5 ? 'auto' : 'manual',
       };
     });
-  function duelDraft(playerId: string, remainingMs: number, changes: Partial<RoomState> = {}): RoomState {
+  /** suggester: the teammate who suggests the second free attribute. */
+  function duelDraft(playerId: string, remainingMs: number, changes: Partial<RoomState> = {}, suggester?: string): RoomState {
     const selections = changes.selections ?? duelPicks(7);
-    const team = teamPlayers.find((player) => player.playerId === playerId)?.team;
-    const builders = teamPlayers.filter((player) => player.team === team).map((player) => player.playerId);
+    const roster = changes.players ?? teamPlayers;
+    const team = roster.find((player) => player.playerId === playerId)?.team;
+    const builders = roster.filter((player) => player.team === team).map((player) => player.playerId);
     const filled = selections.filter((pick) => builders.includes(pick.playerId)).map(({ attributeKey }) => attributeKey);
+    const availableAttributes = keys.filter((key) => !filled.includes(key));
     const turn = {
       turnId: selections.length + 1,
       playerId,
       character: character(playerId === me ? 1 : 0),
-      availableAttributes: keys.filter((key) => !filled.includes(key)),
+      availableAttributes,
       remainingMs,
       paused: false,
+      suggesterIds: roster.filter((player) => player.team === team && player.playerId !== playerId && player.status === 'active').map((player) => player.playerId),
+      suggestion: suggester ? { playerId: suggester, attributeKey: availableAttributes[1] ?? availableAttributes[0] ?? '' } : null,
     };
     return { ...duel, status: 'in_progress', selections, turn, ...changes };
   }
@@ -345,8 +352,9 @@ export function makeScreens(count: number): Screen[] {
       myId: me,
       state: { ...duel, players: teamPlayers.map((player) => (player.playerId === me ? { ...player, wantsToSwitch: true } : player)) },
     },
-    { name: 'draft-team-your-turn', everyCount: true, myId: me, state: duelDraft(me, 11_900, { selections: duelPicks(8) }) },
-    { name: 'draft-team-teammate', everyCount: true, myId: me, state: duelDraft(kabir, 8_900, { selections: duelPicks(6) }) },
+    { name: 'draft-team-your-turn', everyCount: true, myId: me, state: duelDraft(me, 11_900, { selections: duelPicks(8) }, kabir) },
+    { name: 'draft-team-teammate', everyCount: true, myId: me, state: duelDraft(kabir, 8_900, { selections: duelPicks(6) }, me) },
+    { name: 'draft-team-tip', myId: me, state: duelDraft(long, 6_900, { selections: duelPicks(9) }, mei) },
     {
       name: 'draft-team-other',
       myId: me,

@@ -212,7 +212,8 @@ The rest of the game asks the match's mode whenever these differ. Everything els
 | How a player gets a card | Dealt one at a time, from the match's deck | Dealt one at a time, from the match's deck |
 | A newcomer's team | None | Team 1 if it has a free seat, otherwise Team 2 |
 | Who plays next | The next seat with something left to fill | See [Team duel](#team-duel) |
-| When time runs out | A random free attribute of the player's build | A random free attribute of the team's build |
+| Suggestions | None | The picker's teammate may suggest a free attribute |
+| When time runs out | A random free attribute of the player's build | The teammate's suggestion, or a random free attribute of the team's build if there is none |
 | When the match ends | Every player left has a full profile, one player is left (walkover), or nobody (abandoned) | Both teams' builds are full, one team is left (walkover), or nobody (abandoned) |
 | Results | Each player ranked by score | Each team ranked by its build's score |
 | Vote | Yes | No. The results come straight after the last pick. |
@@ -226,7 +227,8 @@ The rest of the game asks the match's mode whenever these differ. Everything els
 - **Starting:** only with 4 connected players, 2 on each team. Otherwise `start_game` returns `TEAMS_NOT_READY`.
 - **The order of play:** Team 1's first player, Team 2's first, Team 1's second, Team 2's second, then round again. A team's first player is the one in the lower seat. So with 10 attributes there are 20 turns, and each player places 5 cards. With 9, each team's first player places one card more.
 - **A pick:** the card goes into any free attribute of the team's build. A slot that a teammate filled is taken for both.
-- **Time runs out:** the server fills a random free attribute of the team's build.
+- **Suggestions:** while a player picks, their teammate can tap a free attribute of the team's build to suggest it, with `suggest_attribute`. Tapping another changes it, and tapping it again takes it back. Only the picker's teammate can suggest, and only while they are still playing. Everyone sees the suggestion, the other team too. The picker decides, and may take any free attribute. Each new turn starts without a suggestion. It is saved with the turn, so a reload or a restart keeps it.
+- **Time runs out:** the server takes the teammate's suggestion. With no suggestion, it fills a random free attribute of the team's build.
 - **Leaving:** the 10 seconds to return stay as they are. A player who forfeits keeps their picks in the team's build, and their teammate takes all the team's remaining turns. If they forfeit on their own turn, the turn goes to the teammate with a new card. If both players of a team forfeit, the other team wins by walkover, with no scores. If the only players left on that team are reconnecting, the walkover waits for one of them to return.
 - **Results:** the same score formula, on the team's 10 picks. The higher score wins, and equal scores are a draw. Teammates share their team's rank, score, and best and weakest pick. A player who forfeited is listed without a rank and doesn't win, even if their team does. The page shows both teams, their players and who placed each card, and never a rating.
 - **No vote:** the results come straight after the last pick.
@@ -565,7 +567,8 @@ The import script prints each anime with its character count. A spelling slip su
   turn: {                            // null once the match ends
     turnId: 14, playerId: String, pauseUsed: false,
     character: { characterId: String, name: String, title: String, anime: String, imageUrl: String,
-                 ratings: {}, ratingVersion: 1 }   // both PRIVATE
+                 ratings: {}, ratingVersion: 1 },  // both PRIVATE
+    suggestion: null                 // in a Team duel: { playerId, attributeKey } from the picker's teammate
   },
 
   selections: [{                     // the draft history
@@ -663,7 +666,7 @@ There is no index on `anime`, because all characters are read once at startup.
 
 ## Socket.IO event contract
 
-Clients can send twelve events, and the server sends three.
+Clients can send thirteen events, and the server sends three.
 
 After connecting, the server takes the player and room from the verified socket. It never trusts a `playerId` or `roomCode` in a later payload.
 
@@ -677,6 +680,7 @@ After connecting, the server takes the player and room from the verified socket.
 | `switch_team` | Any player in a Team duel lobby | `{ wants }`, `true` to switch, `false` to stop waiting | See [Team duel](#team-duel). Sending the same value twice changes nothing. | `NOT_TEAM_DUEL`, `GAME_ALREADY_STARTED` |
 | `start_game` | Host, in the lobby | `{}` | The mode's players (at least two connected in Normal, and 4 connected, 2 on each team, in a Team duel) and 10 eligible characters | `NOT_HOST`, `GAME_ALREADY_STARTED`, `NOT_ENOUGH_PLAYERS`, `TEAMS_NOT_READY`, `POOL_TOO_SMALL` |
 | `select_attribute` | Active player | `{ turnId, attributeKey }` | The `completeTurn` checks | `GAME_NOT_ACTIVE`, `TURN_ENDED`, `NOT_YOUR_TURN`, `UNKNOWN_ATTRIBUTE`, `ATTRIBUTE_FILLED` |
+| `suggest_attribute` | The picker's teammate, in a Team duel | `{ turnId, attributeKey }`, or `attributeKey: null` to take the suggestion back | The turn is the current one, the sender is the picker's teammate and still playing, and the attribute is free in the team's build. The same suggestion twice changes nothing. | `GAME_NOT_ACTIVE`, `TURN_ENDED`, `NOT_TEAM_DUEL`, `NOT_TEAMMATE`, `UNKNOWN_ATTRIBUTE`, `ATTRIBUTE_FILLED` |
 | `set_rematch_ready` | Any player still in the room, on a finished match's results page | `{ ready }` | A finished match with a rematch on offer. Sending the same value twice changes nothing. | `GAME_ALREADY_STARTED`, `GAME_NOT_ACTIVE` |
 | `start_rematch` | Host, on a finished match's results page | `{}` | The host is ready, the mode's players are ready and connected (at least two in Normal, all 4 in a Team duel), and 10 eligible characters | `GAME_ALREADY_STARTED`, `GAME_NOT_ACTIVE`, `NOT_HOST`, `NOT_READY`, `NOT_ENOUGH_PLAYERS`, `TEAMS_NOT_READY`, `POOL_TOO_SMALL` |
 | `flag_pick` | Any player in the room, while a finished match's results are shown | `{ turnId, direction }`, where `direction` is `better`, `worse`, or `null` to take the flag back | The player is in this match, and the pick was made in it | `NOT_ON_RESULTS`, `UNKNOWN_PICK`, `NOT_SAVED` |
@@ -746,7 +750,9 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
     turnId, playerId,
     character: { characterId, name, title, anime, imageUrl },
     availableAttributes: ["strength", "speed"],
-    remainingMs, paused
+    remainingMs, paused,
+    suggesterIds: [],                // who may suggest to the picker: their teammate in a Team duel, otherwise none
+    suggestion: null                 // { playerId, attributeKey }: a teammate's suggestion, which everyone sees
   },
 
   selections: [{

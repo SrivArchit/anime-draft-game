@@ -3,9 +3,10 @@
 import type { Session } from '@anime-draft/shared';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { attributes } from '../../src/config/game.ts';
+import { attributes, timing } from '../../src/config/game.ts';
 import { unfilledAttributes } from '../../src/domain/match.ts';
 import { buildCatalogue } from '../../src/persistence/characterCatalogue.ts';
+import { buildRoomState } from '../../src/rooms/publicView.ts';
 import type { Room } from '../../src/rooms/room.ts';
 import { createRoomService } from '../../src/rooms/roomService.ts';
 import { makeFakeClock } from './fakeClock.ts';
@@ -275,6 +276,41 @@ test('a whole Team duel: the players take turns, and the results come with no vo
     [1, 2],
   );
   assert.equal(service.castVote(as('Rin'), { choiceId: as('Archit').playerId }).ok, false);
+});
+
+// --- Suggestions ------------------------------------------------------------
+
+test('the picker’s teammate suggests, everyone sees it, and the next turn starts without it', () => {
+  const { service, clock, makeDuel, as, announced } = setUp();
+  const room = makeDuel();
+  assert.deepEqual(service.startGame(as('Archit')), accepted);
+  const view = () => buildRoomState(room, attributes, clock.now).turn;
+  const free = (username: string) => unfilledAttributes(room.match!, as(username).playerId).map(({ key }) => key);
+  const turnId = view()?.turnId ?? 0;
+  const [first = '', second = ''] = free('Archit');
+  announced.length = 0;
+
+  // Archit picks for Team 1, so only Rin may suggest.
+  assert.deepEqual(view()?.suggesterIds, [as('Rin').playerId]);
+  assert.deepEqual(service.suggestAttribute(as('Kabir'), { turnId, attributeKey: second }), refused('NOT_TEAMMATE'));
+  assert.deepEqual(service.suggestAttribute(as('Archit'), { turnId, attributeKey: second }), refused('NOT_TEAMMATE'));
+  assert.deepEqual(service.suggestAttribute(as('Rin'), { turnId, attributeKey: second }), accepted);
+  assert.deepEqual(service.suggestAttribute(as('Rin'), { turnId, attributeKey: second }), accepted);
+  assert.deepEqual(announced, ['state'], 'the same suggestion twice is announced once');
+  assert.deepEqual(view()?.suggestion, { playerId: as('Rin').playerId, attributeKey: second });
+
+  // The picker decides.
+  assert.deepEqual(service.selectAttribute(as('Archit'), { turnId, attributeKey: first }), accepted);
+  assert.equal(view()?.suggestion, null);
+  assert.deepEqual(view()?.suggesterIds, [as('Mei').playerId], 'Kabir picks, and Mei may suggest');
+
+  // When Kabir's time runs out, the server takes Mei's suggestion.
+  const tip = free('Kabir')[2] ?? '';
+  assert.deepEqual(service.suggestAttribute(as('Mei'), { turnId: turnId + 1, attributeKey: tip }), accepted);
+  clock.advance(room.settings.turnSeconds * 1_000 + timing.turnBufferMs);
+  const last = room.match?.selections.at(-1);
+  assert.deepEqual([last?.playerId, last?.attributeKey, last?.source], [as('Kabir').playerId, tip, 'auto']);
+  assert.ok(announced.includes('auto_picked Kabir'));
 });
 
 // --- Rematch ------------------------------------------------------------------

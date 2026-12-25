@@ -34,10 +34,20 @@ export const selectAttributeSchema = z.strictObject({
 });
 
 /**
- * In a Team duel lobby: switch to the other team, or cancel. If the other team is full,
- * the player waits there until someone in it asks too, and then the two swap.
+ * In a Team duel lobby, or on its results page before the rematch: switch to the other
+ * team, or cancel. If the other team is full, the player waits until someone in it asks
+ * too, and then the two swap.
  */
 export const switchTeamSchema = z.strictObject({ wants: z.boolean() });
+
+/**
+ * In a Team duel, while a teammate picks: suggest one of the team's free attributes to
+ * them, or null to take the suggestion back. The picker decides.
+ */
+export const suggestAttributeSchema = z.strictObject({
+  turnId: z.number().int().min(1),
+  attributeKey: z.string().min(1).max(100).nullable(),
+});
 
 /** Play again, or undo it. Only on the results page. */
 export const setRematchReadySchema = z.strictObject({ ready: z.boolean() });
@@ -126,6 +136,7 @@ export type UpdateLobbySettings = z.infer<typeof updateLobbySettingsSchema>;
 export type SelectAttribute = z.infer<typeof selectAttributeSchema>;
 export type SetRematchReady = z.infer<typeof setRematchReadySchema>;
 export type SwitchTeam = z.infer<typeof switchTeamSchema>;
+export type SuggestAttribute = z.infer<typeof suggestAttributeSchema>;
 export type FlagPick = z.infer<typeof flagPickSchema>;
 export type FlagDirection = NonNullable<FlagPick['direction']>;
 export type CastVote = z.infer<typeof castVoteSchema>;
@@ -148,6 +159,7 @@ export type ClientToServerEvents = {
   switch_team: (payload: SwitchTeam, reply: (result: EmptyReply) => void) => void;
   start_game: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
   select_attribute: (payload: SelectAttribute, reply: (result: EmptyReply) => void) => void;
+  suggest_attribute: (payload: SuggestAttribute, reply: (result: EmptyReply) => void) => void;
   set_rematch_ready: (payload: SetRematchReady, reply: (result: EmptyReply) => void) => void;
   start_rematch: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
   flag_pick: (payload: FlagPick, reply: (result: EmptyReply) => void) => void;

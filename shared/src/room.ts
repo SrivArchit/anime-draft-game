@@ -69,15 +69,24 @@ const publicCharacterSchema = z.strictObject({
   imageUrl: z.url({ protocol: /^https?$/ }),
 });
 
-const publicTurnSchema = z.strictObject({
-  turnId: positiveNumber,
-  playerId: playerIdSchema,
-  character: publicCharacterSchema,
-  availableAttributes: z.array(keySchema).min(1),
-  /** Without the hidden 1.5-second buffer, and never below 0. */
-  remainingMs: wholeNumber,
-  paused: z.boolean(),
-});
+const publicTurnSchema = z
+  .strictObject({
+    turnId: positiveNumber,
+    playerId: playerIdSchema,
+    character: publicCharacterSchema,
+    availableAttributes: z.array(keySchema).min(1),
+    /** Without the hidden 1.5-second buffer, and never below 0. */
+    remainingMs: wholeNumber,
+    paused: z.boolean(),
+    /** Who may suggest an attribute to this turn's player: in a Team duel, their teammate. Empty otherwise. */
+    suggesterIds: z.array(playerIdSchema),
+    /** A teammate's suggestion, which everyone sees. Null until there is one, and again in every new turn. */
+    suggestion: z.strictObject({ playerId: playerIdSchema, attributeKey: keySchema }).nullable(),
+  })
+  .refine(({ suggestion, suggesterIds, availableAttributes }) => suggestion === null || (suggesterIds.includes(suggestion.playerId) && availableAttributes.includes(suggestion.attributeKey)), {
+    message: 'only a teammate can suggest, and only a free attribute',
+    path: ['suggestion'],
+  });
 
 const publicSelectionSchema = z.strictObject({
   turnId: positiveNumber,
@@ -189,6 +198,10 @@ export const roomStateSchema = z
   .refine(({ settings, players }) => players.every(({ team }) => (team !== null) === (settings.mode === 'team-duel')), {
     message: 'players have a team only in a Team duel',
     path: ['players'],
+  })
+  .refine(({ settings, turn }) => settings.mode === 'team-duel' || turn === null || (turn.suggesterIds.length === 0 && turn.suggestion === null), {
+    message: 'only a Team duel has suggestions',
+    path: ['turn'],
   })
   .refine(({ settings, results, vote }) => (results === null || (results.teams !== null) === (settings.mode === 'team-duel')) && (settings.mode !== 'team-duel' || vote === null), {
     message: 'only a Team duel has team results, and it has no vote',

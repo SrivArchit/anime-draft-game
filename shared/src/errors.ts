@@ -22,6 +22,8 @@ export const errorCodeSchema = z.enum([
   // A Team duel: 4 connected players, 2 on each team
   'TEAMS_NOT_READY',
   'NOT_TEAM_DUEL',
+  // Only the picker's teammate can suggest an attribute
+  'NOT_TEAMMATE',
   // A rematch
   'NOT_READY',
   // Picking

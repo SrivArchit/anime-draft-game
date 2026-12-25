@@ -50,7 +50,7 @@ function makeSeededRandom(): RandomInt {
 /** What the new fields must be in a Normal match. Each is checked, then taken out. */
 type Json = Record<string, unknown>;
 function withoutNewFields(state: Json): Json {
-  const copy = structuredClone(state) as Json & { settings: Json; players: Json[]; results: Json | null; rematch: { settings: Json } | null };
+  const copy = structuredClone(state) as Json & { settings: Json; players: Json[]; turn: Json | null; results: Json | null; rematch: { settings: Json } | null };
   const takeOut = (object: Json, key: string, expected: unknown) => {
     if (!(key in object)) return;
     assert.deepEqual(object[key], expected, `${key} in a Normal match`);
@@ -60,6 +60,11 @@ function withoutNewFields(state: Json): Json {
   for (const player of copy.players) {
     takeOut(player, 'team', null);
     takeOut(player, 'wantsToSwitch', false);
+  }
+  // Suggestions are only for teammates.
+  if (copy.turn) {
+    takeOut(copy.turn, 'suggesterIds', []);
+    takeOut(copy.turn, 'suggestion', null);
   }
   if (copy.results) takeOut(copy.results, 'teams', null);
   if (copy.rematch) takeOut(copy.rematch.settings, 'mode', 'normal');

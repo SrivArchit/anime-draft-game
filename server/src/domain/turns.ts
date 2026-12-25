@@ -178,7 +178,36 @@ function createTurn(match: Match, turnId: number, player: MatchPlayer, now: numb
     deadlineAt: startsPaused ? null : now + match.turnMs,
     pausedRemainingMs: startsPaused ? match.turnMs : null,
     pauseUsed: startsPaused,
+    suggestion: null,
   };
+}
+
+export type SuggestRequest = { turnId: number; playerId: string; attributeKey: string | null };
+
+/**
+ * A teammate suggests one of the team's free attributes to the player whose turn it is,
+ * changes it, or takes it back with null. The picker decides. When time runs out, the
+ * mode's autoPick may use it. The same request twice changes nothing.
+ */
+export function suggestAttribute(match: Match, request: SuggestRequest): ActionResult {
+  if (match.status !== 'in_progress' || !match.turn) return { ok: false, code: 'GAME_NOT_ACTIVE' };
+  const { turn } = match;
+  if (request.turnId !== turn.turnId) return { ok: false, code: 'TURN_ENDED' };
+  const mode = modeOf(match.mode);
+  if (!mode.hasTeams) return { ok: false, code: 'NOT_TEAM_DUEL' };
+  if (!mode.suggestersOf(match, turn.playerId).includes(request.playerId)) return { ok: false, code: 'NOT_TEAMMATE' };
+
+  const { attributeKey } = request;
+  if (attributeKey === null) {
+    if (turn.suggestion === null) return { ok: true, changed: false };
+    turn.suggestion = null;
+    return { ok: true, changed: true };
+  }
+  if (!match.attributes.some(({ key }) => key === attributeKey)) return { ok: false, code: 'UNKNOWN_ATTRIBUTE' };
+  if (!unfilledAttributes(match, turn.playerId).some(({ key }) => key === attributeKey)) return { ok: false, code: 'ATTRIBUTE_FILLED' };
+  if (turn.suggestion?.attributeKey === attributeKey && turn.suggestion.playerId === request.playerId) return { ok: true, changed: false };
+  turn.suggestion = { playerId: request.playerId, attributeKey };
+  return { ok: true, changed: true };
 }
 
 /** The next character from the deck. A finished deck is replaced by a newly shuffled one. */

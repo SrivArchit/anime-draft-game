@@ -60,12 +60,20 @@ export function TurnPanel({ state, turn, myId, heading }: TurnPanelProps) {
 
   if (isTaken(state, turn)) return <LastPick hasVote={modeOf(config, state.settings.mode)?.hasVote ?? true} />;
 
+  // In a Team duel, a teammate's suggestion to the picker, which everyone sees.
+  const { suggestion } = turn;
+  const suggester = suggestion && (suggestion.playerId === myId ? 'You' : (state.players.find(({ playerId }) => playerId === suggestion.playerId)?.username ?? ''));
+  const suggested = suggestion && (state.attributes.find(({ key }) => key === suggestion.attributeKey)?.name ?? '');
+
   function describe(): string {
-    if (isMine) return `Take one attribute from ${turn.character.name}.`;
+    if (isMine) return `${suggestion ? `${suggester} suggests ${suggested}. ` : ''}Take one attribute from ${turn.character.name}.`;
     if (myPicks === state.attributes.length) {
       return hasTeam ? 'Your team has picked everything. Wait here for the results.' : 'You have picked everything. Wait here for the results.';
     }
-    return `From ${turn.character.name}.`;
+    if (turn.suggesterIds.includes(myId)) {
+      return suggestion?.playerId === myId ? `You suggest ${suggested}. Tap it again to take it back.` : `Tap a free slot to suggest it to ${username}.`;
+    }
+    return `From ${turn.character.name}.${suggestion ? ` ${suggester} suggests ${suggested}.` : ''}`;
   }
 
   return (

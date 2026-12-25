@@ -46,7 +46,11 @@ export type Turn = {
   /** The time left on a paused turn. Null while it is running. */
   pausedRemainingMs: number | null;
   pauseUsed: boolean;
+  /** A teammate's suggestion of a free attribute. Null until there is one. Each turn starts without. */
+  suggestion: Suggestion | null;
 };
+
+export type Suggestion = { playerId: string; attributeKey: string };
 
 export type Selection = {
   turnId: number;
@@ -83,7 +87,10 @@ export type Match = {
 
 export type RuleErrorCode =
   // Extract keeps only the codes that also exist in the public list.
-  | Extract<ErrorCode, 'GAME_NOT_ACTIVE' | 'TURN_ENDED' | 'NOT_YOUR_TURN' | 'UNKNOWN_ATTRIBUTE' | 'ATTRIBUTE_FILLED'>
+  | Extract<
+      ErrorCode,
+      'GAME_NOT_ACTIVE' | 'TURN_ENDED' | 'NOT_YOUR_TURN' | 'UNKNOWN_ATTRIBUTE' | 'ATTRIBUTE_FILLED' | 'NOT_TEAM_DUEL' | 'NOT_TEAMMATE'
+    >
   // Not a public error code. The player gets session_ended with this reason instead.
   | 'FORFEITED'
   // These two only ever answer the server's own timers, never a player.
