@@ -121,10 +121,17 @@ test('nine quick clicks on anime are one request, and the lobby shows them every
   await host.getByLabel('Bleach (10)').waitFor();
   await new Promise((resolve) => setTimeout(resolve, 1_000));
 
+  // The clicks happen inside the page, about 20ms apart. Playwright's own clicks can be more than
+  // 300ms apart on a busy computer, and then two requests are right.
+  const boxes = ['Bleach', 'Death Note', 'Dragon Ball Z', 'Haikyu', 'Jujutsu Kaisen', 'Monster', 'One Piece', 'Trigun', 'Vagabond'];
+  const handles = await Promise.all(boxes.map((anime) => host.getByLabel(`${anime} (10)`).elementHandle()));
   await host.bringToFront();
-  for (const anime of ['Bleach', 'Death Note', 'Dragon Ball Z', 'Haikyu', 'Jujutsu Kaisen', 'Monster', 'One Piece', 'Trigun', 'Vagabond']) {
-    await host.getByLabel(`${anime} (10)`).click();
-  }
+  await host.evaluate(async (elements) => {
+    for (const element of elements) {
+      (element as HTMLElement).click();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }, handles);
   await sees(setting(guest, 'Anime'), /^Naruto$/);
   assert.equal(requests.length, 1, requests.join());
   assert.equal(await host.getByLabel('All anime').isChecked(), false);

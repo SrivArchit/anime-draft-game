@@ -50,7 +50,11 @@ async function openRoom(screenName: string, count: number): Promise<Page> {
   const session = JSON.stringify({ roomCode, playerId: screen.myId, token: 'a'.repeat(43) });
   await page.addInitScript((saved) => sessionStorage.setItem('anime-draft-session', saved), session);
   await page.goto(home);
-  await page.getByRole('heading', { level: 1 }).waitFor();
+  // "Returning to your seat…" shows until the room arrives, so wait for the room's own page.
+  const headings: Partial<Record<string, string>> = { lobby: 'Lobby', in_progress: 'Draft', voting: 'Who do you think won?' };
+  const heading = headings[screen.state.status];
+  const pageHeading = page.getByRole('heading', { level: 1 });
+  await (heading ? page.getByRole('heading', { level: 1, name: heading, exact: true }) : pageHeading.filter({ hasNotText: 'Returning to your seat' })).waitFor();
   await page.evaluate(() => document.fonts.ready);
   return page;
 }
