@@ -95,6 +95,9 @@ test('the view of a match has the turn and the picks, without ratings', () => {
     availableAttributes: ['strength', 'iq'],
     remainingMs: 10_000,
     paused: false,
+    // Only a Team duel has suggestions.
+    suggesterIds: [],
+    suggestion: null,
   });
   assert.deepEqual(selections, [
     { turnId: 1, playerId: host, attributeKey: 'speed', character, source: 'manual' },

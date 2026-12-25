@@ -167,7 +167,7 @@ export function makeScreens(count: number): Screen[] {
       status: isAbandoned ? 'abandoned' : 'finished',
       selections: picks(count),
       results: state,
-      rematch: isAbandoned ? null : { readyIds: [], settings: base.settings },
+      rematch: isAbandoned ? null : { readyIds: [], settings: base.settings, modes: ['normal'], teams: null },
       // The game's own rule, so a picture can't say something the game wouldn't.
       vote: state.endReason === 'completed' ? { isOpen: false, counts, verdict: findVerdict(counts, state.winnerIds) } : null,
     };
@@ -183,7 +183,7 @@ export function makeScreens(count: number): Screen[] {
   /** The results, with these players ready for a rematch and these settings for it. */
   const rematch = (readyIds: string[], settings: Partial<RoomState['settings']> = {}): RoomState => ({
     ...results(),
-    rematch: { readyIds, settings: { ...base.settings, ...settings } },
+    rematch: { readyIds, settings: { ...base.settings, ...settings }, modes: ['normal'], teams: null },
   });
   /** The same scores, but with this player first. */
   const rankFrom = (first: string) => {
@@ -246,8 +246,16 @@ export function makeScreens(count: number): Screen[] {
     };
     return { ...duel, status: 'in_progress', selections, turn, ...changes };
   }
-  /** A finished Team duel: Team 1 wins unless the changes say otherwise. */
-  function duelResults(changes: Partial<NonNullable<RoomState['results']>> = {}, readyIds: string[] = []): RoomState {
+  /** The next match's teams, as the finished one had them. */
+  const nextTeams = teamPlayers.map(({ playerId, team }) => ({ playerId, team: team ?? 1, wantsToSwitch: false }));
+  /** Mei has left the results page, so the host may choose Normal for the next match. */
+  const meiLeft: Partial<RoomState> = { players: teamPlayers.map((player) => (player.playerId === mei ? { ...player, connection: 'offline' } : player)) };
+  /** A finished Team duel: Team 1 wins unless the changes say otherwise. next changes the rematch. */
+  function duelResults(
+    changes: Partial<NonNullable<RoomState['results']>> = {},
+    readyIds: string[] = [],
+    next: Partial<NonNullable<RoomState['rematch']>> = {},
+  ): RoomState {
     const teams = [
       { team: 1 as const, playerIds: [me, kabir], rank: 1, score: 7342, bestAttribute: keys[6] ?? null, weakestAttribute: keys[2] ?? null },
       { team: 2 as const, playerIds: [long, mei], rank: 2, score: 7018, bestAttribute: keys[1] ?? null, weakestAttribute: keys[4] ?? null },
@@ -259,7 +267,7 @@ export function makeScreens(count: number): Screen[] {
       status: 'finished',
       selections: duelPicks(2 * count),
       results,
-      rematch: { readyIds, settings: duelSettings },
+      rematch: { readyIds, settings: duelSettings, modes: ['team-duel'], teams: nextTeams, ...next },
     };
   }
   const drawn = duelResults().results!.teams!.map((team) => ({ ...team, rank: 1, score: 7342 }));
@@ -368,6 +376,33 @@ export function makeScreens(count: number): Screen[] {
     { name: 'results-team-lose', myId: long, state: duelResults() },
     { name: 'results-team-draw', myId: long, state: duelResults({ winnerIds: [me, kabir, long, mei], ranking: drawn.flatMap(({ playerIds, team, ...entry }) => playerIds.map((playerId) => ({ playerId, ...entry }))), teams: drawn }) },
     { name: 'results-team-rematch', myId: me, state: duelResults({}, [me, long, mei]) },
+    {
+      name: 'results-team-switch',
+      myId: me,
+      state: duelResults({}, [me, kabir], { teams: nextTeams.map((seat) => ({ ...seat, wantsToSwitch: seat.playerId === mei })) }),
+    },
+    {
+      name: 'results-team-waiting-to-switch',
+      myId: me,
+      state: duelResults({}, [me], { teams: nextTeams.map((seat) => ({ ...seat, wantsToSwitch: seat.playerId === me })) }),
+    },
+    {
+      name: 'results-team-three-left',
+      everyCount: true,
+      myId: me,
+      state: { ...duelResults({}, [kabir], { modes: ['team-duel', 'normal'], teams: nextTeams.filter(({ playerId }) => playerId !== mei) }), ...meiLeft },
+    },
+    {
+      name: 'results-team-mode-settings',
+      myId: me,
+      state: { ...duelResults({}, [], { modes: ['team-duel', 'normal'], teams: nextTeams.filter(({ playerId }) => playerId !== mei) }), ...meiLeft },
+      then: 'change the rematch',
+    },
+    {
+      name: 'results-team-to-normal',
+      myId: kabir,
+      state: { ...duelResults({}, [me], { settings: { ...duelSettings, mode: 'normal' }, modes: ['normal'], teams: null }), ...meiLeft },
+    },
     {
       name: 'results-team-walkover',
       myId: me,

@@ -533,6 +533,60 @@ test('a Team duel survives a restart: the mode, the teams, who placed each pick 
   assert.equal(shown.rematch?.settings.mode, 'team-duel');
 });
 
+test('the next match’s teams survive a restart on the results page', async (t) => {
+  const { startServer, documents } = setUp(t);
+  const { service, room, sessions } = await playTeamDuel(startServer);
+  const [one, two, three] = sessions;
+  assert.ok(one && two && three);
+  // Player 2 waits to switch, player 3 asks too, and they swap. Then player 1 waits.
+  for (const session of [two, three, one]) assert.deepEqual(service.switchTeam(session, { wants: true }), { ok: true });
+  assert.deepEqual(service.setRematchReady(three, { ready: true }), { ok: true });
+  await nextTick();
+  const lineup = structuredClone(room.rematch?.lineup);
+  assert.deepEqual(lineup?.map(({ team, wantsToSwitch }) => [team, wantsToSwitch]), [
+    [1, true],
+    [1, false],
+    [2, false],
+    [2, false],
+  ]);
+  assert.deepEqual(lineup?.map(({ playerId }) => playerId), [0, 2, 1, 3].map((index) => sessions[index]?.playerId));
+
+  const restarted = await startServer();
+  const loaded = firstOf(restarted.rooms);
+  assert.deepEqual(loaded.rematch?.lineup, lineup);
+  assert.deepEqual(loaded.rematch?.readyIds, [three.playerId]);
+  assert.deepEqual(loaded.players.map(({ team }) => team), [1, 1, 2, 2], 'the finished match keeps its teams');
+
+  // A rematch saved before there was a lineup gets the finished match's players and teams.
+  const document = documents.get(room.gameId ?? '') as unknown as SavedMatch;
+  assert.ok(document.rematch);
+  Reflect.deleteProperty(document.rematch, 'lineup');
+  const older = firstOf((await startServer()).rooms);
+  assert.deepEqual(
+    older.rematch?.lineup,
+    sessions.map(({ playerId }, seat) => ({ playerId, team: seat < 2 ? 1 : 2, wantsToSwitch: false })),
+  );
+});
+
+/** A Team duel played to the end on a server of its own. Players 1 and 2 are Team 1, and 3 and 4 Team 2. */
+async function playTeamDuel(startServer: (current?: CharacterCatalogue) => Promise<{ service: RoomService }>) {
+  const { service } = await startServer();
+  const created = service.createRoom({ username: 'Player 1' });
+  assert.ok(created.ok);
+  const { room } = created;
+  const sessions = [created.session];
+  for (const username of ['Player 2', 'Player 3', 'Player 4']) {
+    const joined = service.joinRoom({ roomCode: room.roomCode, username });
+    assert.ok(joined.ok);
+    sessions.push(joined.session);
+  }
+  assert.deepEqual(service.updateSettings(created.session, { mode: 'team-duel', animeCategories: ['naruto'] }), { ok: true });
+  assert.deepEqual(service.startGame(created.session), { ok: true });
+  while (room.match?.turn) pickForTeam(service, room);
+  assert.ok(room.rematch);
+  return { service, room, sessions };
+}
+
 /** The active player fills their team's first free attribute. */
 function pickForTeam(service: RoomService, room: Room): void {
   const { match } = room;

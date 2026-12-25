@@ -30,14 +30,14 @@ import {
   resumeAfterRestart,
 } from '../domain/connection.ts';
 import { findPlayer, type ActionResult, type Match, type RandomInt, type RuleErrorCode } from '../domain/match.ts';
-import { findMode, modeOf, teamSizeOf } from '../domain/modes/index.ts';
+import { findMode, modeOf, rematchModes, teamSizeOf, type Mode } from '../domain/modes/index.ts';
 import { completeTurn, startMatch, suggestAttribute as suggestToTeammate } from '../domain/turns.ts';
 import { castBallot, isInVote, isVoteOver, shouldHoldVote, startVote, type Vote } from '../domain/vote.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
 import type { Flag } from '../persistence/flagStore.ts';
 import { hashToken, makeGameId, makePlayerId, makeRoomCode, makeToken, tokenMatches } from './identity.ts';
 import type { MatchSaver } from './matchSaver.ts';
-import type { Room, RoomPlayer } from './room.ts';
+import type { Rematch, Room, RoomPlayer, TeamSeat } from './room.ts';
 
 /** How the service tells the outside world what happened. It knows nothing about sockets. */
 export type RoomEvents = {
@@ -140,8 +140,8 @@ export function createRoomService(options: RoomServiceOptions) {
 
   /**
    * Changes every setting in the request, or none of them. On the results page it
-   * changes the rematch's anime and turn length. The rematch has only the players who
-   * are ready, so its seat count stays as it was.
+   * changes the next match's settings. The rematch has only the players who are ready,
+   * so its seat count stays as it was, and its mode can change only as rematchModes allows.
    */
   function updateSettings(member: Member, changes: UpdateLobbySettings): RoomResult {
     const room = findRoomOf(member);
@@ -150,19 +150,20 @@ export function createRoomService(options: RoomServiceOptions) {
     const { rematch } = room;
     if (room.match && !rematch) return refuse('GAME_ALREADY_STARTED');
     if (rematch && changes.maxPlayers !== undefined) return refuse('INVALID_SETTINGS');
-    // For now a rematch keeps its mode.
-    if (rematch && changes.mode !== undefined && changes.mode !== rematch.settings.mode) return refuse('INVALID_SETTINGS');
 
     const settings = checkSettings(rematch?.settings ?? room.settings, changes, room.players.length);
     if (!settings) return refuse('INVALID_SETTINGS');
 
     if (rematch) {
+      const allowed = rematchModes(rematch.settings.mode, room.settings.mode, rematch.lineup.length);
+      if (!allowed.includes(settings.mode)) return refuse('INVALID_SETTINGS');
+      if (settings.mode !== rematch.settings.mode) rematch.lineup = arrangeLineup(room, rematch.lineup, modeOf(settings.mode));
       rematch.settings = settings;
       rematch.activeAt = now();
     } else {
       const isNewMode = settings.mode !== room.settings.mode;
       room.settings = settings;
-      if (isNewMode) arrangeTeams(room);
+      if (isNewMode) arrangeTeams(room.players, modeOf(settings.mode));
       room.lobbyActiveAt = now();
     }
     announceChange(room);
@@ -192,31 +193,35 @@ export function createRoomService(options: RoomServiceOptions) {
     catalogue.characters.filter(({ categoryKey }) => animeCategories.includes(categoryKey));
 
   /**
-   * In a Team duel lobby: a player who asks moves to the other team at once if it has a
-   * free seat. If it is full, they wait as "Wants to switch" until someone there asks too,
-   * and then the two swap places. wants: false cancels the wait.
+   * In a Team duel lobby, or on its results page for the next match: a player who asks
+   * moves to the other team at once if it has a free seat. If it is full, they wait as
+   * "Wants to switch" until someone there asks too, and then the two swap places.
+   * wants: false cancels the wait.
    */
   function switchTeam(member: Member, { wants }: SwitchTeam): RoomResult {
     const room = findRoomOf(member);
     if (!room) return refuse('NOT_IN_ROOM');
-    if (room.match) return refuse('GAME_ALREADY_STARTED');
-    const mode = modeOf(room.settings.mode);
-    const player = room.players.find(({ playerId }) => playerId === member.playerId);
-    if (!player || !mode.hasTeams || player.team === null) return refuse('NOT_TEAM_DUEL');
-    // A second click, or a cancel with nothing to cancel, changes nothing.
-    if (wants === player.wantsToSwitch) return done;
+    const { match, rematch } = room;
+    if (match && !rematch) return refuse('GAME_ALREADY_STARTED');
+    const mode = modeOf(rematch ? rematch.settings.mode : room.settings.mode);
+    if (!mode.hasTeams) return refuse('NOT_TEAM_DUEL');
+    const teamSize = teamSizeOf(mode);
 
-    if (!wants) {
-      player.wantsToSwitch = false;
+    if (rematch) {
+      // Someone who has left the results page, or forfeited, isn't in the next match.
+      const seat = rematch.lineup.find(({ playerId }) => playerId === member.playerId);
+      if (!seat || seat.team === null) return refuse('GAME_NOT_ACTIVE');
+      // A second click, or a cancel with nothing to cancel, changes nothing.
+      if (wants === seat.wantsToSwitch) return done;
+      rematch.lineup = changeTeam(rematch.lineup, seat, wants, teamSize);
+      rematch.activeAt = now();
     } else {
-      const other: Team = player.team === 1 ? 2 : 1;
-      const others = room.players.filter(({ team }) => team === other);
-      const partner = others.find(({ wantsToSwitch }) => wantsToSwitch);
-      if (others.length < teamSizeOf(mode)) moveToTeam(room, player, other);
-      else if (partner) swapTeams(room, player, partner);
-      else player.wantsToSwitch = true;
+      const player = room.players.find(({ playerId }) => playerId === member.playerId);
+      if (!player || player.team === null) return refuse('NOT_TEAM_DUEL');
+      if (wants === player.wantsToSwitch) return done;
+      room.players = changeTeam(room.players, player, wants, teamSize);
+      room.lobbyActiveAt = now();
     }
-    room.lobbyActiveAt = now();
     announceChange(room);
     return done;
   }
@@ -236,6 +241,8 @@ export function createRoomService(options: RoomServiceOptions) {
     if (pool.length < lobbyOptions.minPoolSize) return refuse('POOL_TOO_SMALL');
 
     const time = now();
+    // Nobody waits to switch teams once the match starts.
+    for (const player of room.players) player.wantsToSwitch = false;
     const players = room.players.map(({ playerId, team }, seat) => ({ playerId, seat, team }));
     const { mode, turnSeconds } = room.settings;
     const match = startMatch({ mode, players, attributes, pool, turnSeconds }, time, randomInt);
@@ -272,8 +279,8 @@ export function createRoomService(options: RoomServiceOptions) {
 
   /**
    * Starts a new match in the same room, with the players who are ready and connected
-   * right now. Everyone else's seat is freed. There is no await here, so a second click
-   * finds the new match already running and can't start another.
+   * right now, in the lineup's order and teams. Everyone else's seat is freed. There is no
+   * await here, so a second click finds the new match already running and can't start another.
    */
   function startRematch(member: Member): RoomResult {
     const room = findRoomOf(member);
@@ -284,9 +291,12 @@ export function createRoomService(options: RoomServiceOptions) {
     if (room.hostId !== member.playerId) return refuse('NOT_HOST');
     if (!rematch.readyIds.includes(member.playerId)) return refuse('NOT_READY');
 
-    const playing = room.players.filter(
-      ({ playerId }) => rematch.readyIds.includes(playerId) && findPlayer(match, playerId).connection === 'connected',
-    );
+    // New copies, so that the finished match below is saved with the room as it was.
+    const playing = rematch.lineup.flatMap(({ playerId, team }) => {
+      const player = room.players.find((candidate) => candidate.playerId === playerId);
+      const isReady = rematch.readyIds.includes(playerId) && findPlayer(match, playerId).connection === 'connected';
+      return player && isReady ? [{ ...player, team, wantsToSwitch: false, graceEndsAt: null }] : [];
+    });
     const problem = modeOf(rematch.settings.mode).checkStart(playing.map(({ team }) => ({ team, isConnected: true })));
     if (problem) return refuse(problem);
     const pool = findPool(rematch.settings);
@@ -297,11 +307,12 @@ export function createRoomService(options: RoomServiceOptions) {
     const { mode, turnSeconds } = rematch.settings;
     const { recentlyDealt } = match;
     const next = startMatch({ mode, players, attributes, pool, turnSeconds, recentlyDealt }, time, randomInt);
-    const leftOut = room.players.filter((player) => !playing.includes(player)).map(({ playerId }) => playerId);
+    const isPlaying = (playerId: string) => playing.some((player) => player.playerId === playerId);
+    const leftOut = room.players.filter(({ playerId }) => !isPlaying(playerId)).map(({ playerId }) => playerId);
 
     // The finished match is written as it is now, before anything of the new one.
     saver.finish(room);
-    room.players = playing.map((player) => ({ ...player, graceEndsAt: null }));
+    room.players = playing;
     room.settings = rematch.settings;
     room.match = next;
     room.matchNumber += 1;
@@ -439,6 +450,8 @@ export function createRoomService(options: RoomServiceOptions) {
       if (!result) return { ok: false, reason: 'INVALID_SESSION' }; // it broke, so the room is closed
       if (!result.ok) return { ok: false, reason: 'FORFEITED' };
       if (!result.changed) return { ok: true, room };
+      // Someone who had left the results page is in the next match again.
+      if (rematch) addToLineup(room, rematch, playerId);
       // A host who is back keeps the role. Someone else coming back may get it from a host who is away.
       if (rematch && room.hostId === playerId) rematch.hostMovesAt = null;
       else hostChanged = moveHostIfDue(room, now());
@@ -682,6 +695,10 @@ export function createRoomService(options: RoomServiceOptions) {
     room.rematch = {
       readyIds: [],
       settings: { mode, maxPlayers, turnSeconds, animeCategories: [...animeCategories] },
+      // Everyone still here, in this match's order and with its teams.
+      lineup: room.players
+        .filter(({ playerId }) => isHere(match, playerId))
+        .map(({ playerId }) => ({ playerId, team: findPlayer(match, playerId).team, wantsToSwitch: false })),
       activeAt: time,
       hostMovesAt: hostIsHere ? null : time + timing.graceMs,
     };
@@ -689,11 +706,7 @@ export function createRoomService(options: RoomServiceOptions) {
 
   /** Taking a player out of the list moves everyone behind them up one seat. Teams stay as they were. */
   function removeFromLobby(room: Room, playerId: string): void {
-    const leaving = room.players.find((player) => player.playerId === playerId);
-    room.players = room.players.filter((player) => player.playerId !== playerId);
-    // Someone waiting to switch to that team takes the free seat.
-    const waiting = room.players.find((player) => player.wantsToSwitch && player.team !== leaving?.team);
-    if (leaving?.team && waiting) moveToTeam(room, waiting, leaving.team);
+    room.players = takeOut(room.players, playerId);
     room.lobbyActiveAt = now();
     if (room.players.length === 0) closeRoom(room);
     else announceDeparture(room, playerId, 'player_left');
@@ -703,7 +716,10 @@ export function createRoomService(options: RoomServiceOptions) {
     // Sent before the change, because room_state may no longer hold this player's name.
     events.notice(room, { type, playerId });
     const { rematch } = room;
-    if (rematch) rematch.readyIds = rematch.readyIds.filter((id) => id !== playerId);
+    if (rematch) {
+      rematch.readyIds = rematch.readyIds.filter((id) => id !== playerId);
+      rematch.lineup = takeOut(rematch.lineup, playerId);
+    }
     const isHost = room.hostId === playerId;
     const hostChanged = isHost && moveHost(room);
     // Nobody is here to take the role, so it moves to the first player who comes back.
@@ -755,30 +771,92 @@ const findNextMatchHost = (room: Room, match: Match): RoomPlayer | undefined =>
     return status === 'active' && connection === 'connected';
   });
 
+/** On the results page: still in the ranking, and hasn't left. Someone reconnecting keeps their place. */
+function isHere(match: Match, playerId: string): boolean {
+  const { status, connection } = findPlayer(match, playerId);
+  return status === 'active' && connection !== 'offline';
+}
+
 /** After the mode changes: seats 1 and 2 go to Team 1, and 3 and 4 to Team 2. Without teams, nobody has one. */
-function arrangeTeams(room: Room): void {
-  const mode = modeOf(room.settings.mode);
+function arrangeTeams(seats: TeamSeat[], mode: Mode): void {
   const teams: (Team | null)[] = [];
-  for (const player of room.players) {
-    player.team = mode.teamForNewcomer(teams);
-    player.wantsToSwitch = false;
-    teams.push(player.team);
+  for (const seat of seats) {
+    seat.team = mode.teamForNewcomer(teams);
+    seat.wantsToSwitch = false;
+    teams.push(seat.team);
   }
 }
 
-/** Into a free seat of the other team, after whoever is already there. */
-function moveToTeam(room: Room, player: RoomPlayer, team: Team): void {
-  player.team = team;
-  player.wantsToSwitch = false;
-  room.players = [...room.players.filter((other) => other !== player), player];
+/** The lineup in the order the room lists its players, which is the finished match's seat order. */
+const inRoomOrder = (room: Room, lineup: TeamSeat[]): TeamSeat[] =>
+  room.players.flatMap(({ playerId }) => lineup.filter((seat) => seat.playerId === playerId));
+
+/**
+ * After the host changes the mode on the results page. The players go back to the finished
+ * match's order, and then into teams as arrangeTeams does in the lobby.
+ */
+function arrangeLineup(room: Room, lineup: TeamSeat[], mode: Mode): TeamSeat[] {
+  const seats = inRoomOrder(room, lineup);
+  arrangeTeams(seats, mode);
+  return seats;
 }
 
-/** Each takes the other's team and their place in its order. */
-function swapTeams(room: Room, a: RoomPlayer, b: RoomPlayer): void {
+/** A player is back on the results page, so they're in the next match again. */
+function addToLineup(room: Room, rematch: Rematch, playerId: string): void {
+  const { lineup } = rematch;
+  if (lineup.some((seat) => seat.playerId === playerId)) return;
+  const mode = modeOf(rematch.settings.mode);
+  const team = mode.teamForNewcomer(lineup.map((seat) => seat.team));
+  const added = [...lineup, { playerId, team, wantsToSwitch: false }];
+  // With teams, they join the end of the team that has room. Without, nobody changes
+  // places, so the next match keeps the finished one's order.
+  rematch.lineup = mode.hasTeams ? added : inRoomOrder(room, added);
+}
+
+// The helpers below move players in the lobby and in the next match's lineup. <Seat extends
+// TeamSeat> means each takes a list of anything with a playerId, team and wantsToSwitch,
+// and gives back a list of the same kind: the lobby gets players, the results page seats.
+
+/**
+ * A player asks to switch teams, or cancels. They move at once if the other team has a
+ * free place. If it is full, they swap with someone there who asked too, or else wait as
+ * "Wants to switch". Returns the list in its new order.
+ */
+function changeTeam<Seat extends TeamSeat>(seats: Seat[], seat: Seat, wants: boolean, teamSize: number): Seat[] {
+  if (!wants || seat.team === null) {
+    seat.wantsToSwitch = false;
+    return seats;
+  }
+  const other: Team = seat.team === 1 ? 2 : 1;
+  const others = seats.filter(({ team }) => team === other);
+  const partner = others.find(({ wantsToSwitch }) => wantsToSwitch);
+  if (others.length < teamSize) return moveToTeam(seats, seat, other);
+  if (partner) return swapTeams(seats, seat, partner);
+  seat.wantsToSwitch = true;
+  return seats;
+}
+
+/** Takes a player out of the list. Someone waiting to switch to their team takes the free place. */
+function takeOut<Seat extends TeamSeat>(seats: Seat[], playerId: string): Seat[] {
+  const leaving = seats.find((seat) => seat.playerId === playerId);
+  const rest = seats.filter((seat) => seat !== leaving);
+  const waiting = rest.find((seat) => seat.wantsToSwitch && seat.team !== leaving?.team);
+  return leaving?.team && waiting ? moveToTeam(rest, waiting, leaving.team) : rest;
+}
+
+/** Into a free place in the other team, after whoever is already there. Returns the new order. */
+function moveToTeam<Seat extends TeamSeat>(seats: Seat[], seat: Seat, team: Team): Seat[] {
+  seat.team = team;
+  seat.wantsToSwitch = false;
+  return [...seats.filter((other) => other !== seat), seat];
+}
+
+/** Each takes the other's team and their place in its order. Returns the new order. */
+function swapTeams<Seat extends TeamSeat>(seats: Seat[], a: Seat, b: Seat): Seat[] {
   [a.team, b.team] = [b.team, a.team];
   a.wantsToSwitch = false;
   b.wantsToSwitch = false;
-  room.players = room.players.map((player) => (player === a ? b : player === b ? a : player));
+  return seats.map((seat) => (seat === a ? b : seat === b ? a : seat));
 }
 
 /** A lobby always needs a host, so if everyone is reconnecting, the lowest seat gets the role. */

@@ -19,8 +19,18 @@ const segmentInput =
   "absolute inset-0 m-0 size-full cursor-pointer scroll-mb-32 opacity-0 disabled:cursor-not-allowed";
 
 /**
+ * On the results page: the modes the server allows for the next match now, and the one just
+ * played, so that the choice keeps its shape when the host changes it. In a lobby: every mode.
+ */
+export function modeOptions({ rematch, settings }: RoomState, config: PublicConfig) {
+  if (!rematch) return config.modes;
+  return config.modes.filter(({ key }) => rematch.modes.includes(key) || key === settings.mode);
+}
+
+/**
  * How to play, above the seats: the list of modes from /api/config. The host chooses,
  * and everyone sees the choice and what it means. A new mode on the server shows here by itself.
+ * On the results page it is the next match's mode, in the host's Next match window.
  */
 export function ModeChoice({
   state,
@@ -30,7 +40,10 @@ export function ModeChoice({
   const { isConnected, changeSettings } = useRoom();
   const { problem, run } = useAction();
   const id = useId();
-  const current = modeOf(config, state.settings.mode);
+  const { rematch } = state;
+  const mode = (rematch?.settings ?? state.settings).mode;
+  const current = modeOf(config, mode);
+  const isAllowed = (key: string) => !rematch || rematch.modes.some((allowed) => allowed === key);
   return (
     <div
       role={isHost ? "radiogroup" : "group"}
@@ -46,7 +59,7 @@ export function ModeChoice({
         <div className="tablet:flex tablet:items-center tablet:gap-x-4">
           {isHost ? (
             <div className={`${segments} max-w-full tablet:shrink-0`}>
-              {config.modes.map(({ key, name }) => (
+              {modeOptions(state, config).map(({ key, name }) => (
                 <label
                   key={key}
                   className={`${segment} min-w-0 text-center leading-tight`}
@@ -54,8 +67,8 @@ export function ModeChoice({
                   <input
                     type="radio"
                     name={id}
-                    checked={key === state.settings.mode}
-                    disabled={!isConnected}
+                    checked={key === mode}
+                    disabled={!isConnected || !isAllowed(key)}
                     onChange={() =>
                       void run(() => changeSettings({ mode: key }))
                     }

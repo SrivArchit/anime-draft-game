@@ -97,4 +97,23 @@ socketTest('a Team duel: two players swap teams, 20 turns in team order, a forfe
   checkNothingBlocked(table);
   checkNoEarlyResults(table);
   assert.ok(checkSameStates(table).compared > 10);
+
+  // On the results page Mei is out, so Team 2 has a free place and Kabir moves there at once.
+  const seat = ({ session }: Player, team: 1 | 2) => ({ playerId: session.playerId, team, wantsToSwitch: false });
+  think(world);
+  assert.deepEqual(await kabir.client.ask('switch_team', { wants: true }), done);
+  let next = await look(table);
+  assert.deepEqual(next.rematch?.teams, [seat(archit, 1), seat(rin, 2), seat(kabir, 2)]);
+  assert.deepEqual(next.players.map(({ team }) => team), [1, 1, 2, 2], 'the results keep the teams that played');
+  // With 3 players left, the host can make the rematch Normal.
+  assert.deepEqual(next.rematch?.modes, ['team-duel', 'normal']);
+  think(world);
+  assert.equal(codeOf(await rin.client.ask('update_lobby_settings', { mode: 'normal' })), 'NOT_HOST');
+  think(world);
+  assert.deepEqual(await archit.client.ask('update_lobby_settings', { mode: 'normal' }), done);
+  next = await look(table);
+  assert.deepEqual([next.rematch?.settings.mode, next.rematch?.modes, next.rematch?.teams], ['normal', ['normal'], null]);
+  assert.equal(next.settings.mode, 'team-duel');
+  think(world);
+  assert.equal(codeOf(await rin.client.ask('switch_team', { wants: true })), 'NOT_TEAM_DUEL');
 });

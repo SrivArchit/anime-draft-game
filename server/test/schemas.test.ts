@@ -125,13 +125,29 @@ test('the vote holds back the results, and never says who voted for whom', () =>
   rejects(roomStateSchema, { ...voting, vote: afterVote.vote });
   rejects(roomStateSchema, { ...finished, vote: voting.vote });
   rejects(roomStateSchema, { ...inProgress, vote: afterVote.vote });
-  rejects(roomStateSchema, { ...voting, rematch: { readyIds: [], settings: lobby.settings } });
+  rejects(roomStateSchema, { ...voting, rematch: { readyIds: [], settings: lobby.settings, modes: ['normal'], teams: null } });
   // Only who has voted while it is open, and only the counts after it.
   rejects(roomStateSchema, { ...voting, vote: { ...voting.vote, ballots: [{ voterId: guest, choiceId: host }] } });
   rejects(roomStateSchema, { ...voting, vote: { ...voting.vote, counts: [] } });
   rejects(roomStateSchema, { ...afterVote, vote: { ...afterVote.vote, votedIds: [guest] } });
   rejects(roomStateSchema, { ...afterVote, vote: { isOpen: false, counts: [], verdict: 'maybe' } });
   rejects(roomStateSchema, { ...voting, vote: { isOpen: true, remainingMs: 1_000_000, votedIds: [] } });
+});
+
+test('the rematch names its own mode first, and only a Team duel rematch has teams', () => {
+  const duel = { ...lobby.settings, mode: 'team-duel' as const };
+  const teams = [
+    { playerId: host, team: 1, wantsToSwitch: false },
+    { playerId: guest, team: 2, wantsToSwitch: true },
+  ];
+  accepts(roomStateSchema, { ...afterVote, rematch: { readyIds: [host], settings: lobby.settings, modes: ['normal', 'team-duel'], teams: null } });
+  accepts(roomStateSchema, { ...afterVote, rematch: { readyIds: [], settings: duel, modes: ['team-duel'], teams } });
+  rejects(roomStateSchema, { ...afterVote, rematch: { readyIds: [], settings: lobby.settings, modes: ['normal'], teams } });
+  rejects(roomStateSchema, { ...afterVote, rematch: { readyIds: [], settings: duel, modes: ['team-duel'], teams: null } });
+  rejects(roomStateSchema, { ...afterVote, rematch: { readyIds: [], settings: lobby.settings, modes: ['team-duel', 'normal'], teams: null } });
+  rejects(roomStateSchema, { ...afterVote, rematch: { readyIds: [], settings: lobby.settings, modes: [], teams: null } });
+  rejects(roomStateSchema, { ...afterVote, rematch: { readyIds: [], settings: lobby.settings, modes: ['mega-draft'], teams: null } });
+  rejects(roomStateSchema, { ...afterVote, rematch: { readyIds: [], settings: duel, modes: ['team-duel'], teams: [{ ...teams[0], rating: 1 }] } });
 });
 
 test('a vote names one player and holds nothing else', () => {

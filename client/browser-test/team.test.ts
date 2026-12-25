@@ -1,6 +1,7 @@
 // A Team duel in real Chrome, against the real server: four tabs, the mode list, a swap
 // of teams in the lobby, 20 turns in team order, who placed each card, the results with
-// no vote, and a rematch with the same teams. No message may hold a rating.
+// no vote, a swap of teams there, a rematch with the new teams, and a Normal rematch once
+// a player has left. No message may hold a rating.
 
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
@@ -66,7 +67,7 @@ async function seesTeams(pages: Page[], first: string[], second: string[]): Prom
   }
 }
 
-test('four players: Team duel, a swap of teams, 20 turns in team order, the results with no vote, and a rematch', limit, async () => {
+test('four players: Team duel, a swap of teams, 20 turns in team order, the results with no vote, a swap there, and two rematches', limit, async () => {
   received.length = 0;
   const pages = await openLobby(['Archit', 'Rin', 'Kabir', 'Mei']);
   const [archit, rin, kabir, mei] = pages as [Page, Page, Page, Page];
@@ -145,7 +146,20 @@ test('four players: Team duel, a swap of teams, 20 turns in team order, the resu
   const states = readMessages(received).flatMap(({ content }) => content) as { status?: string }[];
   assert.ok(!states.some((state) => state?.status === 'voting'), 'a Team duel has no vote');
 
-  // A rematch needs all 4. It keeps the teams, and Team 1 starts again.
+  // On the results page everyone sees the next match's teams. Kabir waits to switch, and swaps
+  // with Rin when she asks too. The results keep the teams that played.
+  const rematchOf = (page: Page) => page.getByRole('region', { name: 'Rematch' });
+  await sees(rematchOf(archit), 'Team 1: You & Kabir · Team 2: Rin & Mei');
+  await button(kabir, 'Switch to Team 2').click();
+  await sees(rematchOf(archit), 'Kabir wants to switch to Team 2.');
+  await sees(rematchOf(kabir), 'Waiting for someone in Team 2 to switch with you.');
+  await button(kabir, 'Stay in Team 1').waitFor();
+  await button(rin, 'Switch to Team 1').click();
+  await sees(rematchOf(archit), 'Team 1: You & Rin · Team 2: Kabir & Mei');
+  await sees(rematchOf(mei), 'Team 1: Archit & Rin · Team 2: Kabir & You');
+  await sees(archit.locator('button[data-name="Your team"]'), 'Archit & Kabir');
+
+  // A rematch needs all 4. It has the new teams, and Team 1 starts again.
   for (const page of [archit, rin, kabir]) await button(page, 'Play again').click();
   await sees(archit, /Waiting for one more player\./);
   assert.equal(await button(archit, 'Start rematch').count(), 0);
@@ -153,7 +167,27 @@ test('four players: Team duel, a swap of teams, 20 turns in team order, the resu
   await button(archit, 'Start rematch').click();
   for (const page of pages) await heading(page, 'Draft').waitFor();
   await heading(archit, 'Your turn').waitFor();
-  await sees(archit.getByRole('region', { name: 'The other team' }), 'Team 2 · Rin & Mei');
+  await sees(archit, 'Your team · Archit & Rin');
+  await sees(archit.getByRole('region', { name: 'The other team' }), 'Team 2 · Kabir & Mei');
+
+  // Mei leaves at once, so Kabir plays all of Team 2's turns. With 3 left, a Team duel can't
+  // follow, so the host makes the next match Normal.
+  await button(mei, 'Leave match').click();
+  await button(mei, 'Leave').click();
+  await heading(mei, 'Anime Attribute Draft').waitFor();
+  const three = [archit, rin, kabir];
+  for (let turn = 0; turn < 2 * attributes.length; turn += 1) await pick(three);
+  await sees(rematchOf(archit), 'A Team duel rematch needs all 4 players. You can change it to Normal.');
+  await sees(rematchOf(rin), 'A Team duel rematch needs all 4 players.');
+  assert.equal(await button(rin, 'Play again').count(), 0);
+  await button(archit, 'Change').click();
+  await archit.getByRole('dialog').getByRole('radio', { name: 'Normal' }).click();
+  await sees(rematchOf(rin), /Next match: Normal, /);
+  await button(archit, 'Done').click();
+  for (const page of three) await button(page, 'Play again').click();
+  await button(archit, 'Start rematch').click();
+  for (const page of three) await heading(page, 'Draft').waitFor();
+  assert.equal(await archit.getByText(/Your team ·/).count(), 0, 'a Normal match has no teams');
 
   checkNoPrivateKeys(received);
   await archit.context().close();

@@ -10,7 +10,19 @@ export type RoomPlayer = {
   graceEndsAt: number | null;
   /** In a mode with teams. Inside a team, the player earlier in the list goes first. */
   team: Team | null;
-  /** Asked to switch teams while the other team was full. Only in a lobby. */
+  /** Asked to switch teams while the other team was full. Only in a lobby: the results page has the lineup's. */
+  wantsToSwitch: boolean;
+};
+
+/**
+ * A place in a list with teams: the next match's lineup on the results page. The lobby's
+ * players have these fields too, so the same rules move both.
+ */
+export type TeamSeat = {
+  playerId: string;
+  /** In a mode with teams. Inside a team, the player earlier in the list goes first. Null otherwise. */
+  team: Team | null;
+  /** Asked to switch teams while the other team was full. */
   wantsToSwitch: boolean;
 };
 
@@ -18,9 +30,15 @@ export type RoomPlayer = {
 export type Rematch = {
   /** The players who pressed Play again, in the order they pressed it. */
   readyIds: string[];
-  /** For the next match. The host can change the anime and the turn length. */
+  /** For the next match. The host can change the anime and the turn length, and sometimes the mode. */
   settings: RoomSettings;
-  /** When the match ended, or the last Play again, undo or setting change. The room closes 10 minutes later. */
+  /**
+   * The players still here, in the next match's order, with its teams. A player who leaves
+   * is taken out, and one who comes back is added at the end. The room's own list stays as
+   * the finished match had it, so the old match never changes.
+   */
+  lineup: TeamSeat[];
+  /** When the match ended, or the last Play again, undo, team switch or setting change. The room closes 10 minutes later. */
   activeAt: number;
   /** When the role moves if the host is still away. Null while the host is here. Not saved. */
   hostMovesAt: number | null;

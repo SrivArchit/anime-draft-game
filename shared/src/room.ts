@@ -109,10 +109,22 @@ const rankingEntrySchema = z.strictObject({
 });
 
 /** While the results are shown: who pressed Play again, and the settings for the next match. */
-const rematchSchema = z.strictObject({
-  readyIds: z.array(playerIdSchema),
-  settings: roomSettingsSchema,
-});
+const rematchSchema = z
+  .strictObject({
+    readyIds: z.array(playerIdSchema),
+    settings: roomSettingsSchema,
+    /** The modes the host can choose for the next match now, its own first. See canChangeRematchMode on the server. */
+    modes: z.array(modeKeySchema).min(1),
+    /**
+     * In a Team duel: the next match's teams, each player in their team's order, with who
+     * wants to switch. Only players still here. Null when the next match has no teams.
+     */
+    teams: z.array(z.strictObject({ playerId: playerIdSchema, team: teamSchema, wantsToSwitch: z.boolean() })).nullable(),
+  })
+  .refine(({ settings, modes, teams }) => modes[0] === settings.mode && (teams !== null) === (settings.mode === 'team-duel'), {
+    message: 'the next match’s own mode comes first, and only a Team duel has teams',
+    path: ['teams'],
+  });
 
 /**
  * "Who do you think won?", between the last pick and the scores. While it is open it says

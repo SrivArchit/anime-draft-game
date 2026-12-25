@@ -5,10 +5,10 @@
 
 import type { RoomSettings, RoomState } from '@anime-draft/shared';
 import { timing, type Attribute } from '../config/game.ts';
-import { unfilledAttributes, type Match, type MatchPlayer, type Turn } from '../domain/match.ts';
-import { modeOf } from '../domain/modes/index.ts';
+import { unfilledAttributes, type Match, type MatchPlayer, type ModeKey, type Turn } from '../domain/match.ts';
+import { modeOf, rematchModes } from '../domain/modes/index.ts';
 import { countVotes, type Vote } from '../domain/vote.ts';
-import type { Room } from './room.ts';
+import type { Rematch, Room } from './room.ts';
 
 export function buildRoomState(room: Room, lobbyAttributes: Attribute[], now: number): RoomState {
   const { match, settings, rematch, vote } = room;
@@ -46,8 +46,23 @@ export function buildRoomState(room: Room, lobbyAttributes: Attribute[], now: nu
       source,
     })),
     results: match?.results && !isVoting ? viewResults(match.results) : null,
-    rematch: rematch && { readyIds: [...rematch.readyIds], settings: copySettings(rematch.settings) },
+    rematch: rematch && viewRematch(rematch, settings.mode),
     vote: match && vote ? viewVote(vote, match, now) : null,
+  };
+}
+
+/**
+ * The next match: who is ready, its settings, the modes the host can choose, and in a Team
+ * duel its teams. played is the mode of the match whose results are shown.
+ */
+function viewRematch({ readyIds, settings, lineup }: Rematch, played: ModeKey): RoomState['rematch'] {
+  const hasTeams = modeOf(settings.mode).hasTeams;
+  return {
+    readyIds: [...readyIds],
+    settings: copySettings(settings),
+    modes: rematchModes(settings.mode, played, lineup.length),
+    // Inside each team, the player earlier in the list goes first.
+    teams: hasTeams ? lineup.flatMap(({ playerId, team, wantsToSwitch }) => (team === null ? [] : [{ playerId, team, wantsToSwitch }])) : null,
   };
 }
 

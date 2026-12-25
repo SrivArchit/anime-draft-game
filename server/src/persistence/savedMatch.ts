@@ -119,9 +119,21 @@ const savedMatchFields = z.strictObject({
   completedAt: z.date().nullable(),
   expiresAt: z.date().nullable(),
 
-  // While the results are shown: who pressed Play again, and the next match's settings.
-  // Kept apart from the fields above, which never change once the match has ended.
-  rematch: z.strictObject({ readyIds: z.array(text), settings: settingsSchema, activeAt: z.date() }).nullable().default(null),
+  // While the results are shown: who pressed Play again, and the next match's settings,
+  // players and teams. Kept apart from the fields above, which never change once the match
+  // has ended. Matches saved before teams could change there have no lineup.
+  rematch: z
+    .strictObject({
+      readyIds: z.array(text),
+      settings: settingsSchema,
+      lineup: z
+        .array(z.strictObject({ playerId: text, team: teamSchema.nullable(), wantsToSwitch: z.boolean() }))
+        .nullable()
+        .default(null),
+      activeAt: z.date(),
+    })
+    .nullable()
+    .default(null),
 
   // The friends' vote after the last pick. Who voted for whom is kept only here, so that
   // a restart can carry on. Matches saved before votes existed have none.
@@ -255,6 +267,7 @@ export function buildSavedMatch(room: Room, now: number): SavedMatch {
         turnSeconds: rematch.settings.turnSeconds,
         animeCategories: [...rematch.settings.animeCategories],
       },
+      lineup: rematch.lineup.map(({ playerId, team, wantsToSwitch }) => ({ playerId, team, wantsToSwitch })),
       activeAt: new Date(rematch.activeAt),
     },
     vote: vote && {
@@ -380,14 +393,23 @@ function findPool({ status, settings, attributes }: SavedMatch, catalogue: Chara
   return pool;
 }
 
-/** A finished match saved before rematches existed gets an empty one, as if it had just ended. Not while its vote is open. */
+/**
+ * A finished match saved before rematches existed gets an empty one, as if it had just ended.
+ * Not while its vote is open. One saved before there was a lineup gets this match's players
+ * in order, with their teams. Only players still in the ranking can be ready or in the lineup.
+ */
 function restoreRematch({ status, rematch, settings, players, vote }: SavedMatch, endedAt: number | null): Room['rematch'] {
   if (status !== 'finished' || endedAt === null || vote?.endedAt === null) return null;
-  if (!rematch) return { readyIds: [], settings, activeAt: endedAt, hostMovesAt: null };
-  // Only players still in the ranking can be ready.
+  const nextSettings = rematch?.settings ?? settings;
+  const hasTeams = modeOf(nextSettings.mode).hasTeams;
   const canPlay = (playerId: string) => players.some((player) => player.playerId === playerId && player.status === 'active');
+  const saved = rematch?.lineup ?? players.map(({ playerId, team }) => ({ playerId, team, wantsToSwitch: false }));
+  const lineup = saved
+    .filter(({ playerId }) => canPlay(playerId))
+    .map(({ playerId, team, wantsToSwitch }) => ({ playerId, team: hasTeams ? team : null, wantsToSwitch: hasTeams && wantsToSwitch }));
+  if (!rematch) return { readyIds: [], settings, lineup, activeAt: endedAt, hostMovesAt: null };
   const readyIds = rematch.readyIds.filter(canPlay);
-  return { readyIds, settings: rematch.settings, activeAt: rematch.activeAt.getTime(), hostMovesAt: null };
+  return { readyIds, settings: rematch.settings, lineup, activeAt: rematch.activeAt.getTime(), hostMovesAt: null };
 }
 
 const toDate = (time: number | null): Date | null => (time === null ? null : new Date(time));

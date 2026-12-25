@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { Attribute } from '../../src/config/game.ts';
 import { disconnectPlayer, expireGrace, leaveMatch, reconnectPlayer } from '../../src/domain/connection.ts';
 import { unfilledAttributes, type DraftCharacter, type Match, type RandomInt } from '../../src/domain/match.ts';
-import { modeOf } from '../../src/domain/modes/index.ts';
+import { modeOf, rematchModes } from '../../src/domain/modes/index.ts';
 import { startMatch, suggestAttribute, type MatchSetup } from '../../src/domain/turns.ts';
 import { shouldHoldVote } from '../../src/domain/vote.ts';
 import {
@@ -343,4 +343,17 @@ test('a Normal match ignores teams', () => {
   assert.deepEqual(free(match, 'b'), ['strength', 'speed', 'iq']);
   pickAll(match, 'strength');
   assert.deepEqual(free(match, 'b'), ['strength', 'speed', 'iq'], 'a’s pick is only a’s');
+});
+
+test('on the results page, a Team duel can become Normal with fewer than 4 players here, and Normal a Team duel with exactly 4', () => {
+  // The next match's mode, the mode just played, and how many players are still here.
+  assert.deepEqual(rematchModes('team-duel', 'team-duel', 4), ['team-duel'], 'all 4 are here, so the teams play again');
+  assert.deepEqual(rematchModes('team-duel', 'team-duel', 3), ['team-duel', 'normal']);
+  assert.deepEqual(rematchModes('team-duel', 'team-duel', 1), ['team-duel', 'normal']);
+  assert.deepEqual(rematchModes('normal', 'team-duel', 3), ['normal'], 'a Team duel needs exactly 4');
+  assert.deepEqual(rematchModes('normal', 'team-duel', 4), ['normal', 'team-duel'], 'the fourth came back');
+  assert.deepEqual(rematchModes('normal', 'normal', 4), ['normal', 'team-duel']);
+  assert.deepEqual(rematchModes('team-duel', 'normal', 4), ['team-duel', 'normal'], 'the host can undo it');
+  assert.deepEqual(rematchModes('normal', 'normal', 3), ['normal']);
+  assert.deepEqual(rematchModes('normal', 'normal', 2), ['normal']);
 });

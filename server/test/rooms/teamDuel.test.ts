@@ -105,8 +105,16 @@ function setUp() {
   const teams = (room: Room) => room.players.map(({ playerId, team }) => `${nameOf(playerId)} ${team ?? '-'}`);
   const waiting = (room: Room) => room.players.filter(({ wantsToSwitch }) => wantsToSwitch).map(({ playerId }) => nameOf(playerId));
   const switchTeam = (username: string, wants = true) => service.switchTeam(as(username), { wants });
+  /** On the results page: the next match's players in order, with their teams and who waits to switch. */
+  const lineup = (room: Room) =>
+    room.rematch?.lineup.map(({ playerId, team, wantsToSwitch }) => `${nameOf(playerId)} ${team ?? '-'}${wantsToSwitch ? ' waits' : ''}`);
+  /** The next match's modes that players see, the current one first. */
+  const modes = (room: Room) => buildRoomState(room, attributes, clock.now).rematch?.modes;
+  const readyAll = (...usernames: string[]) => {
+    for (const username of usernames) assert.deepEqual(service.setRematchReady(as(username), { ready: true }), accepted, username);
+  };
 
-  return { service, clock, announced, makeRoom, makeDuel, join, as, playToTheEnd, teams, waiting, switchTeam };
+  return { service, clock, announced, makeRoom, makeDuel, join, as, playToTheEnd, teams, waiting, switchTeam, lineup, modes, readyAll };
 }
 
 // --- The mode ------------------------------------------------------------------
@@ -351,4 +359,145 @@ test('after a forfeit, a Team duel rematch is impossible', () => {
   assert.deepEqual(service.setRematchReady(as('Mei'), { ready: true }), refused('GAME_NOT_ACTIVE'));
   for (const username of ['Archit', 'Rin', 'Kabir']) assert.deepEqual(service.setRematchReady(as(username), { ready: true }), accepted);
   assert.deepEqual(service.startRematch(as('Archit')), refused('TEAMS_NOT_READY'));
+});
+
+// --- The results page: the next match's teams and mode -----------------------------
+
+test('on the results page, players switch teams for the next match, and the finished match keeps its own', () => {
+  const { service, clock, makeDuel, as, playToTheEnd, teams, switchTeam, lineup, readyAll } = setUp();
+  const room = makeDuel();
+  assert.deepEqual(service.startGame(as('Archit')), accepted);
+  playToTheEnd(room);
+  const first = room.match;
+  assert.deepEqual(lineup(room), ['Archit 1', 'Rin 1', 'Kabir 2', 'Mei 2']);
+  readyAll('Rin');
+
+  // Team 2 is full, so Rin waits until someone there asks too. Then each takes the other's place.
+  assert.deepEqual(switchTeam('Rin'), accepted);
+  assert.deepEqual(switchTeam('Rin'), accepted, 'a second click changes nothing');
+  assert.deepEqual(lineup(room), ['Archit 1', 'Rin 1 waits', 'Kabir 2', 'Mei 2']);
+  assert.deepEqual(switchTeam('Kabir'), accepted);
+  assert.deepEqual(lineup(room), ['Archit 1', 'Kabir 1', 'Rin 2', 'Mei 2']);
+  // Archit waits, then thinks better of it.
+  assert.deepEqual(switchTeam('Archit'), accepted);
+  assert.deepEqual(switchTeam('Archit', false), accepted);
+  assert.deepEqual(lineup(room), ['Archit 1', 'Kabir 1', 'Rin 2', 'Mei 2']);
+  assert.deepEqual(room.rematch?.readyIds, [as('Rin').playerId], 'switching keeps Rin ready');
+
+  // Everyone sees the next teams. The results keep the teams that played.
+  const state = buildRoomState(room, attributes, clock.now);
+  const seat = (username: string, team: 1 | 2) => ({ playerId: as(username).playerId, team, wantsToSwitch: false });
+  assert.deepEqual(state.rematch?.teams, [seat('Archit', 1), seat('Kabir', 1), seat('Rin', 2), seat('Mei', 2)]);
+  assert.deepEqual(state.players.map(({ team }) => team), [1, 1, 2, 2]);
+  assert.deepEqual(teams(room), ['Archit 1', 'Rin 1', 'Kabir 2', 'Mei 2']);
+
+  readyAll('Archit', 'Kabir', 'Mei');
+  assert.deepEqual(service.startRematch(as('Archit')), accepted);
+  assert.deepEqual(teams(room), ['Archit 1', 'Kabir 1', 'Rin 2', 'Mei 2']);
+  assert.deepEqual(playToTheEnd(room).slice(0, 4), ['Archit', 'Rin', 'Kabir', 'Mei'], 'each team’s first player, then each team’s second');
+  assert.deepEqual(
+    first?.players.map(({ playerId, team }) => [playerId, team]),
+    ['Archit', 'Rin', 'Kabir', 'Mei'].map((username, seat) => [as(username).playerId, seat < 2 ? 1 : 2]),
+    'the old match is unchanged',
+  );
+});
+
+test('teams change on the results page only in a Team duel, and only for players still there', () => {
+  const { service, clock, makeRoom, makeDuel, as, playToTheEnd, switchTeam } = setUp();
+  const room = makeDuel();
+  assert.deepEqual(service.startGame(as('Archit')), accepted);
+  assert.deepEqual(switchTeam('Rin'), refused('GAME_ALREADY_STARTED'), 'not during the match');
+  playToTheEnd(room);
+  assert.deepEqual(service.leaveRoom(as('Mei')), accepted);
+  assert.deepEqual(switchTeam('Mei'), refused('GAME_NOT_ACTIVE'), 'Mei has left the results page');
+
+  const normal = makeRoom('Ana', 'Ben');
+  assert.deepEqual(service.updateSettings(as('Ana'), { animeCategories: ['naruto'] }), accepted);
+  assert.deepEqual(service.startGame(as('Ana')), accepted);
+  playToTheEnd(normal);
+  assert.deepEqual(switchTeam('Ben'), refused('GAME_ALREADY_STARTED'), 'during the vote');
+  clock.advance(timing.voteMs);
+  assert.ok(normal.rematch);
+  assert.deepEqual(switchTeam('Ben'), refused('NOT_TEAM_DUEL'));
+});
+
+test('a player who leaves the results page frees their place for someone waiting, and comes back into the team with room', () => {
+  const { service, clock, makeDuel, as, playToTheEnd, switchTeam, lineup } = setUp();
+  const room = makeDuel();
+  assert.deepEqual(service.startGame(as('Archit')), accepted);
+  playToTheEnd(room);
+
+  assert.deepEqual(switchTeam('Kabir'), accepted);
+  assert.deepEqual(service.leaveRoom(as('Rin')), accepted);
+  assert.deepEqual(lineup(room), ['Archit 1', 'Mei 2', 'Kabir 1'], 'Kabir takes the free place in Team 1');
+  assert.equal(service.reconnect(as('Rin')).ok, true);
+  assert.deepEqual(lineup(room), ['Archit 1', 'Mei 2', 'Kabir 1', 'Rin 2'], 'Rin joins the team with room');
+
+  // A lost connection keeps the place for the 2 minutes of the results page.
+  service.dropPlayer(as('Mei'));
+  clock.advance(timing.resultsSeatMs - 1);
+  assert.deepEqual(lineup(room), ['Archit 1', 'Mei 2', 'Kabir 1', 'Rin 2']);
+  clock.advance(1);
+  assert.deepEqual(lineup(room), ['Archit 1', 'Kabir 1', 'Rin 2']);
+});
+
+test('with fewer than 4 players left, the host can make the rematch Normal, and a Team duel again once 4 are here', () => {
+  const { service, makeDuel, as, playToTheEnd, teams, switchTeam, lineup, modes, readyAll, announced } = setUp();
+  const room = makeDuel();
+  assert.deepEqual(service.startGame(as('Archit')), accepted);
+  playToTheEnd(room);
+  assert.deepEqual(modes(room), ['team-duel']);
+  assert.deepEqual(service.updateSettings(as('Archit'), { mode: 'normal' }), refused('INVALID_SETTINGS'), 'all 4 are here');
+
+  assert.deepEqual(service.leaveRoom(as('Mei')), accepted);
+  assert.deepEqual(modes(room), ['team-duel', 'normal']);
+  assert.deepEqual(service.updateSettings(as('Rin'), { mode: 'normal' }), refused('NOT_HOST'));
+  assert.deepEqual(service.updateSettings(as('Archit'), { mode: 'normal', maxPlayers: 3 }), refused('INVALID_SETTINGS'), 'a rematch keeps its seats');
+  assert.deepEqual(service.updateSettings(as('Archit'), { mode: 'normal' }), accepted);
+  assert.deepEqual(room.rematch?.settings, { mode: 'normal', maxPlayers: 4, turnSeconds: room.settings.turnSeconds, animeCategories: ['naruto'] });
+  assert.deepEqual(lineup(room), ['Archit -', 'Rin -', 'Kabir -']);
+  assert.deepEqual(modes(room), ['normal'], 'a Team duel needs all 4');
+  assert.deepEqual(switchTeam('Rin'), refused('NOT_TEAM_DUEL'));
+  assert.equal(room.settings.mode, 'team-duel', 'the finished match keeps its mode');
+
+  // Mei comes back, so the host may choose a Team duel again. The teams are made as in the lobby.
+  assert.equal(service.reconnect(as('Mei')).ok, true);
+  assert.deepEqual(lineup(room), ['Archit -', 'Rin -', 'Kabir -', 'Mei -'], 'in the finished match’s order');
+  assert.deepEqual(modes(room), ['normal', 'team-duel']);
+  assert.deepEqual(service.updateSettings(as('Archit'), { mode: 'team-duel' }), accepted);
+  assert.deepEqual(lineup(room), ['Archit 1', 'Rin 1', 'Kabir 2', 'Mei 2']);
+
+  // Mei leaves for good, so the rematch is Normal with three.
+  assert.deepEqual(service.leaveRoom(as('Mei')), accepted);
+  assert.deepEqual(service.updateSettings(as('Archit'), { mode: 'normal' }), accepted);
+  readyAll('Archit', 'Rin', 'Kabir');
+  announced.length = 0;
+  assert.deepEqual(service.startRematch(as('Archit')), accepted);
+  assert.equal(announced[0], 'left out Mei');
+  assert.equal(room.match?.mode, 'normal');
+  assert.equal(room.settings.mode, 'normal');
+  assert.deepEqual(teams(room), ['Archit -', 'Rin -', 'Kabir -']);
+});
+
+test('a 4-player Normal rematch can become a Team duel, and the host can undo it', () => {
+  const { service, clock, makeRoom, as, playToTheEnd, teams, lineup, modes, readyAll } = setUp();
+  const room = makeRoom('Archit', 'Rin', 'Kabir', 'Mei');
+  assert.deepEqual(service.updateSettings(as('Archit'), { animeCategories: ['naruto'] }), accepted);
+  assert.deepEqual(service.startGame(as('Archit')), accepted);
+  playToTheEnd(room);
+  clock.advance(timing.voteMs);
+  assert.deepEqual(lineup(room), ['Archit -', 'Rin -', 'Kabir -', 'Mei -']);
+  assert.deepEqual(modes(room), ['normal', 'team-duel']);
+
+  assert.deepEqual(service.updateSettings(as('Archit'), { mode: 'team-duel' }), accepted);
+  assert.deepEqual(lineup(room), ['Archit 1', 'Rin 1', 'Kabir 2', 'Mei 2']);
+  assert.deepEqual(modes(room), ['team-duel', 'normal'], 'back to the mode just played');
+  assert.deepEqual(service.updateSettings(as('Archit'), { mode: 'normal' }), accepted);
+  assert.deepEqual(lineup(room), ['Archit -', 'Rin -', 'Kabir -', 'Mei -']);
+
+  assert.deepEqual(service.updateSettings(as('Archit'), { mode: 'team-duel' }), accepted);
+  readyAll('Archit', 'Rin', 'Kabir', 'Mei');
+  assert.deepEqual(service.startRematch(as('Archit')), accepted);
+  assert.equal(room.match?.mode, 'team-duel');
+  assert.deepEqual(teams(room), ['Archit 1', 'Rin 1', 'Kabir 2', 'Mei 2']);
 });

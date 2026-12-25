@@ -166,9 +166,11 @@ After the last pick, everyone guesses who won before the scores are shown. It is
 After a finished match, the results page offers a rematch in the same room. A match played to the end offers it once the vote is over. An abandoned match offers none, because nobody is left in it.
 
 - **Play again:** every player still in the room has a Play again button, which sends `set_rematch_ready { ready: true }`. Everyone sees who is ready at once. I’m not ready sends `ready: false` and undoes it. A player who forfeited has already left the room.
-- **The next match:** it starts with the same room code, names, anime and turn length. Only the host can change the anime and turn length, with `update_lobby_settings` and the lobby's checks. The seat count can't change, because the rematch has only the players who are ready. Everyone on the results page sees the next match's settings, updated live.
+- **The next match:** it starts with the same room code, names, mode, anime and turn length. Only the host can change the anime and turn length, with `update_lobby_settings` and the lobby's checks, and sometimes the mode (below). The seat count can't change, because the rematch has only the players who are ready. Everyone on the results page sees the next match's settings, updated live.
+- **The next match's mode:** `rematch.modes` lists the modes the host can choose now, the next match's own first. A mode with fixed seats needs exactly that many players still here, so Normal can become a Team duel when exactly 4 are here. The next match can leave such a mode once fewer are left, or to go back to the mode just played: a Team duel can become Normal with fewer than 4 players here, and a Normal match that the host made a Team duel can go back. Anything else gets `INVALID_SETTINGS`. Normal keeps 4 seats. The finished match keeps its own mode. The page names the next match's mode only when it differs: "Next match: Normal, 15-second turns, all anime".
+- **The next match's players:** the server keeps a lineup of the players still here, in the next match's order and with its teams. "Still here" means in the ranking and not gone: a player who is reconnecting keeps their place. It starts as the finished match's players, in their order and teams. A player who leaves or runs out of time is taken out. One who comes back is added again: without teams in their old place in the order, with teams at the end of the team that has room. When the host changes the mode, the lineup goes back to the finished match's order, and a Team duel makes its teams as the lobby does. The room's own list of players stays as the finished match had it, so that match never changes.
 - **Start rematch:** only the host can start it, and only once they are ready themselves. It counts the players who are ready and connected right now, and needs at least 2, including the host. A ready player who is reconnecting is left out, the same as one who isn't ready. It also needs at least 10 characters in the chosen anime.
-- **Who plays:** only those players, in their old seat order without gaps. Everyone else's seat is freed. Their page gets `session_ended` with `REMATCH_STARTED`, keeps showing the results with "The rematch started without you.", and offers Make a new room. Their token no longer works in this room.
+- **Who plays:** only those players, in the lineup's order without gaps. In Normal that is their old seat order, and in a Team duel the next match's teams. Everyone else's seat is freed. Their page gets `session_ended` with `REMATCH_STARTED`, keeps showing the results with "The rematch started without you.", and offers Make a new room. Their token no longer works in this room.
 - **Pressed twice:** starting has no `await`, so a second click finds the new match running and gets `GAME_ALREADY_STARTED`. Only one match starts.
 - **Fewer than 2 players left:** the page says "Nobody else is here for a rematch." and offers Make a new room.
 - **The deck:** see [The deck](#the-deck). Characters from the last match can come up again.
@@ -186,7 +188,7 @@ On the results page a player has more time to come back than during a match, bec
 | A player leaves | The same, at once |
 | The host drops | After 10 seconds the role moves to the connected player with the lowest seat. The old host keeps their place for the 2 minutes. If they return within the 10 seconds, they stay host. |
 | The host leaves | The role moves at once. If nobody else is connected, it goes to the first player who comes back. |
-| The server restarts | Everyone gets 2 minutes to return, and the host 10 seconds to keep the role. The ready marks and the next match's settings are saved, so they come back too. |
+| The server restarts | Everyone gets 2 minutes to return, and the host 10 seconds to keep the role. The ready marks and the next match's settings, players and teams are saved, so they come back too. |
 
 During a match the 10 seconds stay as they are.
 
@@ -217,13 +219,14 @@ The rest of the game asks the match's mode whenever these differ. Everything els
 | When the match ends | Every player left has a full profile, one player is left (walkover), or nobody (abandoned) | Both teams' builds are full, one team is left (walkover), or nobody (abandoned) |
 | Results | Each player ranked by score | Each team ranked by its build's score |
 | Vote | Yes | No. The results come straight after the last pick. |
+| The next match may change to it on the results page | From a mode with fixed seats once fewer players are here, or back to Normal if that was the mode just played | From a mode without fixed seats when exactly 4 players are here |
 
 "How a player gets a card" has one value so far, dealt one at a time. A mode where players choose from open cards, such as Mega draft in [Future scope](#future-scope), would add a second.
 
 ### Team duel
 
 - **The lobby:** the host switches the mode to Team duel. It always has 4 seats, and the host can't change that. Seats 1 and 2 are Team 1, and seats 3 and 4 Team 2. Switching the mode arranges everyone this way again. A newcomer takes Team 1's free seat first, then Team 2's.
-- **Switching teams:** until the match starts, any player can send `switch_team { wants: true }`. If the other team has a free seat, they move there at once, after whoever is already in it. If it is full, they show as "Wants to switch", and swap places as soon as a player on the other team asks too. Each then takes the other's place in their new team's order. With two waiting on one team, the one in the lower seat swaps first. `wants: false` stops waiting. When a seat on the other team is freed, a player waiting for it takes it. Switching the mode clears every wait.
+- **Switching teams:** until the match starts, any player can send `switch_team { wants: true }`, in the lobby and, for the next match, on the results page. If the other team has a free seat, they move there at once, after whoever is already in it. If it is full, they show as "Wants to switch", and swap places as soon as a player on the other team asks too. Each then takes the other's place in their new team's order. With two waiting on one team, the one in the lower seat swaps first. `wants: false` stops waiting. When a seat on the other team is freed, a player waiting for it takes it. Switching the mode clears every wait.
 - **Starting:** only with 4 connected players, 2 on each team. Otherwise `start_game` returns `TEAMS_NOT_READY`.
 - **The order of play:** Team 1's first player, Team 2's first, Team 1's second, Team 2's second, then round again. A team's first player is the one in the lower seat. So with 10 attributes there are 20 turns, and each player places 5 cards. With 9, each team's first player places one card more.
 - **A pick:** the card goes into any free attribute of the team's build. A slot that a teammate filled is taken for both.
@@ -233,7 +236,8 @@ The rest of the game asks the match's mode whenever these differ. Everything els
 - **Results:** the same score formula, on the team's 10 picks. The higher score wins, and equal scores are a draw. Teammates share their team's rank, score, and best and weakest pick. A player who forfeited is listed without a rank and doesn't win, even if their team does. The page shows both teams, their players and who placed each card, and never a rating.
 - **No vote:** the results come straight after the last pick.
 - **Flags** work as in Normal, on any card of either team. Teammates hear the same win, lose or tie sound.
-- **Rematch:** the teams stay as they were. It needs all 4 players ready and connected, otherwise `start_rematch` returns `TEAMS_NOT_READY`, and with fewer than 4 left the page says "A Team duel rematch needs all 4 players." and offers Make a new room. Team 1 starts every match. For now a rematch keeps its mode, and players can't switch teams on the results page.
+- **Rematch:** the next match starts with the same teams. Until it starts, players can switch teams on the results page, as in the lobby. Everyone sees the next match's teams and who waits to switch, while the results keep the teams that played. Switching keeps a player's ready mark. A player who leaves frees their place, and someone waiting to switch takes it. One who comes back joins the team that has room. The rematch needs all 4 players ready and connected, otherwise `start_rematch` returns `TEAMS_NOT_READY`. With fewer than 4 left, the page says "A Team duel rematch needs all 4 players.", tells the host "You can change it to Normal.", and offers Make a new room. Team 1 starts every match.
+- **Saved on the results page:** the next match's lineup, with its teams and who waits to switch, so a reload or a restart keeps it.
 - **Saved:** the mode, each player's team and who placed each pick, so a reload or a restart loses nothing.
 
 ### Adding a mode
@@ -242,7 +246,7 @@ The rest of the game asks the match's mode whenever these differ. Everything els
 2. Add it to the list in `modes/index.ts`, and its key to `modeKeySchema` in `shared/src/room.ts`.
 3. Describe it here, with its column in the table above.
 
-The lobby lists it by itself, from `/api/config`. A mode that needs something new, such as open cards, also adds that to the list of rules.
+The lobby lists it by itself, from `/api/config`, and the results page offers it for the next match by the seat rule above, from `rematchModes` in `modes/index.ts`. A mode that needs something new, such as open cards, also adds that to the list of rules.
 
 ## Turns, timer and concurrency
 
@@ -596,8 +600,11 @@ The import script prints each anime with its character count. A spelling slip su
 
   rematch: {                         // only on a finished match after its vote, otherwise null
     readyIds: ["p_8fK2mQx1Zb"],      // who pressed Play again
-    settings: { maxPlayers: 4, turnSeconds: 15, animeCategories: ["naruto"] },   // the next match's
-    activeAt: Date                   // the last Play again, undo or change. The room closes 10 minutes later.
+    settings: { mode: "team-duel", maxPlayers: 4, turnSeconds: 15, animeCategories: ["naruto"] },   // the next match's
+    lineup: [                        // the players still here, in the next match's order
+      { playerId: "p_8fK2mQx1Zb", team: 1, wantsToSwitch: false }   // team is null without teams
+    ],
+    activeAt: Date                   // the last Play again, undo, team switch or change. The room closes 10 minutes later.
   },
 
   startedAt: Date, completedAt: Date, updatedAt: Date,
@@ -609,7 +616,7 @@ A game document is first written when the host starts the match. Lobbies live on
 
 A rematch is a new document with a new `_id` and the same room code. The `roomCode` index is unique only where `status` is `in_progress`, so a finished match and its rematch can share the code. A test on a throwaway Atlas database checks this with real saves.
 
-Documents saved before rematches existed have neither field, and those saved before the vote have no `vote`, which reads as null. Those saved before modes existed have no `mode`, `team` or `teamResults`. They read as Normal, with no teams. They read as `matchNumber: 1`, and a finished one as a results page that nobody has pressed Play again on.
+Documents saved before rematches existed have neither field, and those saved before the vote have no `vote`, which reads as null. Those saved before modes existed have no `mode`, `team` or `teamResults`. They read as Normal, with no teams. They read as `matchNumber: 1`, and a finished one as a results page that nobody has pressed Play again on. A rematch saved before there was a `lineup` gets the finished match's players who are still in the ranking, in seat order with their teams.
 
 The turn holds the whole character, not only its ID. Otherwise, importing characters before a restart could change or remove the one on the table. The time left isn't saved, because a turn restarts with full time after a restart.
 
@@ -676,8 +683,8 @@ After connecting, the server takes the player and room from the verified socket.
 | --- | --- | --- | --- | --- |
 | `create_room` | Anyone not in a room | `{ username }` | Name follows the username rules below | `ALREADY_IN_ROOM` |
 | `join_room` | Anyone not in a room | `{ roomCode, username }` | Room exists, is in the lobby and has a free seat. Name follows the username rules below and is not taken. | `ALREADY_IN_ROOM`, `ROOM_NOT_FOUND`, `GAME_ALREADY_STARTED`, `ROOM_FULL`, `USERNAME_TAKEN` |
-| `update_lobby_settings` | Host, in the lobby or on a finished match's results page | `{ mode?, maxPlayers?, turnSeconds?, animeCategories? }` | The mode is `normal` or `team-duel`. A Team duel always has 4 seats, so any other number is refused. Otherwise seats are 2, 3 or 4 and not below the current player count. Timer is 10, 15 or 20. At least one known category. On the results page it changes the next match, and the seats and mode can't change. | `NOT_HOST`, `GAME_ALREADY_STARTED`, `INVALID_SETTINGS` |
-| `switch_team` | Any player in a Team duel lobby | `{ wants }`, `true` to switch, `false` to stop waiting | See [Team duel](#team-duel). Sending the same value twice changes nothing. | `NOT_TEAM_DUEL`, `GAME_ALREADY_STARTED` |
+| `update_lobby_settings` | Host, in the lobby or on a finished match's results page | `{ mode?, maxPlayers?, turnSeconds?, animeCategories? }` | The mode is `normal` or `team-duel`. A Team duel always has 4 seats, so any other number is refused. Otherwise seats are 2, 3 or 4 and not below the current player count. Timer is 10, 15 or 20. At least one known category. On the results page it changes the next match: the seats can't change, and the mode only to one in `rematch.modes`. | `NOT_HOST`, `GAME_ALREADY_STARTED`, `INVALID_SETTINGS` |
+| `switch_team` | Any player in a Team duel lobby, or on a results page whose next match is a Team duel | `{ wants }`, `true` to switch, `false` to stop waiting | See [Team duel](#team-duel). Sending the same value twice changes nothing. On the results page, only players in the next match's lineup. | `NOT_TEAM_DUEL`, `GAME_ALREADY_STARTED`, `GAME_NOT_ACTIVE` |
 | `start_game` | Host, in the lobby | `{}` | The mode's players (at least two connected in Normal, and 4 connected, 2 on each team, in a Team duel) and 10 eligible characters | `NOT_HOST`, `GAME_ALREADY_STARTED`, `NOT_ENOUGH_PLAYERS`, `TEAMS_NOT_READY`, `POOL_TOO_SMALL` |
 | `select_attribute` | Active player | `{ turnId, attributeKey }` | The `completeTurn` checks | `GAME_NOT_ACTIVE`, `TURN_ENDED`, `NOT_YOUR_TURN`, `UNKNOWN_ATTRIBUTE`, `ATTRIBUTE_FILLED` |
 | `suggest_attribute` | The picker's teammate, in a Team duel | `{ turnId, attributeKey }`, or `attributeKey: null` to take the suggestion back | The turn is the current one, the sender is the picker's teammate and still playing, and the attribute is free in the team's build. The same suggestion twice changes nothing. | `GAME_NOT_ACTIVE`, `TURN_ENDED`, `NOT_TEAM_DUEL`, `NOT_TEAMMATE`, `UNKNOWN_ATTRIBUTE`, `ATTRIBUTE_FILLED` |
@@ -778,7 +785,11 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
 
   rematch: {                         // only on a finished match's results page, otherwise null
     readyIds: [],                    // who pressed Play again, in that order
-    settings: { mode, maxPlayers, turnSeconds, animeCategories }   // the next match's
+    settings: { mode, maxPlayers, turnSeconds, animeCategories },  // the next match's
+    modes: ["team-duel", "normal"],  // the modes the host can choose now, the next match's own first
+    teams: [                         // a Team duel's next teams, each in its order of play. Null without teams.
+      { playerId, team: 1, wantsToSwitch: false }
+    ]
   }
 }
 ```
@@ -791,7 +802,7 @@ If a `room_state` fails the check:
 - The room stays open, and the next valid `room_state` brings every screen up to date. Other rooms are not affected.
 - If it happens while someone creates or joins a room, they get `SERVER_ERROR` and are removed. They never received their token, so their name and seat would otherwise be stuck.
 
-The schema also checks that there is a turn only while the match is in progress, results only after it ends and never with `voting`, an open vote exactly when the status is `voting`, a rematch only after it finished, and a `graceRemainingMs` only for a reconnecting player. Players have a team, and results have `teams`, only in a Team duel, which never has a vote. Only a player with a team can want to switch. The limit is 2 minutes, for a place held on the results page.
+The schema also checks that there is a turn only while the match is in progress, results only after it ends and never with `voting`, an open vote exactly when the status is `voting`, a rematch only after it finished, and a `graceRemainingMs` only for a reconnecting player. Players have a team, and results have `teams`, only in a Team duel, which never has a vote. Only a player with a team can want to switch. A rematch lists its own mode first, and has `teams` exactly when the next match is a Team duel. The limit is 2 minutes, for a place held on the results page.
 
 ### HTTP endpoints
 

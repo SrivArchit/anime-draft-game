@@ -1,18 +1,20 @@
 import type { PublicConfig, RoomState } from '@anime-draft/shared';
-import { useRef, type ReactNode } from 'react';
+import { Fragment, useRef, type ReactNode } from 'react';
 import { useRoom } from '../room/useRoom.ts';
 import { useMedia } from '../scene/useMedia.ts';
 import { ActionButton } from './ActionButton.tsx';
 import { Dialog, panelHeading } from './Dialog.tsx';
 import { LeaveButton } from './LeaveButton.tsx';
-import { HostSettings } from './LobbySettings.tsx';
+import { HostSettings, ModeChoice, modeOptions } from './LobbySettings.tsx';
 import { LinkButton } from './LinkButton.tsx';
 import { Problem } from './Problem.tsx';
-import { modeOf } from './teams.ts';
+import { modeOf, teams as teamNumbers, type Team } from './teams.ts';
 import { useAction } from './useAction.ts';
 
 // The rematch on the results page. The server decides who is ready, who is host and
 // whether the rematch can start. This only shows what room_state says.
+
+type NextTeams = NonNullable<NonNullable<RoomState['rematch']>['teams']>;
 
 type RematchProps = {
   state: RoomState;
@@ -37,6 +39,8 @@ export function readRematch({ rematch, players, hostId, settings }: RoomState, m
   const readyAndHere = players.filter(({ playerId, connection }) => readyIds.includes(playerId) && connection === 'connected');
   const isReady = readyIds.includes(myId);
   const isHost = hostId === myId;
+  // The other modes the host may choose now. The server works them out.
+  const otherModes = (rematch?.modes ?? []).slice(1).map((key) => modeOf(config, key)?.name ?? '');
   return {
     readyIds,
     isReady,
@@ -47,6 +51,7 @@ export function readRematch({ rematch, players, hostId, settings }: RoomState, m
     missing: Math.max(0, minPlayers - readyAndHere.length),
     minPlayers,
     modeName: mode?.name ?? '',
+    otherModes,
   };
 }
 
@@ -56,20 +61,36 @@ export function RematchStatus({ state, myId, nameOf, isLeftOut }: RematchProps) 
   const dialog = useRef<HTMLDialogElement>(null);
   const { rematch } = state;
   if (!rematch && !isLeftOut) return null;
-  const { readyIds, isReady, isHost, hasEnoughPlayers, canStart, missing, minPlayers, modeName } = readRematch(state, myId, config);
+  const { readyIds, isReady, isHost, hasEnoughPlayers, canStart, missing, minPlayers, modeName, otherModes } = readRematch(state, myId, config);
   const hostName = nameOf(state.hostId);
+  // With too few players for this mode, the host may still choose another.
+  const canChange = hasEnoughPlayers || otherModes.length > 0;
 
-  function describe(): string {
-    if (isLeftOut) return 'The rematch started without you.';
-    if (!hasEnoughPlayers) return minPlayers > 2 ? `A ${modeName} rematch needs all ${minPlayers} players.` : 'Nobody else is here for a rematch.';
-    if (readyIds.length === 0) return ''; // Play again says it all
+  /** The sentences under the next match. Some only show from tablets up, where there is room. */
+  function describe(): Sentence[] {
+    if (isLeftOut) return [{ text: 'The rematch started without you.' }];
+    if (!hasEnoughPlayers && minPlayers > 2) {
+      const instead = isHost && otherModes[0] ? ` You can change it to ${otherModes[0]}.` : '';
+      return [{ text: `A ${modeName} rematch needs all ${minPlayers} players.${instead}` }];
+    }
+    if (!hasEnoughPlayers) return [{ text: 'Nobody else is here for a rematch.' }];
     // You first, then the others in the order they pressed it.
     const names = [...readyIds].sort((a, b) => Number(b === myId) - Number(a === myId)).map(nameOf);
     const who = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
     const wants = names.length === 1 && names[0] !== 'You' ? 'wants' : 'want';
+    // Nobody ready: Play again says it all.
+    const ready = names.length === 0 ? '' : `${who} ${wants} to play again.`;
     const more = missing === 1 ? 'one more player' : `${missing} more players`;
-    const waiting = isHost ? (isReady && !canStart ? ` Waiting for ${more}.` : '') : isReady ? ` Waiting for ${hostName} to start it.` : '';
-    return `${who} ${wants} to play again.${waiting}`;
+    const waiting = isHost ? (isReady && !canStart ? `Waiting for ${more}.` : '') : isReady ? `Waiting for ${hostName} to start it.` : '';
+    if (!rematch?.teams) return [{ text: [ready, waiting].filter(Boolean).join(' ') }];
+
+    // A phone shows one sentence, because the team buttons above already tick who is ready.
+    const wish = describeWishes(rematch.teams, myId, nameOf);
+    return [
+      { text: ready, isWide: true },
+      { text: wish },
+      { text: waiting, isWide: wish !== '' },
+    ];
   }
 
   return (
@@ -78,10 +99,10 @@ export function RematchStatus({ state, myId, nameOf, isLeftOut }: RematchProps) 
         Rematch
       </h2>
       {/* Someone left out has no next match here. */}
-      {rematch && !isLeftOut && hasEnoughPlayers && config && (
+      {rematch && !isLeftOut && canChange && config && (
         <p className="m-0 flex flex-wrap items-center gap-x-2">
           <span>
-            <strong>Next match:</strong> {describeSettings(rematch.settings, config)}
+            <strong>Next match:</strong> {describeSettings(rematch.settings, config, state.settings.mode)}
           </span>
           {isHost && (
             <LinkButton type="button" onClick={() => dialog.current?.showModal()}>
@@ -90,15 +111,27 @@ export function RematchStatus({ state, myId, nameOf, isLeftOut }: RematchProps) 
           )}
         </p>
       )}
+      {/* Only while the teams can play. With a player missing, the host's way out matters more. */}
+      {rematch?.teams && !isLeftOut && hasEnoughPlayers && <TeamsForNext teams={rematch.teams} myId={myId} nameOf={nameOf} />}
       <p role="status" className="m-0 mt-0.5 text-text-2 empty:hidden tablet:mt-1">
-        {describe()}
+        {describe()
+          .filter(({ text }) => text !== '')
+          .map(({ text, isWide }, index) => (
+            // A screen reader still says the sentences that a phone leaves out.
+            <span key={text} className={isWide ? 'max-tablet:sr-only' : undefined}>
+              {index > 0 && ' '}
+              {text}
+            </span>
+          ))}
       </p>
       {isHost && config && rematch && (
         <Dialog ref={dialog} labelledBy="rematch-settings-title">
           <h2 id="rematch-settings-title" className={panelHeading}>
             Next match
           </h2>
-          <div className="mt-5">
+          <div className="mt-5 grid gap-3">
+            {/* Only when there is a mode to choose, or the host has changed it. */}
+            {modeOptions(state, config).length > 1 && <ModeChoice state={state} config={config} isHost />}
             <HostSettings state={state} config={config} />
           </div>
           {/* The list of anime can be longer than a phone, so Done stays at the bottom. */}
@@ -111,6 +144,69 @@ export function RematchStatus({ state, myId, nameOf, isLeftOut }: RematchProps) 
       )}
     </section>
   );
+}
+
+type Sentence = { text: string; /** Only from tablets up. */ isWide?: boolean };
+
+/**
+ * In a Team duel rematch: the next match's teams on one line, as they change, and the link
+ * to switch. You move at once if the other team has a free place. If it is full, you wait
+ * until someone there asks too, and then you swap. The status under it says who is waiting.
+ */
+function TeamsForNext({ teams, myId, nameOf }: { teams: NextTeams; myId: string; nameOf: (playerId: string) => string }) {
+  const { isConnected, switchTeam } = useRoom();
+  const { problem, run } = useAction();
+  const me = teams.find(({ playerId }) => playerId === myId);
+  const other: Team = me?.team === 1 ? 2 : 1;
+  const membersOf = (team: Team) =>
+    teams
+      .filter((seat) => seat.team === team)
+      .map(({ playerId }) => nameOf(playerId))
+      .join(' & ') || 'nobody yet';
+
+  return (
+    <div className="tablet:mt-1">
+      <div className="flex items-center gap-x-2">
+        {/* One line. A long name is cut short, as on the team buttons above. */}
+        <p className="m-0 min-w-0 truncate" title={teamNumbers.map((team) => `Team ${team}: ${membersOf(team)}`).join(' · ')}>
+          {teamNumbers.map((team, index) => (
+            <Fragment key={team}>
+              {index > 0 && ' · '}
+              <strong>Team {team}:</strong> {membersOf(team)}
+            </Fragment>
+          ))}
+        </p>
+        {me && (
+          <span className="shrink-0">
+            {me.wantsToSwitch ? (
+              <LinkButton type="button" disabled={!isConnected} onClick={() => void run(() => switchTeam(false))}>
+                Stay in Team {me.team}
+              </LinkButton>
+            ) : (
+              <LinkButton type="button" aria-label={`Switch to Team ${other}`} disabled={!isConnected} onClick={() => void run(() => switchTeam(true))}>
+                <Short short="Switch" long={`Switch to Team ${other}`} />
+              </LinkButton>
+            )}
+          </span>
+        )}
+      </div>
+      <div className="font-bold text-highlight empty:hidden">
+        <Problem text={problem} />
+      </div>
+    </div>
+  );
+}
+
+/** Who waits to switch teams. They are all in one team, because two who wait on both sides swap at once. */
+function describeWishes(teams: NextTeams, myId: string, nameOf: (playerId: string) => string): string {
+  const waiting = teams.filter(({ wantsToSwitch }) => wantsToSwitch);
+  const [first] = waiting;
+  if (!first) return '';
+  const to = first.team === 1 ? 2 : 1;
+  if (waiting.some(({ playerId }) => playerId === myId)) return `Waiting for someone in Team ${to} to switch with you.`;
+  const names = waiting.map(({ playerId }) => nameOf(playerId));
+  const who = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+  return `${who} ${names.length === 1 ? 'wants' : 'want'} to switch to Team ${to}.`;
 }
 
 /** The row of buttons under the cards. Play again is the main one. */
@@ -190,10 +286,13 @@ function Short({ short, long }: { short: string; long: string }) {
   return useMedia('(min-width: 620px)') ? long : short;
 }
 
-/** "15-second turns, all anime", or with the names of up to three anime. A rematch keeps its mode, so it isn't named. */
-function describeSettings({ turnSeconds, animeCategories }: RoomState['settings'], config: PublicConfig): string {
+/**
+ * "15-second turns, all anime", or with the names of up to three anime. The mode is named
+ * only when the host has changed it from the one just played: "Normal, 15-second turns, …".
+ */
+function describeSettings({ mode, turnSeconds, animeCategories }: RoomState['settings'], config: PublicConfig, played: string): string {
   const names = config.animeCategories.filter(({ key }) => animeCategories.includes(key)).map(({ name }) => name);
-  const turns = `${turnSeconds}-second turns`;
+  const turns = mode === played ? `${turnSeconds}-second turns` : `${modeOf(config, mode)?.name ?? ''}, ${turnSeconds}-second turns`;
   if (names.length === config.animeCategories.length) return `${turns}, all anime`;
   if (names.length <= 3) return `${turns}, ${names.join(', ')}`;
   return `${turns}, ${names.slice(0, 2).join(', ')} and ${names.length - 2} more`;

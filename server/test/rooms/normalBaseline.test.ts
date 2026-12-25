@@ -50,7 +50,7 @@ function makeSeededRandom(): RandomInt {
 /** What the new fields must be in a Normal match. Each is checked, then taken out. */
 type Json = Record<string, unknown>;
 function withoutNewFields(state: Json): Json {
-  const copy = structuredClone(state) as Json & { settings: Json; players: Json[]; turn: Json | null; results: Json | null; rematch: { settings: Json } | null };
+  const copy = structuredClone(state) as Json & { settings: Json; players: Json[]; turn: Json | null; results: Json | null; rematch: (Json & { settings: Json }) | null };
   const takeOut = (object: Json, key: string, expected: unknown) => {
     if (!(key in object)) return;
     assert.deepEqual(object[key], expected, `${key} in a Normal match`);
@@ -67,7 +67,15 @@ function withoutNewFields(state: Json): Json {
     takeOut(copy.turn, 'suggestion', null);
   }
   if (copy.results) takeOut(copy.results, 'teams', null);
-  if (copy.rematch) takeOut(copy.rematch.settings, 'mode', 'normal');
+  if (copy.rematch) {
+    takeOut(copy.rematch.settings, 'mode', 'normal');
+    takeOut(copy.rematch, 'teams', null);
+    // With exactly 4 players still here, the host may also choose a Team duel, so only the first is fixed.
+    if ('modes' in copy.rematch) {
+      assert.equal((copy.rematch.modes as string[])[0], 'normal', 'the next match stays Normal');
+      delete copy.rematch.modes;
+    }
+  }
   return copy;
 }
 

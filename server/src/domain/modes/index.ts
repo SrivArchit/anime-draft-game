@@ -23,3 +23,18 @@ export const teamSizeOf = (mode: Mode): number => (mode.hasTeams && mode.seats !
 
 /** For a player's request, which may name anything. */
 export const findMode = (key: string): Mode | undefined => modes.find((mode) => mode.key === key);
+
+/**
+ * The modes the host can choose for the next match on the results page, its own first. A
+ * mode with fixed seats needs exactly that many players still here. The next match can leave
+ * such a mode once fewer are left, or to go back to the mode just played. So a Team duel can
+ * become Normal with fewer than 4 players here, Normal a Team duel with exactly 4, and the
+ * host can undo that.
+ */
+export function rematchModes(current: ModeKey, played: ModeKey, here: number): ModeKey[] {
+  const from = modeOf(current);
+  const canChangeTo = (to: Mode) =>
+    to.seats !== null ? here === to.seats : from.seats === null || here < from.seats || to.key === played;
+  const others = modes.filter((to) => to !== from && canChangeTo(to));
+  return [from.key, ...others.map(({ key }) => key)];
+}

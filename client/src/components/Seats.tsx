@@ -59,7 +59,7 @@ function TeamSeats({ state, myId }: SeatsProps) {
       </h2>
       {/* Each team takes two rows of this grid, its heading and its seats, so both teams' seats
           start at the same height when a phone wraps the switch under your team's name. */}
-      <div className="grid grid-cols-2 gap-x-2 gap-y-1.5 tablet:gap-x-3">
+      <div className="grid grid-cols-2 gap-x-2 gap-y-1.5 tablet:gap-x-6">
         {teams.map((team) => {
           const members = playersOf(state, team);
           const openSeats = Array.from(
@@ -73,7 +73,8 @@ function TeamSeats({ state, myId }: SeatsProps) {
               aria-labelledby={`team-${team}`}
               className="row-span-2 grid min-w-0 grid-rows-subgrid"
             >
-              <div className="flex flex-wrap content-start items-center justify-between gap-x-3">
+              {/* The switch sits right after its own team's name, well away from the other team's. */}
+              <div className="flex flex-wrap content-start items-center gap-x-5">
                 <h3
                   id={`team-${team}`}
                   className="font-body text-[15px] font-bold"
