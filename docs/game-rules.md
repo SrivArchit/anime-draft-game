@@ -893,6 +893,7 @@ Written down only. Nothing is built or prepared for these.
 - Daily leaderboard
 - A share picture of the results
 - Quick emoji reactions
+- Mega draft: 30 random cards lie open. Two sides, 1 against 1 or 2 against 2, choose from the same cards until each has 10. A random side starts, then the sides take one turn each, and teammates take turns. A chosen card goes straight into a free attribute. The score decides, with no vote
 
 ## Before Phase 3
 
