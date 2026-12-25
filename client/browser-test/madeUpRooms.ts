@@ -267,7 +267,7 @@ export function makeScreens(count: number): Screen[] {
       status: 'finished',
       selections: duelPicks(2 * count),
       results,
-      rematch: { readyIds, settings: duelSettings, modes: ['team-duel'], teams: nextTeams, ...next },
+      rematch: { readyIds, settings: duelSettings, modes: ['team-duel', 'normal'], teams: nextTeams, ...next },
     };
   }
   const drawn = duelResults().results!.teams!.map((team) => ({ ...team, rank: 1, score: 7342 }));

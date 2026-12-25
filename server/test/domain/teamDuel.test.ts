@@ -345,15 +345,12 @@ test('a Normal match ignores teams', () => {
   assert.deepEqual(free(match, 'b'), ['strength', 'speed', 'iq'], 'a’s pick is only a’s');
 });
 
-test('on the results page, a Team duel can become Normal with fewer than 4 players here, and Normal a Team duel with exactly 4', () => {
-  // The next match's mode, the mode just played, and how many players are still here.
-  assert.deepEqual(rematchModes('team-duel', 'team-duel', 4), ['team-duel'], 'all 4 are here, so the teams play again');
-  assert.deepEqual(rematchModes('team-duel', 'team-duel', 3), ['team-duel', 'normal']);
-  assert.deepEqual(rematchModes('team-duel', 'team-duel', 1), ['team-duel', 'normal']);
-  assert.deepEqual(rematchModes('normal', 'team-duel', 3), ['normal'], 'a Team duel needs exactly 4');
-  assert.deepEqual(rematchModes('normal', 'team-duel', 4), ['normal', 'team-duel'], 'the fourth came back');
-  assert.deepEqual(rematchModes('normal', 'normal', 4), ['normal', 'team-duel']);
-  assert.deepEqual(rematchModes('team-duel', 'normal', 4), ['team-duel', 'normal'], 'the host can undo it');
-  assert.deepEqual(rematchModes('normal', 'normal', 3), ['normal']);
-  assert.deepEqual(rematchModes('normal', 'normal', 2), ['normal']);
+test('on the results page, a Team duel can always become Normal, and Normal a Team duel only with exactly 4 players here', () => {
+  // The next match's mode, and how many players are still here.
+  assert.deepEqual(rematchModes('team-duel', 4), ['team-duel', 'normal'], 'also with all 4 here');
+  assert.deepEqual(rematchModes('team-duel', 3), ['team-duel', 'normal']);
+  assert.deepEqual(rematchModes('team-duel', 1), ['team-duel', 'normal']);
+  assert.deepEqual(rematchModes('normal', 4), ['normal', 'team-duel']);
+  assert.deepEqual(rematchModes('normal', 3), ['normal'], 'a Team duel needs exactly 4');
+  assert.deepEqual(rematchModes('normal', 2), ['normal']);
 });

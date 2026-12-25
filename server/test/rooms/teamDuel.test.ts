@@ -332,7 +332,6 @@ test('a Team duel rematch keeps the teams and needs all 4 players ready', () => 
 
   for (const username of ['Archit', 'Rin', 'Kabir']) assert.deepEqual(service.setRematchReady(as(username), { ready: true }), accepted);
   assert.deepEqual(service.startRematch(as('Archit')), refused('TEAMS_NOT_READY'));
-  assert.deepEqual(service.updateSettings(as('Archit'), { mode: 'normal' }), refused('INVALID_SETTINGS'), 'not yet');
 
   assert.deepEqual(service.setRematchReady(as('Mei'), { ready: true }), accepted);
   assert.deepEqual(service.startRematch(as('Archit')), accepted);
@@ -441,13 +440,20 @@ test('a player who leaves the results page frees their place for someone waiting
   assert.deepEqual(lineup(room), ['Archit 1', 'Kabir 1', 'Rin 2']);
 });
 
-test('with fewer than 4 players left, the host can make the rematch Normal, and a Team duel again once 4 are here', () => {
+test('the host can make a Team duel rematch Normal and back with all 4 here, and a Team duel needs exactly 4', () => {
   const { service, makeDuel, as, playToTheEnd, teams, switchTeam, lineup, modes, readyAll, announced } = setUp();
   const room = makeDuel();
   assert.deepEqual(service.startGame(as('Archit')), accepted);
   playToTheEnd(room);
-  assert.deepEqual(modes(room), ['team-duel']);
-  assert.deepEqual(service.updateSettings(as('Archit'), { mode: 'normal' }), refused('INVALID_SETTINGS'), 'all 4 are here');
+  assert.deepEqual(modes(room), ['team-duel', 'normal']);
+  assert.deepEqual(service.updateSettings(as('Rin'), { mode: 'normal' }), refused('NOT_HOST'));
+  readyAll('Rin');
+  assert.deepEqual(service.updateSettings(as('Archit'), { mode: 'normal' }), accepted, 'with all 4 here');
+  assert.deepEqual(lineup(room), ['Archit -', 'Rin -', 'Kabir -', 'Mei -']);
+  assert.deepEqual(modes(room), ['normal', 'team-duel']);
+  assert.deepEqual(room.rematch?.readyIds, [as('Rin').playerId], 'Rin stays ready');
+  assert.deepEqual(service.updateSettings(as('Archit'), { mode: 'team-duel' }), accepted, 'and back');
+  assert.deepEqual(lineup(room), ['Archit 1', 'Rin 1', 'Kabir 2', 'Mei 2']);
 
   assert.deepEqual(service.leaveRoom(as('Mei')), accepted);
   assert.deepEqual(modes(room), ['team-duel', 'normal']);
@@ -491,7 +497,7 @@ test('a 4-player Normal rematch can become a Team duel, and the host can undo it
 
   assert.deepEqual(service.updateSettings(as('Archit'), { mode: 'team-duel' }), accepted);
   assert.deepEqual(lineup(room), ['Archit 1', 'Rin 1', 'Kabir 2', 'Mei 2']);
-  assert.deepEqual(modes(room), ['team-duel', 'normal'], 'back to the mode just played');
+  assert.deepEqual(modes(room), ['team-duel', 'normal']);
   assert.deepEqual(service.updateSettings(as('Archit'), { mode: 'normal' }), accepted);
   assert.deepEqual(lineup(room), ['Archit -', 'Rin -', 'Kabir -', 'Mei -']);
 

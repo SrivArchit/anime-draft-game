@@ -155,7 +155,7 @@ export function createRoomService(options: RoomServiceOptions) {
     if (!settings) return refuse('INVALID_SETTINGS');
 
     if (rematch) {
-      const allowed = rematchModes(rematch.settings.mode, room.settings.mode, rematch.lineup.length);
+      const allowed = rematchModes(rematch.settings.mode, rematch.lineup.length);
       if (!allowed.includes(settings.mode)) return refuse('INVALID_SETTINGS');
       if (settings.mode !== rematch.settings.mode) rematch.lineup = arrangeLineup(room, rematch.lineup, modeOf(settings.mode));
       rematch.settings = settings;
