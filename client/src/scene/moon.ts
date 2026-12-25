@@ -59,20 +59,19 @@ const phone: Record<Place, Spot> = {
  * A Mega draft below a laptop's width has no room for a large card. Its moon stands in a
  * square at the left end of the status line, at the top of the page. MegaDraftPage.tsx
  * makes that square from these numbers, so the two always agree. In pixels: the page's
- * padding and the square's side. A phone held sideways has the status at the top right.
+ * padding and the square's side. A phone held sideways has the status across the top too.
  */
 export const megaMoon = {
   phone: { padding: 8, box: 88 },
   tablet: { padding: 24, box: 104 },
-  sideways: { padding: 8, box: 52, statusWidth: 360 },
+  sideways: { padding: 8, box: 52 },
 };
 
 function megaSpot(width: number, height: number): Spot {
   const isSideways = width >= 620 && height < 500;
   const { padding, box } = width < 620 ? megaMoon.phone : isSideways ? megaMoon.sideways : megaMoon.tablet;
-  const left = isSideways ? width - padding - megaMoon.sideways.statusWidth : padding;
   // The sea and its clouds lie far below, behind the cards, so no cloud covers this small moon.
-  return { x: (left + box / 2) / width, y: (padding + box / 2) / height, radius: (box * 0.34) / height, horizon: 0.62 };
+  return { x: (padding + box / 2) / width, y: (padding + box / 2) / height, radius: (box * 0.34) / height, horizon: 0.62 };
 }
 
 /** A tablet is tall, so a moon of the normal size would be far larger than the cards. */

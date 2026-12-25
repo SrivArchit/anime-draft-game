@@ -20,11 +20,10 @@ import { useMedia } from '../scene/useMedia.ts';
 type MegaDraftPageProps = { state: RoomState; myId: string };
 
 /** The square for the moon, from the numbers that moon.ts puts the moon in. */
-const moonSizes: CSSProperties & Record<'--box' | '--box-tablet' | '--box-short' | '--status-short', string> = {
+const moonSizes: CSSProperties & Record<'--box' | '--box-tablet' | '--box-short', string> = {
   '--box': `${megaMoon.phone.box}px`,
   '--box-tablet': `${megaMoon.tablet.box}px`,
   '--box-short': `${megaMoon.sideways.box}px`,
-  '--status-short': `${megaMoon.sideways.statusWidth}px`,
 };
 
 /**
@@ -58,11 +57,11 @@ export function MegaDraftPage({ state, myId }: MegaDraftPageProps) {
   return (
     <div className="absolute inset-x-0 top-0" style={moonSizes}>
       <PageHeading className="sr-only">Mega draft</PageHeading>
-      <div className="grid h-svh min-h-[540px] grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-1 p-2 [grid-template-areas:'status'_'other'_'cards'_'mine'] tablet:grid-rows-[auto_auto_minmax(0,1fr)_23svh] tablet:gap-3 tablet:p-6 desktop:min-h-[560px] desktop:grid-cols-[minmax(0,1fr)_30svh_minmax(0,1fr)] desktop:grid-rows-[auto_auto_minmax(0,1fr)_25svh] desktop:gap-x-8 desktop:gap-y-4 desktop:px-[26px] desktop:pt-5 desktop:pb-[22px] desktop:[grid-template-areas:'cards_card_status'_'cards_card_other'_'cards_card_news'_'mine_mine_mine'] short:min-h-[300px] short:grid-cols-[minmax(0,1fr)_var(--status-short)] short:grid-rows-[auto_minmax(0,1fr)_auto] short:gap-2 short:p-2 short:[grid-template-areas:'other_status'_'cards_cards'_'mine_mine']">
+      <div className="grid h-svh min-h-[540px] grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-1 p-2 [grid-template-areas:'status'_'other'_'cards'_'mine'] tablet:grid-rows-[auto_auto_minmax(0,1fr)_23svh] tablet:gap-3 tablet:p-6 desktop:min-h-[560px] desktop:grid-cols-[minmax(0,1fr)_30svh_minmax(0,1fr)] desktop:grid-rows-[auto_auto_minmax(0,1fr)_25svh] desktop:gap-x-8 desktop:gap-y-4 desktop:px-[26px] desktop:pt-5 desktop:pb-[22px] desktop:[grid-template-areas:'cards_card_status'_'cards_card_other'_'cards_card_news'_'mine_mine_mine'] short:min-h-[300px] short:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] short:grid-rows-[auto_minmax(0,1fr)_auto] short:gap-2 short:p-2 short:[grid-template-areas:'status_status'_'cards_cards'_'other_mine']">
         <div data-region="status" className="[grid-area:status] desktop:w-[400px] desktop:max-w-full desktop:justify-self-end">
           <MegaStatus state={state} myId={myId} chosen={isWide ? placeable : null} isWide={isWide} heading={statusHeading} />
         </div>
-        <div data-region="other" className="[grid-area:other] short:self-center desktop:w-[400px] desktop:max-w-full desktop:justify-self-end">
+        <div data-region="other" className="[grid-area:other] desktop:w-[400px] desktop:max-w-full desktop:justify-self-end">
           <Friends state={state} myId={myId} kanjiOf={kanjiOf} />
         </div>
         <div data-region="cards" className="min-h-0 [grid-area:cards]">
