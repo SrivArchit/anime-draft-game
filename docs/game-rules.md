@@ -6,7 +6,7 @@ The game runs on one Node.js server that holds every live match in memory, decid
 
 ## Decisions
 
-Six rules are confirmed. They describe Normal, the first mode. A Team duel changes some of them: see [Modes](#modes).
+Six rules are confirmed. They describe Normal, the first mode. A Team duel and a Mega draft change some of them: see [Modes](#modes).
 
 1. Players take turns one at a time, in seat order.
 2. When a turn times out, the server picks a random unfilled attribute.
@@ -110,22 +110,22 @@ stateDiagram-v2
 
 1. **Create.** The host sends a username. The server makes a 6-character room code, a player ID and a secret session token. Room codes leave out 0, O, 1, I and L, because they look alike.
 2. **Join.** Friends enter the code and a username. Each gets their own ID and token. Seats follow joining order. When someone leaves the lobby, everyone behind them moves up one seat, so there are no gaps.
-3. **Configure.** The host sets the mode, the seat count, the turn timer and the anime categories. Everyone sees each change. In a Team duel, players choose their team.
-4. **Start.** The server checks the mode's players, which for Normal is at least two connected players, and at least 10 eligible characters in the chosen categories. Someone who is reconnecting is included, with a fresh 10 seconds to return before they forfeit. It then locks the settings and freezes a copy of the attributes and weights.
-5. **Draft.** The server deals the next character from the match's deck, shows it to everyone and starts the timer. The active player picks, or the server picks for them. Seat 0 goes first, then the next seat with an unfilled profile.
+3. **Configure.** The host sets the mode, the seat count, the turn timer and the anime categories. Everyone sees each change. In a Team duel, and in a Mega draft of 2 against 2, players choose their team.
+4. **Start.** The server checks the mode's players, which for Normal is at least two connected players, and the mode's number of eligible characters in the chosen categories: 10, or 30 for a Mega draft. Someone who is reconnecting is included, with a fresh 10 seconds to return before they forfeit. It then locks the settings and freezes a copy of the attributes and weights.
+5. **Draft.** The server deals the next character from the match's deck, shows it to everyone and starts the timer. The active player picks, or the server picks for them. In Normal, seat 0 goes first, then the next seat with an unfilled profile. A Mega draft deals nothing: 30 cards lie open, everyone looks at them for 15 seconds, and then each player chooses one on their turn. See [Mega draft](#mega-draft).
 6. **Finish.** When every remaining player has a full profile, the server calculates scores and ranks the players, but keeps them back.
-7. **Vote.** Everyone guesses who won, for up to 30 seconds, and then the results are shown. A walkover skips this, and so does a Team duel. See [Friends' vote](#friends-vote).
+7. **Vote.** Everyone guesses who won, for up to 30 seconds, and then the results are shown. A walkover skips this, and so do a Team duel and a Mega draft. See [Friends' vote](#friends-vote).
 8. **Rematch.** After a finished match, players can press Play again, and the host can start a new match in the same room. See [Rematch](#rematch).
 9. **Close.** The room stays open for 10 minutes so players can refresh the results and get ready for a rematch. The 10 minutes count from the last of these: the match ending, the vote ending, a Play again, an undo, or a change to the next match. A lobby closes at once when it is empty, or after 30 minutes with no join, leave or settings change. The server checks once a minute, so closing can come up to a minute late. The saved match stays in MongoDB for 30 days.
 
 ### The deck
 
-Characters come from a deck, one per turn:
+In Normal and a Team duel, characters come from a deck, one per turn. A Mega draft has no deck. It lays out 30 open cards instead: see [Mega draft](#mega-draft).
 
 - **The first deck:** when the match starts, the server puts every character in the chosen categories into the deck once. It shuffles them with Fisher–Yates and `crypto.randomInt`, so every character has the same chance on every turn, whichever anime it comes from.
 - **No repeats while it lasts:** a character comes back only after the whole deck has been dealt.
 - **The next deck:** the server then shuffles all of them again. Its first 5 are never any of the last 5 dealt, so a character can't come straight back. A group under 10 keeps away half its size, rounded down. The lobby needs at least 10 characters, so only tests have such small groups.
-- **A rematch:** its first deck is the whole group shuffled again, including the characters of the last match. Its first 5 are never any of the last 5 dealt, as with every next deck.
+- **A rematch:** its first deck is the whole group shuffled again, including the characters of the last match. Its first 5 are never any of the last 5 dealt, as with every next deck. After a Mega draft, the last 5 cards taken count as the last 5 dealt.
 - **A turn with no pick:** a character shown on a turn that ends without a pick, because its player forfeited, still counts as dealt.
 - **Private:** the deck's order would tell players what comes next, so it never leaves the server. `room_state` names only the current character and the picks already made.
 - **Saved with the match:** a restart deals the same characters in the same order. A character taken out of the game while the server was down is skipped, and one added joins the next deck. A match saved before decks existed starts a new one.
@@ -166,14 +166,14 @@ After the last pick, everyone guesses who won before the scores are shown. It is
 After a finished match, the results page offers a rematch in the same room. A match played to the end offers it once the vote is over. An abandoned match offers none, because nobody is left in it.
 
 - **Play again:** every player still in the room has a Play again button, which sends `set_rematch_ready { ready: true }`. Everyone sees who is ready at once. I’m not ready sends `ready: false` and undoes it. A player who forfeited has already left the room.
-- **The next match:** it starts with the same room code, names, mode, anime and turn length. Only the host can change the anime and turn length, with `update_lobby_settings` and the lobby's checks, and sometimes the mode (below). The seat count can't change, because the rematch has only the players who are ready. Everyone on the results page sees the next match's settings, updated live.
-- **The next match's mode:** `rematch.modes` lists the modes the host can choose now, the next match's own first. A mode with fixed seats needs exactly that many players still here, and any other mode is always open. So the host can change a Team duel to Normal at any time, also with all 4 still there, and Normal to a Team duel only when exactly 4 are here. Anything else gets `INVALID_SETTINGS`. Normal keeps 4 seats. The finished match keeps its own mode. The page names the next match's mode only when it differs: "Next match: Normal, 15-second turns, all anime".
+- **The next match:** it starts with the same room code, names, mode, anime and turn length. Only the host can change the anime and turn length, with `update_lobby_settings` and the lobby's checks, and sometimes the mode (below). The seat count can't change, because the rematch has only the players who are ready. A Mega draft is the exception: see [Mega draft](#mega-draft). Everyone on the results page sees the next match's settings, updated live.
+- **The next match's mode:** `rematch.modes` lists the modes the host can choose now, the next match's own first. A mode with fixed seats needs exactly that many players still here, and any other mode is always open. So the host can change a Team duel to Normal at any time, also with all 4 still there, and Normal to a Team duel only when exactly 4 are here. A Mega draft needs 2 or 4 players still here. Anything else gets `INVALID_SETTINGS`. Normal keeps 4 seats. The finished match keeps its own mode. The page names the next match's mode only when it differs: "Next match: Normal, 15-second turns, all anime".
 - **The next match's players:** the server keeps a lineup of the players still here, in the next match's order and with its teams. "Still here" means in the ranking and not gone: a player who is reconnecting keeps their place. It starts as the finished match's players, in their order and teams. A player who leaves or runs out of time is taken out. One who comes back is added again: without teams in their old place in the order, with teams at the end of the team that has room. When the host changes the mode, the lineup goes back to the finished match's order, and a Team duel makes its teams as the lobby does. The room's own list of players stays as the finished match had it, so that match never changes.
-- **Start rematch:** only the host can start it, and only once they are ready themselves. It counts the players who are ready and connected right now, and needs at least 2, including the host. A ready player who is reconnecting is left out, the same as one who isn't ready. It also needs at least 10 characters in the chosen anime.
+- **Start rematch:** only the host can start it, and only once they are ready themselves. It counts the players who are ready and connected right now, and needs at least 2, including the host. A ready player who is reconnecting is left out, the same as one who isn't ready. It also needs the mode's number of characters in the chosen anime: 10, or 30 for a Mega draft.
 - **Who plays:** only those players, in the lineup's order without gaps. In Normal that is their old seat order, and in a Team duel the next match's teams. Everyone else's seat is freed. Their page gets `session_ended` with `REMATCH_STARTED`, keeps showing the results with "The rematch started without you.", and offers Make a new room. Their token no longer works in this room.
 - **Pressed twice:** starting has no `await`, so a second click finds the new match running and gets `GAME_ALREADY_STARTED`. Only one match starts.
 - **Fewer than 2 players left:** the page says "Nobody else is here for a rematch." and offers Make a new room.
-- **The deck:** see [The deck](#the-deck). Characters from the last match can come up again.
+- **The deck:** see [The deck](#the-deck). Characters from the last match can come up again. A Mega draft lays out 30 fresh cards.
 - **A new saved match:** the rematch gets a new game ID and its own document, with `matchNumber` one higher. The finished match's document is written first, exactly as it ended, and never changes again.
 - **Requests:** `set_rematch_ready` and `start_rematch` count towards the same limit of 10 events per second as every other event.
 - **Sounds:** the rematch plays `match-start` like any match. The music goes on without starting again.
@@ -194,34 +194,38 @@ During a match the 10 seconds stay as they are.
 
 ## Modes
 
-The host chooses how to play in the lobby. Normal is the default, and a Team duel is the second mode. Every rule that differs between modes is in that mode's own file, so a mode's rules are in one place:
+The host chooses how to play in the lobby. Normal is the default, then come Team duel and Mega draft. Every rule that differs between modes is in that mode's own file, so a mode's rules are in one place:
 
 - `server/src/domain/modes/normal.ts`: Normal
 - `server/src/domain/modes/teamDuel.ts`: Team duel
+- `server/src/domain/modes/megaDraft.ts`: Mega draft
+- `server/src/domain/modes/sides.ts`: the rules that a Team duel and a Mega draft of 2 against 2 share: how teams take turns, end and are ranked
 - `server/src/domain/modes/index.ts`: the list of modes, in the order the lobby shows them
 - `server/src/domain/modes/types.ts`: the list of rules that every mode fills in
 
-The rest of the game asks the match's mode whenever these differ. Everything else is the same in every mode: the deck, the timer, the 10 seconds to return, the score formula, flags and the rematch.
+The rest of the game asks the match's mode whenever these differ. Everything else is the same in every mode: the timer, the 10 seconds to return, the score formula, flags and the rematch.
 
 ### The list of rules
 
-| Rule | Normal | Team duel |
-| --- | --- | --- |
-| Name and description in the lobby | "2 to 4 players. Each builds their own character." | "2 against 2. Each team builds one character, and teammates take turns." |
-| Seats | The host chooses 2, 3 or 4 | Always 4 |
-| Players a match needs | At least 2 connected | Exactly 4 connected, 2 on each team |
-| Teams | None. Each player builds their own character. | Two teams of 2, and each team builds one character |
-| How a player gets a card | Dealt one at a time, from the match's deck | Dealt one at a time, from the match's deck |
-| A newcomer's team | None | Team 1 if it has a free seat, otherwise Team 2 |
-| Who plays next | The next seat with something left to fill | See [Team duel](#team-duel) |
-| Suggestions | None | The picker's teammate may suggest a free attribute |
-| When time runs out | A random free attribute of the player's build | The teammate's suggestion, or a random free attribute of the team's build if there is none |
-| When the match ends | Every player left has a full profile, one player is left (walkover), or nobody (abandoned) | Both teams' builds are full, one team is left (walkover), or nobody (abandoned) |
-| Results | Each player ranked by score | Each team ranked by its build's score |
-| Vote | Yes | No. The results come straight after the last pick. |
-| The next match may change to it on the results page | Always | When exactly 4 players are still here |
+| Rule | Normal | Team duel | Mega draft |
+| --- | --- | --- | --- |
+| Name and description in the lobby | "2 to 4 players. Each builds their own character." | "2 against 2. Each team builds one character, and teammates take turns." | "30 cards lie open. 1 against 1 or 2 against 2." |
+| Seats | The host chooses 2, 3 or 4 | Always 4 | The host chooses 1 against 1 (2 seats) or 2 against 2 (4 seats), never 3 |
+| Players a match needs | At least 2 connected | Exactly 4 connected, 2 on each team | Every seat filled by a connected player, 2 on each team in 2 against 2 |
+| Characters a match needs | 10 in the chosen anime | 10 | 30 |
+| Turn length when the host chooses the mode | Stays as it was | Stays as it was | 20 seconds. The host can change it. |
+| Teams | None. Each player builds their own character. | Two teams of 2, and each team builds one character | None in 1 against 1. Two teams of 2 in 2 against 2. |
+| How a player gets a card | Dealt one at a time, from the match's deck | Dealt one at a time, from the match's deck | Chosen from 30 open cards, after 15 seconds to look at them |
+| A newcomer's team | None | Team 1 if it has a free seat, otherwise Team 2 | None in 1 against 1. As in a Team duel in 2 against 2. |
+| Who plays next | The next seat with something left to fill | See [Team duel](#team-duel) | See [Mega draft](#mega-draft) |
+| Suggestions | None | The picker's teammate may suggest a free attribute | In 2 against 2, the picker's teammate may suggest an open card |
+| When time runs out | A random free attribute of the player's build | The teammate's suggestion, or a random free attribute of the team's build if there is none | The teammate's suggested card, or a random open card, goes into a random free attribute |
+| When the match ends | Every player left has a full profile, one player is left (walkover), or nobody (abandoned) | Both teams' builds are full, one team is left (walkover), or nobody (abandoned) | As in Normal in 1 against 1, and as in a Team duel in 2 against 2 |
+| Results | Each player ranked by score | Each team ranked by its build's score | As in Normal in 1 against 1, and as in a Team duel in 2 against 2 |
+| Vote | Yes | No. The results come straight after the last pick. | No |
+| The next match may change to it on the results page | Always | When exactly 4 players are still here | When 2 or 4 players are still here |
 
-"How a player gets a card" has one value so far, dealt one at a time. A mode where players choose from open cards, such as Mega draft in [Future scope](#future-scope), would add a second.
+"How a player gets a card" has two values: dealt one at a time from a deck, or chosen from open cards. A mode with open cards also says how many lie open, and how long everyone looks at them before the first turn.
 
 ### Team duel
 
@@ -240,13 +244,33 @@ The rest of the game asks the match's mode whenever these differ. Everything els
 - **Saved on the results page:** the next match's lineup, with its teams and who waits to switch, so a reload or a restart keeps it.
 - **Saved:** the mode, each player's team and who placed each pick, so a reload or a restart loses nothing.
 
+### Mega draft
+
+30 cards lie open, and two sides choose from the same cards until each build is full. It is 1 against 1, or 2 against 2 in two teams. The score decides, with no vote.
+
+- **The lobby:** the host switches the mode to Mega draft and chooses 1 against 1 (2 seats) or 2 against 2 (4 seats), never 3. Switching keeps 2 or 4 seats and turns 3 into 4, so a new lobby's 4 seats start as 2 against 2. Choosing it sets 20-second turns, because choosing from 30 cards takes longer. The host can change that. 2 against 2 shows the two teams with switching, as in a Team duel. 1 against 1 has two plain seats and no teams, because a random side starts anyway.
+- **Starting:** every seat needs a connected player, 2 on each team in 2 against 2, and the chosen anime need at least 30 characters. Otherwise `start_game` returns `NOT_ENOUGH_PLAYERS`, `TEAMS_NOT_READY` or `POOL_TOO_SMALL`. With too few characters, the lobby says "Mega draft needs at least 30 characters. Tick more anime."
+- **The 30 cards:** a fair draw from the chosen anime, with the deck's Fisher–Yates shuffle and `crypto.randomInt`, so every character has the same chance. They are shown in order of anime, then name, so they are easy to find. Only these 30 ever reach the browser, with no ratings. A taken card stays in its place, faded and marked with who took it. There is no deck.
+- **Who starts:** completely random. A random side starts, and in 2 against 2 a random teammate goes first in each team. The server decides this when the match starts and saves it as the order of play.
+- **The order of play:** then the sides take turns, and teammates take turns, as in a Team duel: the side with fewer picks plays next. In 1 against 1 the two players take turns. With 10 attributes there are 20 turns, so each player places 10 cards in 1 against 1, and 5 in 2 against 2.
+- **The look:** for 15 seconds before the first turn, everyone sees the cards and who starts: "You start.", "Kabir starts.", "Your team starts: Rin goes first." or "Team 2 starts: Kabir goes first.". The moon counts down. Cards can be opened large, but nobody can take one yet: there is no turn, so `take_card` returns `GAME_NOT_ACTIVE`. `room_state.look` has the time left and who starts.
+- **A turn:** the picker sends `take_card { turnId, characterId, attributeKey }`. It goes through `completeTurn` like every pick, and the card goes straight into that free attribute of the player's build, or of the team's. A card that isn't open or is already taken gets `CARD_NOT_OPEN`. No card is dealt, so `turn.character` is null, and `select_attribute` gets `CARD_NOT_OPEN` too.
+- **Suggestions, in 2 against 2:** while a player picks, their teammate can suggest one of the free cards with `suggest_card { turnId, characterId }`, change it, or take it back with `characterId: null`. Everyone sees it, the other team too. The picker decides, and may take any free card. Each new turn starts without one. It is saved with the turn. `suggest_attribute` gets `NOT_TEAM_DUEL` in a Mega draft.
+- **Time runs out:** the server takes the teammate's suggested card, or a random free card, and puts it into a random free attribute.
+- **Leaving:** as in Normal in 1 against 1, and as in a Team duel in 2 against 2. A player has 10 seconds to return. One who forfeits keeps their picks, and their teammate takes the side's remaining turns. A side that everyone has left loses by walkover, with no scores. During the look the 10 seconds run as usual, and if the first player is still away when it ends, their turn starts paused.
+- **Results:** straight after the last pick, with no vote. 1 against 1 ranks the two players by score, as Normal does, and equal scores are a draw. 2 against 2 ranks the teams as a Team duel does, and shows who placed each card. Best and weakest pick and flags work as in every mode.
+- **Rematch:** 30 fresh cards, drawn fairly from the whole pool again, and a new random start. The last match's cards can come back. In 2 against 2, players can switch teams on the results page, as in a Team duel. Every seat needs a player who is ready and connected, otherwise `start_rematch` returns `NOT_ENOUGH_PLAYERS` or `TEAMS_NOT_READY`.
+  - The host can change the next match to Normal at any time, to a Team duel when exactly 4 are here, and to a Mega draft when 2 or 4 are here. Choosing Mega draft makes it 1 against 1 with 2 here, and 2 against 2 with 4.
+  - If only 2 of a 2 against 2 are left, the page says "A Mega draft rematch needs all 4 players.", and tells the host "You can make it 1 against 1." That sends `maxPlayers: 2`, the only seat change allowed on the results page: it must equal the players here. With 3 left, it tells the host "You can change it to Normal."
+- **Saved:** the 30 open cards, when the look ends, the order of play, who placed each pick, and a suggested card with its turn, so a reload or a restart loses nothing. A restart during the look gives it 15 seconds again. A card taken out of the game while the server was down leaves the grid, unless someone already took it. If fewer free cards are left than picks still to make, the match can't be loaded and is abandoned.
+
 ### Adding a mode
 
 1. Write its file in `server/src/domain/modes/`, filling in every rule of `types.ts`.
 2. Add it to the list in `modes/index.ts`, and its key to `modeKeySchema` in `shared/src/room.ts`.
 3. Describe it here, with its column in the table above.
 
-The lobby lists it by itself, from `/api/config`, and the results page offers it for the next match by the seat rule above, from `rematchModes` in `modes/index.ts`. A mode that needs something new, such as open cards, also adds that to the list of rules.
+The lobby lists it by itself, from `/api/config`, and the results page offers it for the next match by the seat rule above, from `rematchModes` in `modes/index.ts`. A mode that needs something new also adds it to the list of rules, as Mega draft added open cards.
 
 ## Turns, timer and concurrency
 
@@ -264,6 +288,8 @@ completeTurn(room, { turnId, playerId, attributeKey, source })
 //               otherwise choose a random unfilled attribute
 //    Manual: attribute unknown?           -> UNKNOWN_ATTRIBUTE
 //            attribute already filled?    -> ATTRIBUTE_FILLED
+//            Mega draft: card not open?   -> CARD_NOT_OPEN
+//    Automatic in a Mega draft: the suggested card, or a random free one
 // 6. Record the pick, start the next turn or finish the match
 // 7. version + 1, broadcast room_state, queue a save
 ```
@@ -325,6 +351,7 @@ A lost player has 10 seconds to return, and nobody else loses a turn or a pick w
 | One player is left and connected | They win by walkover |
 | One player is left, offline with a full profile | They win by walkover at once. They have no countdown to wait for. |
 | One player is left but also reconnecting | Waits for their 10 seconds. They win if they return, and the match is abandoned if not. |
+| A player drops during a Mega draft's look at the cards | Their 10 seconds run as usual. If the first player is still away when the look ends, their turn starts paused. |
 | A player drops in the lobby | Keeps their seat and name for 10 seconds, then frees them |
 
 ### Detecting a drop
@@ -345,7 +372,7 @@ If a pick, a leave, a lost connection or a timer throws an error while changing 
 
 1. On shutdown, the server stops taking requests and saves every match before it exits. It waits 10 seconds at most. Closing the connections starts no countdowns.
 2. On startup, it loads matches still in progress that were saved in the last 10 minutes, and finished matches whose results page had a change in the last 10 minutes, so their results and rematch stay open. Older live matches are marked abandoned. Abandoned matches are not loaded. A room that played a rematch has a document for each match, and only its newest comes back.
-3. Each loaded live match starts paused, and every player who still has attributes to fill gets 60 seconds to return. On a finished match's results page, everyone gets 2 minutes, and the host 10 seconds to keep the role. A vote that was still open gets 30 seconds again, with the votes cast so far.
+3. Each loaded live match starts paused, and every player who still has attributes to fill gets 60 seconds to return. On a finished match's results page, everyone gets 2 minutes, and the host 10 seconds to keep the role. A vote that was still open gets 30 seconds again, with the votes cast so far. A Mega draft still in its look at the cards gets the 15 seconds again.
 4. When the active player returns, their turn restarts with full time. It has used its one pause.
 
 A match is abandoned for one of three reasons. Everyone in it forfeited, an error closed its room, or a restart couldn't bring it back because it was too old, unreadable or short of characters. So abandoned doesn't always mean that the players left.
@@ -354,7 +381,7 @@ The order at startup matters. A server that takes connections before loading the
 
 - **Port:** it opens only after MongoDB is connected and the characters and matches are loaded. Until then pages keep trying to connect.
 - **MongoDB can't be reached:** the server tries again every 5 seconds with the port closed. A failed query for matches counts as this too, never as "there are no matches". A missing or invalid `MONGODB_URI` stops the server at once.
-- **Characters:** the match deals from its saved deck and the current characters in its categories, but keeps its saved `poolTotals` and `poolSize`. If fewer than 10 characters are left, the server logs it and marks the match abandoned.
+- **Characters:** the match deals from its saved deck and the current characters in its categories, but keeps its saved `poolTotals` and `poolSize`. If fewer than 10 characters are left, the server logs it and marks the match abandoned. In a Mega draft, an open card taken out of the game leaves the grid unless someone took it, and the match is abandoned if fewer free cards are left than picks to make.
 - **A match that can't be read:** the server logs it and marks it abandoned. The others still load.
 - **A server that keeps crashing:** loading a match doesn't save it. If nobody returns, it still counts as too old 10 minutes after its last real change.
 
@@ -548,7 +575,7 @@ The import script prints each anime with its character count. A spelling slip su
   version: 41,                       // goes up with every change
   hostId: "p_8fK2mQx1Zb",
 
-  settings: { mode: "normal", maxPlayers: 4, turnSeconds: 15, animeCategories: ["naruto", "bleach"] },   // normal | team-duel
+  settings: { mode: "normal", maxPlayers: 4, turnSeconds: 15, animeCategories: ["naruto", "bleach"] },   // normal | team-duel | mega-draft
 
   attributes: [                      // frozen when the game starts
     { key: "strength", name: "Strength", description: String, weight: 12 }   // weight is PRIVATE
@@ -556,7 +583,10 @@ The import script prints each anime with its character count. A spelling slip su
   poolTotals: { strength: 18420 },   // PRIVATE, all ratings in the pool added up. Used for best and weakest pick.
   poolSize: 300,                     // PRIVATE, how many characters are in the pool
   deck: ["17", "204"],               // PRIVATE, the Ids still to be dealt, next first
-  recentlyDealt: ["5", "88"],        // PRIVATE, the last 5 Ids dealt. A new deck doesn't start with them.
+  recentlyDealt: ["5", "88"],        // PRIVATE, the last 5 Ids dealt, or taken from open cards. A new deck doesn't start with them.
+  openCards: ["12", "40"],           // a Mega draft's 30 open cards, in the order shown. Empty in other modes.
+  lookEndsAt: null,                  // a Mega draft: when the look at the cards ends. Null once the first turn starts.
+  order: ["p_8fK2mQx1Zb"],           // PRIVATE, who plays first, second and so on in the first round
 
   players: [{
     playerId: "p_8fK2mQx1Zb",
@@ -565,14 +595,15 @@ The import script prints each anime with its character count. A spelling slip su
     status: "active",                // active | forfeited
     tokenHash: String,               // PRIVATE
     forfeitedAt: null,
-    team: null                       // 1 or 2 in a Team duel, otherwise null
+    team: null                       // 1 or 2 in a Team duel or a Mega draft of 2 against 2, otherwise null
   }],
 
   turn: {                            // null once the match ends
     turnId: 14, playerId: String, pauseUsed: false,
     character: { characterId: String, name: String, title: String, anime: String, imageUrl: String,
-                 ratings: {}, ratingVersion: 1 },  // both PRIVATE
-    suggestion: null                 // in a Team duel: { playerId, attributeKey } from the picker's teammate
+                 ratings: {}, ratingVersion: 1 },  // both PRIVATE. Null in a Mega draft, which deals no card.
+    suggestion: null,                // in a Team duel: { playerId, attributeKey } from the picker's teammate
+    suggestedCard: null              // in a Mega draft of 2 against 2: { playerId, characterId } from the picker's teammate
   },
 
   selections: [{                     // the draft history
@@ -586,9 +617,9 @@ The import script prints each anime with its character count. A spelling slip su
     pickedAt: Date
   }],
 
-  winnerIds: [],                     // two or more means a draw, except in a Team duel, where teammates win together
+  winnerIds: [],                     // two or more means a draw, except with teams, where teammates win together
   results: [{ playerId: String, score: 7342, rank: 1, bestAttribute: "speed", weakestAttribute: "support" }],
-  teamResults: [{                    // in a Team duel, each team best first. Otherwise null.
+  teamResults: [{                    // with teams, each team best first. Otherwise null.
     team: 1, playerIds: [String], score: 7342, rank: 1, bestAttribute: "speed", weakestAttribute: "support"
   }],
 
@@ -616,9 +647,15 @@ A game document is first written when the host starts the match. Lobbies live on
 
 A rematch is a new document with a new `_id` and the same room code. The `roomCode` index is unique only where `status` is `in_progress`, so a finished match and its rematch can share the code. A test on a throwaway Atlas database checks this with real saves.
 
-Documents saved before rematches existed have neither field, and those saved before the vote have no `vote`, which reads as null. Those saved before modes existed have no `mode`, `team` or `teamResults`. They read as Normal, with no teams. They read as `matchNumber: 1`, and a finished one as a results page that nobody has pressed Play again on. A rematch saved before there was a `lineup` gets the finished match's players who are still in the ranking, in seat order with their teams.
+Older documents lack some fields, and read as follows:
 
-The turn holds the whole character, not only its ID. Otherwise, importing characters before a restart could change or remove the one on the table. The time left isn't saved, because a turn restarts with full time after a restart.
+- **Saved before rematches:** no `matchNumber` or `rematch`. They read as `matchNumber: 1`, and a finished one as a results page that nobody has pressed Play again on.
+- **Saved before the vote:** no `vote`, which reads as null.
+- **Saved before modes:** no `mode`, `team` or `teamResults`. They read as Normal, with no teams.
+- **Saved before Mega draft:** no `openCards`, `lookEndsAt`, `order` or `suggestedCard`. They read as no open cards, no look, the order their mode gives their seats, and no suggested card. A test loads saved Normal and Team duel matches of that age.
+- **A rematch saved before there was a `lineup`:** it gets the finished match's players who are still in the ranking, in seat order with their teams.
+
+The turn holds the whole character, not only its ID. A Mega draft's open cards are saved as IDs: a taken one keeps its name and picture in its pick. Otherwise, importing characters before a restart could change or remove the one on the table. The time left isn't saved, because a turn restarts with full time after a restart.
 
 ### Saving a match
 
@@ -673,7 +710,7 @@ There is no index on `anime`, because all characters are read once at startup.
 
 ## Socket.IO event contract
 
-Clients can send thirteen events, and the server sends three.
+Clients can send fifteen events, and the server sends three.
 
 After connecting, the server takes the player and room from the verified socket. It never trusts a `playerId` or `roomCode` in a later payload.
 
@@ -683,13 +720,15 @@ After connecting, the server takes the player and room from the verified socket.
 | --- | --- | --- | --- | --- |
 | `create_room` | Anyone not in a room | `{ username }` | Name follows the username rules below | `ALREADY_IN_ROOM` |
 | `join_room` | Anyone not in a room | `{ roomCode, username }` | Room exists, is in the lobby and has a free seat. Name follows the username rules below and is not taken. | `ALREADY_IN_ROOM`, `ROOM_NOT_FOUND`, `GAME_ALREADY_STARTED`, `ROOM_FULL`, `USERNAME_TAKEN` |
-| `update_lobby_settings` | Host, in the lobby or on a finished match's results page | `{ mode?, maxPlayers?, turnSeconds?, animeCategories? }` | The mode is `normal` or `team-duel`. A Team duel always has 4 seats, so any other number is refused. Otherwise seats are 2, 3 or 4 and not below the current player count. Timer is 10, 15 or 20. At least one known category. On the results page it changes the next match: the seats can't change, and the mode only to one in `rematch.modes`. | `NOT_HOST`, `GAME_ALREADY_STARTED`, `INVALID_SETTINGS` |
-| `switch_team` | Any player in a Team duel lobby, or on a results page whose next match is a Team duel | `{ wants }`, `true` to switch, `false` to stop waiting | See [Team duel](#team-duel). Sending the same value twice changes nothing. On the results page, only players in the next match's lineup. | `NOT_TEAM_DUEL`, `GAME_ALREADY_STARTED`, `GAME_NOT_ACTIVE` |
-| `start_game` | Host, in the lobby | `{}` | The mode's players (at least two connected in Normal, and 4 connected, 2 on each team, in a Team duel) and 10 eligible characters | `NOT_HOST`, `GAME_ALREADY_STARTED`, `NOT_ENOUGH_PLAYERS`, `TEAMS_NOT_READY`, `POOL_TOO_SMALL` |
-| `select_attribute` | Active player | `{ turnId, attributeKey }` | The `completeTurn` checks | `GAME_NOT_ACTIVE`, `TURN_ENDED`, `NOT_YOUR_TURN`, `UNKNOWN_ATTRIBUTE`, `ATTRIBUTE_FILLED` |
-| `suggest_attribute` | The picker's teammate, in a Team duel | `{ turnId, attributeKey }`, or `attributeKey: null` to take the suggestion back | The turn is the current one, the sender is the picker's teammate and still playing, and the attribute is free in the team's build. The same suggestion twice changes nothing. | `GAME_NOT_ACTIVE`, `TURN_ENDED`, `NOT_TEAM_DUEL`, `NOT_TEAMMATE`, `UNKNOWN_ATTRIBUTE`, `ATTRIBUTE_FILLED` |
+| `update_lobby_settings` | Host, in the lobby or on a finished match's results page | `{ mode?, maxPlayers?, turnSeconds?, animeCategories? }` | The mode is `normal`, `team-duel` or `mega-draft`. A Team duel always has 4 seats, and a Mega draft 2 or 4, so any other number is refused. Otherwise seats are 2, 3 or 4. Seats are never below the current player count. Timer is 10, 15 or 20. At least one known category. On the results page it changes the next match: the mode only to one in `rematch.modes`, and the seats only in a Mega draft, to the number of players still here. | `NOT_HOST`, `GAME_ALREADY_STARTED`, `INVALID_SETTINGS` |
+| `switch_team` | Any player in a lobby with teams (a Team duel, or a Mega draft of 2 against 2), or on a results page whose next match has teams | `{ wants }`, `true` to switch, `false` to stop waiting | See [Team duel](#team-duel). Sending the same value twice changes nothing. On the results page, only players in the next match's lineup. | `NOT_TEAM_DUEL`, `GAME_ALREADY_STARTED`, `GAME_NOT_ACTIVE` |
+| `start_game` | Host, in the lobby | `{}` | The mode's players (at least two connected in Normal, 4 connected with 2 on each team in a Team duel, and every seat connected in a Mega draft, 2 on each team in 2 against 2) and the mode's eligible characters (10, or 30 in a Mega draft) | `NOT_HOST`, `GAME_ALREADY_STARTED`, `NOT_ENOUGH_PLAYERS`, `TEAMS_NOT_READY`, `POOL_TOO_SMALL` |
+| `select_attribute` | Active player, in a mode that deals its cards | `{ turnId, attributeKey }` | The `completeTurn` checks. A Mega draft deals no card, so it gets `CARD_NOT_OPEN`. | `GAME_NOT_ACTIVE`, `TURN_ENDED`, `NOT_YOUR_TURN`, `UNKNOWN_ATTRIBUTE`, `ATTRIBUTE_FILLED`, `CARD_NOT_OPEN` |
+| `take_card` | Active player, in a Mega draft | `{ turnId, characterId, attributeKey }` | The `completeTurn` checks, and the card is open and nobody has taken it | `GAME_NOT_ACTIVE`, `TURN_ENDED`, `NOT_YOUR_TURN`, `UNKNOWN_ATTRIBUTE`, `ATTRIBUTE_FILLED`, `CARD_NOT_OPEN` |
+| `suggest_attribute` | The picker's teammate, in a Team duel. A Mega draft gets `NOT_TEAM_DUEL`. | `{ turnId, attributeKey }`, or `attributeKey: null` to take the suggestion back | The turn is the current one, the sender is the picker's teammate and still playing, and the attribute is free in the team's build. The same suggestion twice changes nothing. | `GAME_NOT_ACTIVE`, `TURN_ENDED`, `NOT_TEAM_DUEL`, `NOT_TEAMMATE`, `UNKNOWN_ATTRIBUTE`, `ATTRIBUTE_FILLED` |
+| `suggest_card` | The picker's teammate, in a Mega draft of 2 against 2 | `{ turnId, characterId }`, or `characterId: null` to take the suggestion back | The turn is the current one, the match has open cards, the sender is the picker's teammate and still playing, and the card is open and nobody has taken it. The same suggestion twice changes nothing. | `GAME_NOT_ACTIVE`, `TURN_ENDED`, `CARD_NOT_OPEN`, `NOT_TEAMMATE` |
 | `set_rematch_ready` | Any player still in the room, on a finished match's results page | `{ ready }` | A finished match with a rematch on offer. Sending the same value twice changes nothing. | `GAME_ALREADY_STARTED`, `GAME_NOT_ACTIVE` |
-| `start_rematch` | Host, on a finished match's results page | `{}` | The host is ready, the mode's players are ready and connected (at least two in Normal, all 4 in a Team duel), and 10 eligible characters | `GAME_ALREADY_STARTED`, `GAME_NOT_ACTIVE`, `NOT_HOST`, `NOT_READY`, `NOT_ENOUGH_PLAYERS`, `TEAMS_NOT_READY`, `POOL_TOO_SMALL` |
+| `start_rematch` | Host, on a finished match's results page | `{}` | The host is ready, the mode's players are ready and connected (at least two in Normal, all 4 in a Team duel, every seat in a Mega draft), and the mode's eligible characters (10, or 30 in a Mega draft) | `GAME_ALREADY_STARTED`, `GAME_NOT_ACTIVE`, `NOT_HOST`, `NOT_READY`, `NOT_ENOUGH_PLAYERS`, `TEAMS_NOT_READY`, `POOL_TOO_SMALL` |
 | `flag_pick` | Any player in the room, while a finished match's results are shown | `{ turnId, direction }`, where `direction` is `better`, `worse`, or `null` to take the flag back | The player is in this match, and the pick was made in it | `NOT_ON_RESULTS`, `UNKNOWN_PICK`, `NOT_SAVED` |
 | `cast_vote` | Any player who hasn't forfeited, while the vote is open | `{ choiceId }`, the `playerId` of the team they think won | The vote is open and its time isn't up, and the choice is a player who hasn't forfeited. The same vote twice changes nothing. | `VOTE_CLOSED`, `UNKNOWN_PLAYER` |
 | `leave_room` | Any player | `{}` | Player is in a room | None |
@@ -741,25 +780,31 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
   status: "in_progress",             // lobby | in_progress | voting | finished | abandoned
   matchNumber: 1,                    // one more for each rematch
   hostId: "p_8fK2mQx1Zb",
-  settings: { mode, maxPlayers, turnSeconds, animeCategories },   // mode: normal | team-duel
+  settings: { mode, maxPlayers, turnSeconds, animeCategories },   // mode: normal | team-duel | mega-draft
   attributes: [{ key, name, description }],
 
   players: [{
     playerId, username, seat,
-    team,                            // 1 or 2 in a Team duel, otherwise null
-    wantsToSwitch,                   // in a Team duel lobby: waiting to swap teams
+    team,                            // 1 or 2 in a Team duel or a Mega draft of 2 against 2, otherwise null
+    wantsToSwitch,                   // in a lobby with teams: waiting to swap teams
     status,                          // active | forfeited
     connection,                      // connected | reconnecting | offline
     graceRemainingMs                 // up to 120,000 while reconnecting, otherwise null
   }],
 
-  turn: {                            // null outside a live turn
+  openCards: [                       // a Mega draft's 30 cards, from the start of the match to its results. Otherwise null.
+    { characterId, name, title, anime, imageUrl }   // in order of anime, then name. Who took one is in selections.
+  ],
+  look: { remainingMs, starterId },  // while everyone looks at a Mega draft's cards before the first turn, otherwise null
+
+  turn: {                            // null outside a live turn, and during the look
     turnId, playerId,
-    character: { characterId, name, title, anime, imageUrl },
+    character: { characterId, name, title, anime, imageUrl },   // the card dealt. Null in a Mega draft.
     availableAttributes: ["strength", "speed"],
     remainingMs, paused,
-    suggesterIds: [],                // who may suggest to the picker: their teammate in a Team duel, otherwise none
-    suggestion: null                 // { playerId, attributeKey }: a teammate's suggestion, which everyone sees
+    suggesterIds: [],                // who may suggest to the picker: their teammate when there are teams, otherwise none
+    suggestion: null,                // { playerId, attributeKey }: a Team duel teammate's suggestion, which everyone sees
+    suggestedCard: null              // { playerId, characterId }: a Mega draft teammate's suggested card, which everyone sees
   },
 
   selections: [{
@@ -770,9 +815,9 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
 
   results: {                         // null until the match ends, and during the vote
     endReason,                       // completed | walkover | abandoned
-    winnerIds: [],                   // two or more means a draw, except in a Team duel, where teammates win together
-    ranking: [{ playerId, rank, score, bestAttribute, weakestAttribute }],   // in a Team duel, each player has their team's
-    teams: [{ team, playerIds, rank, score, bestAttribute, weakestAttribute }]   // a Team duel's teams, best first. Otherwise null.
+    winnerIds: [],                   // two or more means a draw, except with teams, where teammates win together
+    ranking: [{ playerId, rank, score, bestAttribute, weakestAttribute }],   // with teams, each player has their team's
+    teams: [{ team, playerIds, rank, score, bestAttribute, weakestAttribute }]   // with teams, best first. Otherwise null.
   },
 
   vote: {                            // null if the match has no vote
@@ -787,7 +832,7 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
     readyIds: [],                    // who pressed Play again, in that order
     settings: { mode, maxPlayers, turnSeconds, animeCategories },  // the next match's
     modes: ["team-duel", "normal"],  // the modes the host can choose now, the next match's own first
-    teams: [                         // a Team duel's next teams, each in its order of play. Null without teams.
+    teams: [                         // the next match's teams, each in its order of play. Null without teams.
       { playerId, team: 1, wantsToSwitch: false }
     ]
   }
@@ -802,13 +847,13 @@ If a `room_state` fails the check:
 - The room stays open, and the next valid `room_state` brings every screen up to date. Other rooms are not affected.
 - If it happens while someone creates or joins a room, they get `SERVER_ERROR` and are removed. They never received their token, so their name and seat would otherwise be stuck.
 
-The schema also checks that there is a turn only while the match is in progress, results only after it ends and never with `voting`, an open vote exactly when the status is `voting`, a rematch only after it finished, and a `graceRemainingMs` only for a reconnecting player. Players have a team, and results have `teams`, only in a Team duel, which never has a vote. Only a player with a team can want to switch. A rematch lists its own mode first, and has `teams` exactly when the next match is a Team duel. The limit is 2 minutes, for a place held on the results page.
+The schema also checks that a match in progress has a turn, or in a Mega draft first the look at the cards, never both, results only after it ends and never with `voting`, an open vote exactly when the status is `voting`, a rematch only after it finished, and a `graceRemainingMs` only for a reconnecting player. Players have a team, and results have `teams`, only with teams: in a Team duel, and in a Mega draft of 2 against 2. Only Normal has a vote. Only a player with a team can want to switch. A Team duel teammate suggests attributes, and a Mega draft teammate suggests one of the open cards. Only a Mega draft has open cards, from the start of the match to its results, and a look, and its turns deal no card. A rematch lists its own mode first, and has `teams` exactly when the next match has teams. The limit is 2 minutes, for a place held on the results page.
 
 ### HTTP endpoints
 
 | Endpoint | Returns |
 | --- | --- |
-| `GET /api/config` | Attribute names, descriptions, kanji and short labels, anime categories with character counts, the modes (key, name, description, fixed seat count, players needed, and whether it has teams and a vote), the allowed settings, how many seconds a lost player's seat is held during a match, how many seconds their place for a rematch is held, and how many seconds the vote lasts. No ratings or weights. |
+| `GET /api/config` | Attribute names, descriptions, kanji and short labels, anime categories with character counts, the modes (key, name, description, the seat counts the host can choose, whether every seat must be filled, players needed, whether it has a vote, how many characters it needs, and how long everyone looks at open cards), the allowed settings, how many seconds a lost player's seat is held during a match, how many seconds their place for a rematch is held, and how many seconds the vote lasts. No ratings or weights. |
 | `GET /api/showcase` | 12 random characters for the cards on the landing page and in the lobby: ID, name, anime and picture. No titles, ratings or weights, and never a character marked Hidden in the sheet. With fewer characters in the game, it returns them all. `?categories=naruto,bleach` keeps only those anime, as ticked in the lobby. A list that can't be read, or names no anime, returns no characters. It never uses a match's deck: the lobby's cards say nothing about which characters a match will deal. |
 | `GET /api/health` | Server status, for the host's health check |
 
@@ -938,7 +983,7 @@ Showing:
 - Leave asks for confirmation only during a match:
   - With attributes still to pick: "You'll forfeit and can't come back."
   - With every attribute picked: "You'll still be ranked, but you can't come back to see the results."
-  - In a Team duel, the team's build decides which of these, and the first one adds "Your teammate plays on alone." If the teammate has already forfeited, it says "You'll forfeit and can't come back, and your team loses."
+  - With teams, in a Team duel or a Mega draft of 2 against 2, the team's build decides which of these, and the first one adds "Your teammate plays on alone." If the teammate has already forfeited, it says "You'll forfeit and can't come back, and your team loses."
 - Copying needs `https` or `localhost`. Anywhere else the Copy button selects the text instead.
 - At `localhost`, the lobby says that the invite link only works on this computer.
 - The lobby warns players to keep the page open, because a locked phone forfeits after about 20 seconds.
@@ -972,7 +1017,6 @@ Written down only. Nothing is built or prepared for these.
 - Daily leaderboard
 - A share picture of the results
 - Quick emoji reactions
-- Mega draft: 30 random cards lie open. Two sides, 1 against 1 or 2 against 2, choose from the same cards until each has 10. A random side starts, then the sides take one turn each, and teammates take turns. A chosen card goes straight into a free attribute. The score decides, with no vote
 
 ## Before Phase 3
 
