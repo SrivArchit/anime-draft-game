@@ -19,6 +19,9 @@ export const errorCodeSchema = z.enum([
   'INVALID_SETTINGS',
   'NOT_ENOUGH_PLAYERS',
   'POOL_TOO_SMALL',
+  // A Team duel: 4 connected players, 2 on each team
+  'TEAMS_NOT_READY',
+  'NOT_TEAM_DUEL',
   // A rematch
   'NOT_READY',
   // Picking

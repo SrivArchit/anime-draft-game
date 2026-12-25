@@ -1,4 +1,4 @@
-import type { RoomSettings } from '@anime-draft/shared';
+import type { RoomSettings, Team } from '@anime-draft/shared';
 import type { Match } from '../domain/match.ts';
 import type { Vote } from '../domain/vote.ts';
 
@@ -8,6 +8,10 @@ export type RoomPlayer = {
   tokenHash: string; // PRIVATE. The token itself is never stored.
   /** When a dropped player loses their lobby seat. Null while connected. A match keeps its own countdowns. */
   graceEndsAt: number | null;
+  /** In a mode with teams. Inside a team, the player earlier in the list goes first. */
+  team: Team | null;
+  /** Asked to switch teams while the other team was full. Only in a lobby. */
+  wantsToSwitch: boolean;
 };
 
 /** While the results of a finished match are shown: who wants to play again, and how. */
@@ -30,7 +34,10 @@ export type Room = {
   hostId: string;
   /** The lobby's settings, or those of the match being played or shown. */
   settings: RoomSettings;
-  /** In seat order: the first player has seat 0. The list is fixed once the match starts. */
+  /**
+   * In seat order: the first player has seat 0. The list is fixed once the match starts.
+   * In a Team duel lobby the order inside each team is also its turn order.
+   */
   players: RoomPlayer[];
   /** Null while the room is a lobby. */
   match: Match | null;

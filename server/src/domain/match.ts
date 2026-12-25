@@ -3,11 +3,11 @@
 // A match holds private ratings, weights and pool totals. Never send one to a
 // client: build the public view by copying named fields.
 
-import type { ErrorCode, MatchResults } from '@anime-draft/shared';
+import type { ErrorCode, MatchResults, ModeKey, Team } from '@anime-draft/shared';
 import type { Attribute } from '../config/game.ts';
 
 // Players see the results, so their types are defined once, in shared/.
-export type { EndReason, MatchResults, RankingEntry } from '@anime-draft/shared';
+export type { EndReason, MatchResults, ModeKey, RankingEntry, Team, TeamResult } from '@anime-draft/shared';
 
 /** Returns a random whole number from 0 up to, but not including, max. */
 export type RandomInt = (max: number) => number;
@@ -33,6 +33,8 @@ export type MatchPlayer = {
   /** When a reconnecting player forfeits. Otherwise null. */
   graceEndsAt: number | null;
   forfeitedAt: number | null;
+  /** In a mode with teams, the team this player builds with. Null otherwise. */
+  team: Team | null;
 };
 
 export type Turn = {
@@ -58,6 +60,8 @@ export type Selection = {
 };
 
 export type Match = {
+  /** How this match is played. See modes/. */
+  mode: ModeKey;
   status: 'in_progress' | 'finished' | 'abandoned';
   turnMs: number;
   attributes: Attribute[]; // weights are PRIVATE
@@ -95,15 +99,29 @@ export function findPlayer(match: Match, playerId: string): MatchPlayer {
   return player;
 }
 
-export const picksOf = (match: Match, playerId: string) =>
-  match.selections.filter((selection) => selection.playerId === playerId);
+/**
+ * The players who build one character together: everyone in this player's team, or in a
+ * mode without teams only the player. Each pick keeps who placed it.
+ */
+export function buildOf(match: Match, playerId: string): string[] {
+  const { team } = findPlayer(match, playerId);
+  if (team === null) return [playerId];
+  return match.players.filter((player) => player.team === team).map((player) => player.playerId);
+}
 
-/** The attributes a player has not filled yet, in the configured order. */
+/** The picks in this player's build, whoever in it placed them. */
+export function picksOf(match: Match, playerId: string): Selection[] {
+  const builders = buildOf(match, playerId);
+  return match.selections.filter((selection) => builders.includes(selection.playerId));
+}
+
+/** The attributes still free in a player's build, in the configured order. */
 export function unfilledAttributes(match: Match, playerId: string): Attribute[] {
   const filled = new Set(picksOf(match, playerId).map(({ attributeKey }) => attributeKey));
   return match.attributes.filter(({ key }) => !filled.has(key));
 }
 
+/** True when the player's build, or their team's, has every attribute. */
 export const hasFullProfile = (match: Match, playerId: string) => unfilledAttributes(match, playerId).length === 0;
 
 /** Throws on a missing rating. Counting it as 0 would quietly give wrong scores. */

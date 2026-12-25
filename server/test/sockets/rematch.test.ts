@@ -96,6 +96,6 @@ socketTest('only the host may change the rematch settings, and everyone sees the
   assert.deepEqual(await host.client.ask('update_lobby_settings', { turnSeconds: 20, animeCategories: ['bleach'] }), done);
   await rin.client.flush();
   const state = lastState(rin);
-  assert.deepEqual(state.rematch?.settings, { maxPlayers: 4, turnSeconds: 20, animeCategories: ['bleach'] });
+  assert.deepEqual(state.rematch?.settings, { mode: 'normal', maxPlayers: 4, turnSeconds: 20, animeCategories: ['bleach'] });
   assert.equal(state.settings.turnSeconds, 15, 'the finished match keeps its own settings');
 });

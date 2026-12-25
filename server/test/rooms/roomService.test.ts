@@ -102,6 +102,7 @@ test('a new room has the default settings and its creator as host', () => {
   assert.equal(room.hostId, host.playerId);
   assert.equal(room.match, null);
   assert.deepEqual(room.settings, {
+    mode: 'normal',
     maxPlayers: 4,
     turnSeconds: 15,
     animeCategories: ['bleach', 'naruto', 'special-mentions'],
@@ -191,7 +192,7 @@ test('the host can change some settings and keep the rest', () => {
   const { room, host } = makeRoom('Archit');
   const changes = { turnSeconds: 20, animeCategories: ['naruto', 'bleach', 'naruto'] };
   assert.deepEqual(service.updateSettings(host, changes), accepted);
-  assert.deepEqual(room.settings, { maxPlayers: 4, turnSeconds: 20, animeCategories: ['bleach', 'naruto'] });
+  assert.deepEqual(room.settings, { mode: 'normal', maxPlayers: 4, turnSeconds: 20, animeCategories: ['bleach', 'naruto'] });
   assert.deepEqual(announced, ['state 2']);
 });
 

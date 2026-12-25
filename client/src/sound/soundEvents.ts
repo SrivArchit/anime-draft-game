@@ -67,12 +67,16 @@ export function leaversSince(previous: RoomState | null, next: RoomState, myId: 
     .map(({ playerId }) => ({ key: `match-${previous.matchNumber}:leave:${playerId}`, sound: 'player-leave' }));
 }
 
-/** Win, lose or tie, for the player looking. A match that everyone left has none. */
+/**
+ * Win, lose or tie, for the player looking. A match that everyone left has none. In a
+ * Team duel, teammates win together, so a tie is two winning teams.
+ */
 export function resultSound(state: RoomState, myId: string): 'win' | 'lose' | 'tie' | null {
   const { results } = state;
   if (!results || results.endReason === 'abandoned') return null;
   if (!results.winnerIds.includes(myId)) return 'lose';
-  return results.winnerIds.length > 1 ? 'tie' : 'win';
+  const winners = results.teams ? results.teams.filter(({ rank }) => rank === 1).length : results.winnerIds.length;
+  return winners > 1 ? 'tie' : 'win';
 }
 
 /** A tick for each of the last seconds of your own running turn. */

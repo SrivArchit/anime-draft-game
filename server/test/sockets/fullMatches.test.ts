@@ -39,6 +39,28 @@ async function visitAll({ visit }: World, current: CharacterCatalogue = catalogu
   assert.deepEqual(JSON.parse(config ?? ''), {
     attributes: realAttributes.map(({ key, name, description, kanji, short }) => ({ key, name, description, kanji, short })),
     animeCategories: current.categories,
+    modes: [
+      {
+        key: 'normal',
+        name: 'Normal',
+        description: '2 to 4 players. Each builds their own character.',
+        seats: null,
+        minPlayers: 2,
+        maxPlayers: 4,
+        hasTeams: false,
+        hasVote: true,
+      },
+      {
+        key: 'team-duel',
+        name: 'Team duel',
+        description: '2 against 2. Each team builds one character, and teammates take turns.',
+        seats: 4,
+        minPlayers: 4,
+        maxPlayers: 4,
+        hasTeams: true,
+        hasVote: false,
+      },
+    ],
     lobbyOptions,
     reconnectSeconds: timing.graceMs / 1_000,
     rematchSeatSeconds: timing.resultsSeatMs / 1_000,
@@ -299,7 +321,8 @@ function checkSavedNumbers(world: World, table: Table, results: object | null): 
     assert.deepEqual([rating, ratingVersion], [original?.ratings[attributeKey], original?.ratingVersion]);
     assert.ok(rating > 100);
   }
-  assert.deepEqual({ endReason: saved.endReason, winnerIds: saved.winnerIds, ranking: saved.results }, results);
+  const asSaved = { endReason: saved.endReason, winnerIds: saved.winnerIds, ranking: saved.results, teams: saved.teamResults };
+  assert.deepEqual(asSaved, results);
   // Above this, a normal number can't hold every whole number exactly.
   for (const { score } of saved.results) assert.ok(Number.isSafeInteger(score));
 }
@@ -335,6 +358,7 @@ socketTest('match D: the host clicks nine anime in a second, and a Leave halfway
     endReason: 'walkover',
     winnerIds: [winner],
     ranking: [withoutScore(winner, 1), withoutScore(loser, null)],
+    teams: null,
   });
   await checkPicks(table);
   checkMessages(table);

@@ -43,7 +43,7 @@ export const lobbyOptions = {
 };
 
 /** What a new lobby starts with. It also starts with every anime category. */
-export const lobbyDefaults = { maxPlayers: 4, turnSeconds: 15 };
+export const lobbyDefaults = { mode: 'normal', maxPlayers: 4, turnSeconds: 15 } as const;
 
 /** How long a room stays open when nothing happens in it. */
 export const roomTimes = {

@@ -94,6 +94,21 @@ test('the results sound as win, lose or tie, and an abandoned match has none', (
   assert.equal(eventsIn(state, myId).at(-1)?.key, 'match-1:result');
 });
 
+test('in a Team duel, teammates hear the same sound: winning together is a win, and only equal teams tie', () => {
+  for (const [name, sound] of [
+    ['results-team-win', 'win'],
+    ['results-team-lose', 'lose'],
+    ['results-team-draw', 'tie'],
+    ['results-team-walkover', 'win'],
+  ] as const) {
+    const { state, myId } = room(name);
+    const teammate = state.results?.teams?.find(({ playerIds }) => playerIds.includes(myId))?.playerIds.find((id) => id !== myId);
+    assert.ok(teammate, name);
+    assert.equal(resultSound(state, myId), sound, name);
+    assert.equal(resultSound(state, teammate), sound, `${name}, for the teammate`);
+  }
+});
+
 test('a rematch has keys of its own, so its start, turns and results sound again', () => {
   const { state, myId } = room('draft-your-turn');
   const played = openPlayedList(memoryStorage(), state.roomCode, myId);

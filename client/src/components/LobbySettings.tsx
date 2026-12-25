@@ -1,37 +1,124 @@
-import type { PublicConfig, RoomState } from '@anime-draft/shared';
-import { useId, type ReactNode } from 'react';
-import { useRoom } from '../room/useRoom.ts';
-import { Problem } from './Problem.tsx';
-import { useAction } from './useAction.ts';
+import type { PublicConfig, RoomState } from "@anime-draft/shared";
+import { useId, type ReactNode } from "react";
+import { useRoom } from "../room/useRoom.ts";
+import { Problem } from "./Problem.tsx";
+import { modeOf } from "./teams.ts";
+import { useAction } from "./useAction.ts";
 
 type Props = { state: RoomState; config: PublicConfig };
 
-const row = 'grid grid-cols-[84px_1fr] items-center gap-x-4 tablet:gap-x-6';
+const row = "grid grid-cols-[84px_1fr] items-center gap-x-4 tablet:gap-x-6";
 /** For the long list of anime. On a phone its label goes above it. */
-const tallRow = 'grid gap-x-6 tablet:grid-cols-[84px_1fr]';
+const tallRow = "grid gap-x-6 tablet:grid-cols-[84px_1fr]";
+
+const segments =
+  "flex w-fit divide-x-[1.5px] divide-line-2 rounded-[3px] border-[1.5px] border-line-2";
+const segment =
+  "relative grid h-9 min-w-14 place-items-center px-4 font-bold outline-offset-3 outline-highlight not-has-disabled:not-has-checked:hover:bg-mute has-checked:bg-purple has-checked:text-bg has-focus-visible:z-10 has-focus-visible:outline-3 has-disabled:opacity-50 max-tablet:h-11 pointer-coarse:h-11";
+const segmentInput =
+  "absolute inset-0 m-0 size-full cursor-pointer scroll-mb-32 opacity-0 disabled:cursor-not-allowed";
+
+/**
+ * How to play, above the seats: the list of modes from /api/config. The host chooses,
+ * and everyone sees the choice and what it means. A new mode on the server shows here by itself.
+ */
+export function ModeChoice({
+  state,
+  config,
+  isHost,
+}: Props & { isHost: boolean }) {
+  const { isConnected, changeSettings } = useRoom();
+  const { problem, run } = useAction();
+  const id = useId();
+  const current = modeOf(config, state.settings.mode);
+  return (
+    <div
+      role={isHost ? "radiogroup" : "group"}
+      aria-labelledby={id}
+      className={`${row} max-tablet:items-start`}
+    >
+      {/* On a phone the description goes under the choice, so the label lines up with the choice alone. */}
+      <span id={id} className="font-bold max-tablet:py-2.5">
+        Mode
+      </span>
+      <div className="min-w-0">
+        {/* From tablets up the description stands beside the choice, so the row is no taller than the choice. */}
+        <div className="tablet:flex tablet:items-center tablet:gap-x-4">
+          {isHost ? (
+            <div className={`${segments} max-w-full tablet:shrink-0`}>
+              {config.modes.map(({ key, name }) => (
+                <label
+                  key={key}
+                  className={`${segment} min-w-0 text-center leading-tight`}
+                >
+                  <input
+                    type="radio"
+                    name={id}
+                    checked={key === state.settings.mode}
+                    disabled={!isConnected}
+                    onChange={() =>
+                      void run(() => changeSettings({ mode: key }))
+                    }
+                    className={segmentInput}
+                  />
+                  {name}
+                </label>
+              ))}
+            </div>
+          ) : (
+            <p className="font-bold max-tablet:py-2.5 tablet:shrink-0">
+              {current?.name}
+            </p>
+          )}
+          <p className="mt-1 text-[14px] leading-snug text-text-2 tablet:mt-0">
+            {current?.description}
+          </p>
+        </div>
+        <Problem text={problem} />
+      </div>
+    </div>
+  );
+}
 
 /** The lobby's settings, or on the results page the rematch's, which keep their seat count. */
-export function HostSettings({ state: { settings: matchSettings, players, rematch }, config }: Props) {
-  const { isConnected, changeSettings, chooseCategories, chosenCategories, categoryProblem } = useRoom();
+export function HostSettings({
+  state: { settings: matchSettings, players, rematch },
+  config,
+}: Props) {
+  const {
+    isConnected,
+    changeSettings,
+    chooseCategories,
+    chosenCategories,
+    categoryProblem,
+  } = useRoom();
   const settings = rematch?.settings ?? matchSettings;
   const { problem, run } = useAction();
   const { lobbyOptions, animeCategories } = config;
   const chosen = chosenCategories ?? settings.animeCategories;
   const allKeys = animeCategories.map(({ key }) => key);
+  // A Team duel always has 4 seats.
+  const hasFixedSeats = Boolean(modeOf(config, settings.mode)?.seats);
 
   const toggle = (key: string) =>
-    chooseCategories(chosen.includes(key) ? chosen.filter((other) => other !== key) : [...chosen, key]);
+    chooseCategories(
+      chosen.includes(key)
+        ? chosen.filter((other) => other !== key)
+        : [...chosen, key],
+    );
 
   return (
     <div className="grid gap-3">
       <div className="flex flex-wrap gap-x-10 gap-y-3">
-        {!rematch && (
+        {!rematch && !hasFixedSeats && (
           <Choice
             label="Seats"
             options={lobbyOptions.maxPlayers}
             value={settings.maxPlayers}
             isAllowed={(seats) => isConnected && seats >= players.length}
-            onChoose={(maxPlayers) => void run(() => changeSettings({ maxPlayers }))}
+            onChoose={(maxPlayers) =>
+              void run(() => changeSettings({ maxPlayers }))
+            }
           />
         )}
         <Choice
@@ -40,13 +127,18 @@ export function HostSettings({ state: { settings: matchSettings, players, rematc
           options={lobbyOptions.turnSeconds}
           value={settings.turnSeconds}
           isAllowed={() => isConnected}
-          onChoose={(turnSeconds) => void run(() => changeSettings({ turnSeconds }))}
+          onChoose={(turnSeconds) =>
+            void run(() => changeSettings({ turnSeconds }))
+          }
         />
       </div>
       <Problem text={problem} />
 
       <div role="group" aria-labelledby="anime-label" className={tallRow}>
-        <span id="anime-label" className="font-bold tablet:py-1 pointer-coarse:tablet:py-3">
+        <span
+          id="anime-label"
+          className="font-bold tablet:py-1 pointer-coarse:tablet:py-3"
+        >
           Anime
         </span>
         <div>
@@ -54,12 +146,21 @@ export function HostSettings({ state: { settings: matchSettings, players, rematc
             <Chip
               isTicked={chosen.length === allKeys.length}
               isDisabled={!isConnected}
-              onToggle={() => chooseCategories(chosen.length === allKeys.length ? [] : allKeys)}
+              onToggle={() =>
+                chooseCategories(
+                  chosen.length === allKeys.length ? [] : allKeys,
+                )
+              }
             >
               All anime
             </Chip>
             {animeCategories.map(({ key, name, characterCount }) => (
-              <Chip key={key} isTicked={chosen.includes(key)} isDisabled={!isConnected} onToggle={() => toggle(key)}>
+              <Chip
+                key={key}
+                isTicked={chosen.includes(key)}
+                isDisabled={!isConnected}
+                onToggle={() => toggle(key)}
+              >
                 {name} <span className="font-medium">({characterCount})</span>
               </Chip>
             ))}
@@ -70,7 +171,8 @@ export function HostSettings({ state: { settings: matchSettings, players, rematc
             </p>
           ) : (
             <p className="mt-1 text-[14px] text-text-2">
-              The numbers are characters. A match needs at least {lobbyOptions.minPoolSize}.
+              The numbers are characters. A match needs at least{" "}
+              {lobbyOptions.minPoolSize}.
             </p>
           )}
           <Problem text={categoryProblem} />
@@ -91,19 +193,23 @@ type ChoiceProps = {
 };
 
 /** One of a few numbers. These are radio buttons, so the arrow keys work too. */
-function Choice({ label, unit, options, value, isAllowed, onChoose }: ChoiceProps) {
+function Choice({
+  label,
+  unit,
+  options,
+  value,
+  isAllowed,
+  onChoose,
+}: ChoiceProps) {
   const id = useId();
   return (
     <div role="radiogroup" aria-labelledby={id} className={row}>
       <span id={id} className="font-bold">
         {label}
       </span>
-      <div className="flex w-fit divide-x-[1.5px] divide-line-2 rounded-[3px] border-[1.5px] border-line-2">
+      <div className={segments}>
         {options.map((option) => (
-          <label
-            key={option}
-            className="relative grid h-9 min-w-14 place-items-center px-4 font-bold outline-offset-3 outline-highlight not-has-disabled:not-has-checked:hover:bg-mute has-checked:bg-purple has-checked:text-bg has-focus-visible:z-10 has-focus-visible:outline-3 has-disabled:opacity-50 max-tablet:h-11 pointer-coarse:h-11"
-          >
+          <label key={option} className={segment}>
             <input
               type="radio"
               name={id}
@@ -111,7 +217,7 @@ function Choice({ label, unit, options, value, isAllowed, onChoose }: ChoiceProp
               checked={option === value}
               disabled={!isAllowed(option)}
               onChange={() => onChoose(option)}
-              className="absolute inset-0 m-0 size-full cursor-pointer scroll-mb-32 opacity-0 disabled:cursor-not-allowed"
+              className={segmentInput}
             />
             {option}
             {unit && ` ${unit.charAt(0)}`}
@@ -122,7 +228,12 @@ function Choice({ label, unit, options, value, isAllowed, onChoose }: ChoiceProp
   );
 }
 
-type ChipProps = { isTicked: boolean; isDisabled: boolean; onToggle: () => void; children: ReactNode };
+type ChipProps = {
+  isTicked: boolean;
+  isDisabled: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+};
 
 /** A checkbox that looks like a chip. It has a purple edge and fill while it is chosen. */
 function Chip({ isTicked, isDisabled, onToggle, children }: ChipProps) {
@@ -142,11 +253,13 @@ function Chip({ isTicked, isDisabled, onToggle, children }: ChipProps) {
 
 /** What everyone except the host sees. */
 export function SettingsList({ state: { settings }, config }: Props) {
-  const names = config.animeCategories.filter(({ key }) => settings.animeCategories.includes(key));
+  const names = config.animeCategories.filter(({ key }) =>
+    settings.animeCategories.includes(key),
+  );
   const lines = [
-    ['Seats', settings.maxPlayers],
-    ['Turn time', `${settings.turnSeconds} seconds`],
-    ['Anime', names.map(({ name }) => name).join(', ')],
+    ["Seats", settings.maxPlayers],
+    ["Turn time", `${settings.turnSeconds} seconds`],
+    ["Anime", names.map(({ name }) => name).join(", ")],
   ] as const;
   return (
     <dl className="grid gap-2">

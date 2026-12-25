@@ -19,7 +19,14 @@ const maxGraceMs = 120_000;
 /** The vote lasts 30 seconds. A little room, so that a longer one can't break the game. */
 const maxVoteMs = 120_000;
 
+/** The ways to play. Each one's rules are in server/src/domain/modes/. */
+export const modeKeySchema = z.enum(['normal', 'team-duel']);
+
+/** Team 1 or Team 2, in a mode with teams. */
+export const teamSchema = z.union([z.literal(1), z.literal(2)]);
+
 const roomSettingsSchema = z.strictObject({
+  mode: modeKeySchema,
   maxPlayers: positiveNumber,
   turnSeconds: positiveNumber,
   animeCategories: z.array(keySchema),
@@ -39,10 +46,18 @@ const publicPlayerSchema = z
     status: z.enum(['active', 'forfeited']),
     connection: z.enum(['connected', 'reconnecting', 'offline']),
     graceRemainingMs: wholeNumber.max(maxGraceMs).nullable(),
+    /** Null in a mode without teams. */
+    team: teamSchema.nullable(),
+    /** In a Team duel lobby: this player asked to switch, and the other team is full. */
+    wantsToSwitch: z.boolean(),
   })
   .refine((player) => (player.graceRemainingMs !== null) === (player.connection === 'reconnecting'), {
     message: 'graceRemainingMs must be a number only while reconnecting',
     path: ['graceRemainingMs'],
+  })
+  .refine((player) => !player.wantsToSwitch || player.team !== null, {
+    message: 'only a player in a team can want to switch',
+    path: ['wantsToSwitch'],
   });
 
 const publicCharacterSchema = z.strictObject({
@@ -110,11 +125,26 @@ const voteSchema = z.discriminatedUnion('isOpen', [
   }),
 ]);
 
+/** A team's result. Its players share one build, so they share its score and its best and weakest pick. */
+const teamResultSchema = z.strictObject({
+  team: teamSchema,
+  /** Who played for the team, in its order, including anyone who forfeited. */
+  playerIds: z.array(playerIdSchema),
+  /** Null for a team that everyone left. */
+  rank: positiveNumber.nullable(),
+  /** Null after a walkover, as are the two attributes. */
+  score: wholeNumber.nullable(),
+  bestAttribute: keySchema.nullable(),
+  weakestAttribute: keySchema.nullable(),
+});
+
 const matchResultsSchema = z.strictObject({
   endReason: endReasonSchema,
-  /** Two or more IDs mean a draw. */
+  /** Two or more IDs mean a draw, except in a mode with teams, where teammates win together. */
   winnerIds: z.array(playerIdSchema),
   ranking: z.array(rankingEntrySchema),
+  /** Each team, best first. Null in a mode without teams. */
+  teams: z.array(teamResultSchema).nullable(),
 });
 
 export const roomStateSchema = z
@@ -155,10 +185,21 @@ export const roomStateSchema = z
   .refine(({ status, vote }) => (vote?.isOpen === true) === (status === 'voting') && (vote === null || status !== 'in_progress'), {
     message: 'the vote is open only while the status is voting, and there is none during a match',
     path: ['vote'],
+  })
+  .refine(({ settings, players }) => players.every(({ team }) => (team !== null) === (settings.mode === 'team-duel')), {
+    message: 'players have a team only in a Team duel',
+    path: ['players'],
+  })
+  .refine(({ settings, results, vote }) => (results === null || (results.teams !== null) === (settings.mode === 'team-duel')) && (settings.mode !== 'team-duel' || vote === null), {
+    message: 'only a Team duel has team results, and it has no vote',
+    path: ['results'],
   });
 
 export type RoomState = z.infer<typeof roomStateSchema>;
 export type RoomSettings = z.infer<typeof roomSettingsSchema>;
+export type ModeKey = z.infer<typeof modeKeySchema>;
+export type Team = z.infer<typeof teamSchema>;
+export type TeamResult = z.infer<typeof teamResultSchema>;
 export type EndReason = z.infer<typeof endReasonSchema>;
 export type RankingEntry = z.infer<typeof rankingEntrySchema>;
 export type MatchResults = z.infer<typeof matchResultsSchema>;

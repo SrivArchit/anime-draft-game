@@ -1,12 +1,12 @@
 # Anime Attribute Drafting Game: Phase 2 technical design
 
-Last updated 24 December 2026.
+Last updated 25 December 2026.
 
 The game runs on one Node.js server that holds every live match in memory, decides every rule, and saves each match to MongoDB after every turn. Clients send requests and draw what the server sends back.
 
 ## Decisions
 
-Six rules are confirmed:
+Six rules are confirmed. They describe Normal, the first mode. A Team duel changes some of them: see [Modes](#modes).
 
 1. Players take turns one at a time, in seat order.
 2. When a turn times out, the server picks a random unfilled attribute.
@@ -98,8 +98,8 @@ stateDiagram-v2
   [*] --> lobby
   lobby --> in_progress: host starts
   lobby --> closed: empty, or idle 30 min
-  in_progress --> voting: all profiles full, 2 or more players left
-  in_progress --> finished: one player left
+  in_progress --> voting: all profiles full, 2 or more players left, in a mode with a vote
+  in_progress --> finished: one player or team left, or all full in a mode without a vote
   voting --> finished: everyone who hasn't left voted, or 30 seconds
   in_progress --> abandoned: nobody left
   finished --> in_progress: host starts a rematch
@@ -110,11 +110,11 @@ stateDiagram-v2
 
 1. **Create.** The host sends a username. The server makes a 6-character room code, a player ID and a secret session token. Room codes leave out 0, O, 1, I and L, because they look alike.
 2. **Join.** Friends enter the code and a username. Each gets their own ID and token. Seats follow joining order. When someone leaves the lobby, everyone behind them moves up one seat, so there are no gaps.
-3. **Configure.** The host sets the seat count, the turn timer and the anime categories. Everyone sees each change.
-4. **Start.** The server checks for at least two connected players and at least 10 eligible characters in the chosen categories. Someone who is reconnecting is included, with a fresh 10 seconds to return before they forfeit. It then locks the settings and freezes a copy of the attributes and weights.
+3. **Configure.** The host sets the mode, the seat count, the turn timer and the anime categories. Everyone sees each change. In a Team duel, players choose their team.
+4. **Start.** The server checks the mode's players, which for Normal is at least two connected players, and at least 10 eligible characters in the chosen categories. Someone who is reconnecting is included, with a fresh 10 seconds to return before they forfeit. It then locks the settings and freezes a copy of the attributes and weights.
 5. **Draft.** The server deals the next character from the match's deck, shows it to everyone and starts the timer. The active player picks, or the server picks for them. Seat 0 goes first, then the next seat with an unfilled profile.
 6. **Finish.** When every remaining player has a full profile, the server calculates scores and ranks the players, but keeps them back.
-7. **Vote.** Everyone guesses who won, for up to 30 seconds, and then the results are shown. A walkover skips this. See [Friends' vote](#friends-vote).
+7. **Vote.** Everyone guesses who won, for up to 30 seconds, and then the results are shown. A walkover skips this, and so does a Team duel. See [Friends' vote](#friends-vote).
 8. **Rematch.** After a finished match, players can press Play again, and the host can start a new match in the same room. See [Rematch](#rematch).
 9. **Close.** The room stays open for 10 minutes so players can refresh the results and get ready for a rematch. The 10 minutes count from the last of these: the match ending, the vote ending, a Play again, an undo, or a change to the next match. A lobby closes at once when it is empty, or after 30 minutes with no join, leave or settings change. The server checks once a minute, so closing can come up to a minute late. The saved match stays in MongoDB for 30 days.
 
@@ -189,6 +189,58 @@ On the results page a player has more time to come back than during a match, bec
 | The server restarts | Everyone gets 2 minutes to return, and the host 10 seconds to keep the role. The ready marks and the next match's settings are saved, so they come back too. |
 
 During a match the 10 seconds stay as they are.
+
+## Modes
+
+The host chooses how to play in the lobby. Normal is the default, and a Team duel is the second mode. Every rule that differs between modes is in that mode's own file, so a mode's rules are in one place:
+
+- `server/src/domain/modes/normal.ts`: Normal
+- `server/src/domain/modes/teamDuel.ts`: Team duel
+- `server/src/domain/modes/index.ts`: the list of modes, in the order the lobby shows them
+- `server/src/domain/modes/types.ts`: the list of rules that every mode fills in
+
+The rest of the game asks the match's mode whenever these differ. Everything else is the same in every mode: the deck, the timer, the 10 seconds to return, the score formula, flags and the rematch.
+
+### The list of rules
+
+| Rule | Normal | Team duel |
+| --- | --- | --- |
+| Name and description in the lobby | "2 to 4 players. Each builds their own character." | "2 against 2. Each team builds one character, and teammates take turns." |
+| Seats | The host chooses 2, 3 or 4 | Always 4 |
+| Players a match needs | At least 2 connected | Exactly 4 connected, 2 on each team |
+| Teams | None. Each player builds their own character. | Two teams of 2, and each team builds one character |
+| How a player gets a card | Dealt one at a time, from the match's deck | Dealt one at a time, from the match's deck |
+| A newcomer's team | None | Team 1 if it has a free seat, otherwise Team 2 |
+| Who plays next | The next seat with something left to fill | See [Team duel](#team-duel) |
+| When time runs out | A random free attribute of the player's build | A random free attribute of the team's build |
+| When the match ends | Every player left has a full profile, one player is left (walkover), or nobody (abandoned) | Both teams' builds are full, one team is left (walkover), or nobody (abandoned) |
+| Results | Each player ranked by score | Each team ranked by its build's score |
+| Vote | Yes | No. The results come straight after the last pick. |
+
+"How a player gets a card" has one value so far, dealt one at a time. A mode where players choose from open cards, such as Mega draft in [Future scope](#future-scope), would add a second.
+
+### Team duel
+
+- **The lobby:** the host switches the mode to Team duel. It always has 4 seats, and the host can't change that. Seats 1 and 2 are Team 1, and seats 3 and 4 Team 2. Switching the mode arranges everyone this way again. A newcomer takes Team 1's free seat first, then Team 2's.
+- **Switching teams:** until the match starts, any player can send `switch_team { wants: true }`. If the other team has a free seat, they move there at once, after whoever is already in it. If it is full, they show as "Wants to switch", and swap places as soon as a player on the other team asks too. Each then takes the other's place in their new team's order. With two waiting on one team, the one in the lower seat swaps first. `wants: false` stops waiting. When a seat on the other team is freed, a player waiting for it takes it. Switching the mode clears every wait.
+- **Starting:** only with 4 connected players, 2 on each team. Otherwise `start_game` returns `TEAMS_NOT_READY`.
+- **The order of play:** Team 1's first player, Team 2's first, Team 1's second, Team 2's second, then round again. A team's first player is the one in the lower seat. So with 10 attributes there are 20 turns, and each player places 5 cards. With 9, each team's first player places one card more.
+- **A pick:** the card goes into any free attribute of the team's build. A slot that a teammate filled is taken for both.
+- **Time runs out:** the server fills a random free attribute of the team's build.
+- **Leaving:** the 10 seconds to return stay as they are. A player who forfeits keeps their picks in the team's build, and their teammate takes all the team's remaining turns. If they forfeit on their own turn, the turn goes to the teammate with a new card. If both players of a team forfeit, the other team wins by walkover, with no scores. If the only players left on that team are reconnecting, the walkover waits for one of them to return.
+- **Results:** the same score formula, on the team's 10 picks. The higher score wins, and equal scores are a draw. Teammates share their team's rank, score, and best and weakest pick. A player who forfeited is listed without a rank and doesn't win, even if their team does. The page shows both teams, their players and who placed each card, and never a rating.
+- **No vote:** the results come straight after the last pick.
+- **Flags** work as in Normal, on any card of either team. Teammates hear the same win, lose or tie sound.
+- **Rematch:** the teams stay as they were. It needs all 4 players ready and connected, otherwise `start_rematch` returns `TEAMS_NOT_READY`, and with fewer than 4 left the page says "A Team duel rematch needs all 4 players." and offers Make a new room. Team 1 starts every match. For now a rematch keeps its mode, and players can't switch teams on the results page.
+- **Saved:** the mode, each player's team and who placed each pick, so a reload or a restart loses nothing.
+
+### Adding a mode
+
+1. Write its file in `server/src/domain/modes/`, filling in every rule of `types.ts`.
+2. Add it to the list in `modes/index.ts`, and its key to `modeKeySchema` in `shared/src/room.ts`.
+3. Describe it here, with its column in the table above.
+
+The lobby lists it by itself, from `/api/config`. A mode that needs something new, such as open cards, also adds that to the list of rules.
 
 ## Turns, timer and concurrency
 
@@ -490,7 +542,7 @@ The import script prints each anime with its character count. A spelling slip su
   version: 41,                       // goes up with every change
   hostId: "p_8fK2mQx1Zb",
 
-  settings: { maxPlayers: 4, turnSeconds: 15, animeCategories: ["naruto", "bleach"] },
+  settings: { mode: "normal", maxPlayers: 4, turnSeconds: 15, animeCategories: ["naruto", "bleach"] },   // normal | team-duel
 
   attributes: [                      // frozen when the game starts
     { key: "strength", name: "Strength", description: String, weight: 12 }   // weight is PRIVATE
@@ -506,7 +558,8 @@ The import script prints each anime with its character count. A spelling slip su
     seat: 0,
     status: "active",                // active | forfeited
     tokenHash: String,               // PRIVATE
-    forfeitedAt: null
+    forfeitedAt: null,
+    team: null                       // 1 or 2 in a Team duel, otherwise null
   }],
 
   turn: {                            // null once the match ends
@@ -526,8 +579,11 @@ The import script prints each anime with its character count. A spelling slip su
     pickedAt: Date
   }],
 
-  winnerIds: [],                     // two or more means a draw
+  winnerIds: [],                     // two or more means a draw, except in a Team duel, where teammates win together
   results: [{ playerId: String, score: 7342, rank: 1, bestAttribute: "speed", weakestAttribute: "support" }],
+  teamResults: [{                    // in a Team duel, each team best first. Otherwise null.
+    team: 1, playerIds: [String], score: 7342, rank: 1, bestAttribute: "speed", weakestAttribute: "support"
+  }],
 
   vote: {                            // only on a match played to the end, otherwise null
     endsAt: Date,                    // 30 seconds after the last pick
@@ -550,7 +606,7 @@ A game document is first written when the host starts the match. Lobbies live on
 
 A rematch is a new document with a new `_id` and the same room code. The `roomCode` index is unique only where `status` is `in_progress`, so a finished match and its rematch can share the code. A test on a throwaway Atlas database checks this with real saves.
 
-Documents saved before rematches existed have neither field, and those saved before the vote have no `vote`, which reads as null. They read as `matchNumber: 1`, and a finished one as a results page that nobody has pressed Play again on.
+Documents saved before rematches existed have neither field, and those saved before the vote have no `vote`, which reads as null. Those saved before modes existed have no `mode`, `team` or `teamResults`. They read as Normal, with no teams. They read as `matchNumber: 1`, and a finished one as a results page that nobody has pressed Play again on.
 
 The turn holds the whole character, not only its ID. Otherwise, importing characters before a restart could change or remove the one on the table. The time left isn't saved, because a turn restarts with full time after a restart.
 
@@ -607,7 +663,7 @@ There is no index on `anime`, because all characters are read once at startup.
 
 ## Socket.IO event contract
 
-Clients can send eleven events, and the server sends three.
+Clients can send twelve events, and the server sends three.
 
 After connecting, the server takes the player and room from the verified socket. It never trusts a `playerId` or `roomCode` in a later payload.
 
@@ -617,11 +673,12 @@ After connecting, the server takes the player and room from the verified socket.
 | --- | --- | --- | --- | --- |
 | `create_room` | Anyone not in a room | `{ username }` | Name follows the username rules below | `ALREADY_IN_ROOM` |
 | `join_room` | Anyone not in a room | `{ roomCode, username }` | Room exists, is in the lobby and has a free seat. Name follows the username rules below and is not taken. | `ALREADY_IN_ROOM`, `ROOM_NOT_FOUND`, `GAME_ALREADY_STARTED`, `ROOM_FULL`, `USERNAME_TAKEN` |
-| `update_lobby_settings` | Host, in the lobby or on a finished match's results page | `{ maxPlayers?, turnSeconds?, animeCategories? }` | Seats are 2, 3 or 4 and not below the current player count. Timer is 10, 15 or 20. At least one known category. On the results page it changes the next match, and seats can't change. | `NOT_HOST`, `GAME_ALREADY_STARTED`, `INVALID_SETTINGS` |
-| `start_game` | Host, in the lobby | `{}` | At least two connected players and 10 eligible characters | `NOT_HOST`, `GAME_ALREADY_STARTED`, `NOT_ENOUGH_PLAYERS`, `POOL_TOO_SMALL` |
+| `update_lobby_settings` | Host, in the lobby or on a finished match's results page | `{ mode?, maxPlayers?, turnSeconds?, animeCategories? }` | The mode is `normal` or `team-duel`. A Team duel always has 4 seats, so any other number is refused. Otherwise seats are 2, 3 or 4 and not below the current player count. Timer is 10, 15 or 20. At least one known category. On the results page it changes the next match, and the seats and mode can't change. | `NOT_HOST`, `GAME_ALREADY_STARTED`, `INVALID_SETTINGS` |
+| `switch_team` | Any player in a Team duel lobby | `{ wants }`, `true` to switch, `false` to stop waiting | See [Team duel](#team-duel). Sending the same value twice changes nothing. | `NOT_TEAM_DUEL`, `GAME_ALREADY_STARTED` |
+| `start_game` | Host, in the lobby | `{}` | The mode's players (at least two connected in Normal, and 4 connected, 2 on each team, in a Team duel) and 10 eligible characters | `NOT_HOST`, `GAME_ALREADY_STARTED`, `NOT_ENOUGH_PLAYERS`, `TEAMS_NOT_READY`, `POOL_TOO_SMALL` |
 | `select_attribute` | Active player | `{ turnId, attributeKey }` | The `completeTurn` checks | `GAME_NOT_ACTIVE`, `TURN_ENDED`, `NOT_YOUR_TURN`, `UNKNOWN_ATTRIBUTE`, `ATTRIBUTE_FILLED` |
 | `set_rematch_ready` | Any player still in the room, on a finished match's results page | `{ ready }` | A finished match with a rematch on offer. Sending the same value twice changes nothing. | `GAME_ALREADY_STARTED`, `GAME_NOT_ACTIVE` |
-| `start_rematch` | Host, on a finished match's results page | `{}` | The host is ready, at least two players are ready and connected, and 10 eligible characters | `GAME_ALREADY_STARTED`, `GAME_NOT_ACTIVE`, `NOT_HOST`, `NOT_READY`, `NOT_ENOUGH_PLAYERS`, `POOL_TOO_SMALL` |
+| `start_rematch` | Host, on a finished match's results page | `{}` | The host is ready, the mode's players are ready and connected (at least two in Normal, all 4 in a Team duel), and 10 eligible characters | `GAME_ALREADY_STARTED`, `GAME_NOT_ACTIVE`, `NOT_HOST`, `NOT_READY`, `NOT_ENOUGH_PLAYERS`, `TEAMS_NOT_READY`, `POOL_TOO_SMALL` |
 | `flag_pick` | Any player in the room, while a finished match's results are shown | `{ turnId, direction }`, where `direction` is `better`, `worse`, or `null` to take the flag back | The player is in this match, and the pick was made in it | `NOT_ON_RESULTS`, `UNKNOWN_PICK`, `NOT_SAVED` |
 | `cast_vote` | Any player who hasn't forfeited, while the vote is open | `{ choiceId }`, the `playerId` of the team they think won | The vote is open and its time isn't up, and the choice is a player who hasn't forfeited. The same vote twice changes nothing. | `VOTE_CLOSED`, `UNKNOWN_PLAYER` |
 | `leave_room` | Any player | `{}` | Player is in a room | None |
@@ -673,11 +730,13 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
   status: "in_progress",             // lobby | in_progress | voting | finished | abandoned
   matchNumber: 1,                    // one more for each rematch
   hostId: "p_8fK2mQx1Zb",
-  settings: { maxPlayers, turnSeconds, animeCategories },
+  settings: { mode, maxPlayers, turnSeconds, animeCategories },   // mode: normal | team-duel
   attributes: [{ key, name, description }],
 
   players: [{
     playerId, username, seat,
+    team,                            // 1 or 2 in a Team duel, otherwise null
+    wantsToSwitch,                   // in a Team duel lobby: waiting to swap teams
     status,                          // active | forfeited
     connection,                      // connected | reconnecting | offline
     graceRemainingMs                 // up to 120,000 while reconnecting, otherwise null
@@ -698,8 +757,9 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
 
   results: {                         // null until the match ends, and during the vote
     endReason,                       // completed | walkover | abandoned
-    winnerIds: [],                   // two or more means a draw
-    ranking: [{ playerId, rank, score, bestAttribute, weakestAttribute }]
+    winnerIds: [],                   // two or more means a draw, except in a Team duel, where teammates win together
+    ranking: [{ playerId, rank, score, bestAttribute, weakestAttribute }],   // in a Team duel, each player has their team's
+    teams: [{ team, playerIds, rank, score, bestAttribute, weakestAttribute }]   // a Team duel's teams, best first. Otherwise null.
   },
 
   vote: {                            // null if the match has no vote
@@ -712,7 +772,7 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
 
   rematch: {                         // only on a finished match's results page, otherwise null
     readyIds: [],                    // who pressed Play again, in that order
-    settings: { maxPlayers, turnSeconds, animeCategories }   // the next match's
+    settings: { mode, maxPlayers, turnSeconds, animeCategories }   // the next match's
   }
 }
 ```
@@ -725,19 +785,19 @@ If a `room_state` fails the check:
 - The room stays open, and the next valid `room_state` brings every screen up to date. Other rooms are not affected.
 - If it happens while someone creates or joins a room, they get `SERVER_ERROR` and are removed. They never received their token, so their name and seat would otherwise be stuck.
 
-The schema also checks that there is a turn only while the match is in progress, results only after it ends and never with `voting`, an open vote exactly when the status is `voting`, a rematch only after it finished, and a `graceRemainingMs` only for a reconnecting player. The limit is 2 minutes, for a place held on the results page.
+The schema also checks that there is a turn only while the match is in progress, results only after it ends and never with `voting`, an open vote exactly when the status is `voting`, a rematch only after it finished, and a `graceRemainingMs` only for a reconnecting player. Players have a team, and results have `teams`, only in a Team duel, which never has a vote. Only a player with a team can want to switch. The limit is 2 minutes, for a place held on the results page.
 
 ### HTTP endpoints
 
 | Endpoint | Returns |
 | --- | --- |
-| `GET /api/config` | Attribute names, descriptions, kanji and short labels, anime categories with character counts, the allowed settings, how many seconds a lost player's seat is held during a match, how many seconds their place for a rematch is held, and how many seconds the vote lasts. No ratings or weights. |
+| `GET /api/config` | Attribute names, descriptions, kanji and short labels, anime categories with character counts, the modes (key, name, description, fixed seat count, players needed, and whether it has teams and a vote), the allowed settings, how many seconds a lost player's seat is held during a match, how many seconds their place for a rematch is held, and how many seconds the vote lasts. No ratings or weights. |
 | `GET /api/showcase` | 12 random characters for the cards on the landing page and in the lobby: ID, name, anime and picture. No titles, ratings or weights, and never a character marked Hidden in the sheet. With fewer characters in the game, it returns them all. `?categories=naruto,bleach` keeps only those anime, as ticked in the lobby. A list that can't be read, or names no anime, returns no characters. It never uses a match's deck: the lobby's cards say nothing about which characters a match will deal. |
 | `GET /api/health` | Server status, for the host's health check |
 
 "All Anime" is a shortcut in the interface that selects every category. The server only ever sees a list of categories.
 
-A new lobby starts with 4 seats, 15-second turns and every category selected.
+A new lobby starts in Normal, with 4 seats, 15-second turns and every category selected.
 
 ### Where the 19 suggested events went
 
@@ -776,6 +836,7 @@ The server adds up whole numbers only, so equal profiles always produce a true d
 - **Display:** a stored score of 7342 is shown as 73.42. Decimal weights would be unsafe: in a test, adding the same picks in a different order changed the total 42% of the time.
 - **Ranking:** the highest score wins, and exactly equal top scores are a draw. Equal scores share a rank and the next rank is skipped: 1, 1, 3. Forfeited players are listed below the ranking without a score.
 - **Walkover:** the winner is shown without a score or pick labels, because their profile may be incomplete. This applies even when it is full.
+- **Team duel:** each team's build is scored the same way, and its players share the result. See [Team duel](#team-duel).
 - **Best and weakest pick:** the highest and lowest value of (rating − pool average) × weight. Ties go to the attribute listed first. An average has decimals, so the server compares (rating × `poolSize` − `poolTotals`) × weight instead. The order is the same, and whole numbers keep ties exact. Both fields are PRIVATE, like ratings.
 
 ### This feels wrong
@@ -860,6 +921,7 @@ Showing:
 - Leave asks for confirmation only during a match:
   - With attributes still to pick: "You'll forfeit and can't come back."
   - With every attribute picked: "You'll still be ranked, but you can't come back to see the results."
+  - In a Team duel, the team's build decides which of these, and the first one adds "Your teammate plays on alone." If the teammate has already forfeited, it says "You'll forfeit and can't come back, and your team loses."
 - Copying needs `https` or `localhost`. Anywhere else the Copy button selects the text instead.
 - At `localhost`, the lobby says that the invite link only works on this computer.
 - The lobby warns players to keep the page open, because a locked phone forfeits after about 20 seconds.

@@ -10,6 +10,7 @@ import {
 import express, { type ErrorRequestHandler } from 'express';
 import { randomInt as cryptoRandomInt } from 'node:crypto';
 import { attributes, lobbyOptions, timing } from '../config/game.ts';
+import { modes } from '../domain/modes/index.ts';
 import type { RandomInt } from '../domain/match.ts';
 import { errorText } from '../errorText.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
@@ -43,6 +44,16 @@ export function createApp({ catalogue, isDatabaseConnected, randomInt = cryptoRa
       // Copy fields by name. Spreading the whole attribute would leak its weight.
       attributes: attributes.map(({ key, name, description, kanji, short }) => ({ key, name, description, kanji, short })),
       animeCategories: catalogue.categories,
+      modes: modes.map(({ key, name, description, seats, players, hasTeams, hasVote }) => ({
+        key,
+        name,
+        description,
+        seats,
+        minPlayers: players.min,
+        maxPlayers: players.max,
+        hasTeams,
+        hasVote,
+      })),
       lobbyOptions,
       reconnectSeconds: timing.graceMs / 1_000,
       rematchSeatSeconds: timing.resultsSeatMs / 1_000,

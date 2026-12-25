@@ -1,7 +1,7 @@
 import type { RoomState } from '@anime-draft/shared';
 import { ActionButton } from '../components/ActionButton.tsx';
 import { LobbyCards } from '../components/LobbyCards.tsx';
-import { HostSettings, SettingsList } from '../components/LobbySettings.tsx';
+import { HostSettings, ModeChoice, SettingsList } from '../components/LobbySettings.tsx';
 import { PageHeading } from '../components/PageHeading.tsx';
 import { Problem } from '../components/Problem.tsx';
 import { RoomCode } from '../components/RoomCode.tsx';
@@ -25,7 +25,12 @@ export function LobbyPage({ state, myId }: { state: RoomState; myId: string }) {
         <div data-lobby-panel className="punched w-full rounded-[3px] bg-card px-5 pt-7 pb-5 max-desktop:mx-auto max-desktop:max-w-[700px] tablet:px-9 desktop:pb-4 desktop:w-[min(60vw,850px)]">
           <PageHeading className="sr-only">Lobby</PageHeading>
           <RoomCode code={state.roomCode} />
-          <div className="mt-2 mb-5">
+          {config && (
+            <div className="mt-3">
+              <ModeChoice state={state} config={config} isHost={isHost} />
+            </div>
+          )}
+          <div className="mt-3 mb-5">
             <Seats state={state} myId={myId} />
           </div>
 

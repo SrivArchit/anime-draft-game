@@ -42,11 +42,11 @@ const lobby: RoomState = {
   status: 'lobby',
   matchNumber: 1,
   hostId: host,
-  settings: { maxPlayers: 4, turnSeconds: 15, animeCategories: ['naruto', 'special-mentions'] },
+  settings: { mode: 'normal', maxPlayers: 4, turnSeconds: 15, animeCategories: ['naruto', 'special-mentions'] },
   attributes: [{ key: 'speed', name: 'Speed', description: 'How fast the character travels' }],
   players: [
-    { playerId: host, username: 'Archit', seat: 0, status: 'active', connection: 'connected', graceRemainingMs: null },
-    { playerId: guest, username: 'Rin', seat: 1, status: 'active', connection: 'reconnecting', graceRemainingMs: 9_000 },
+    { playerId: host, username: 'Archit', seat: 0, status: 'active', connection: 'connected', graceRemainingMs: null, team: null, wantsToSwitch: false },
+    { playerId: guest, username: 'Rin', seat: 1, status: 'active', connection: 'reconnecting', graceRemainingMs: 9_000, team: null, wantsToSwitch: false },
   ],
   turn: null,
   selections: [],
@@ -73,6 +73,7 @@ const finished: RoomState = {
       { playerId: host, rank: 1, score: 7342, bestAttribute: 'speed', weakestAttribute: 'speed' },
       { playerId: guest, rank: null, score: null, bestAttribute: null, weakestAttribute: null },
     ],
+    teams: null,
   },
 };
 
@@ -91,7 +92,7 @@ const afterVote: RoomState = {
 const abandoned: RoomState = {
   ...finished,
   status: 'abandoned',
-  results: { endReason: 'abandoned', winnerIds: [], ranking: [] },
+  results: { endReason: 'abandoned', winnerIds: [], ranking: [], teams: null },
 };
 
 type Checkable = { safeParse: (value: unknown) => { success: boolean } };
@@ -298,7 +299,7 @@ test('internal codes are not public error codes', () => {
     rejects(roomReplySchema, { ok: false, error: { code, message: 'No.' } });
   }
   accepts(emptyReplySchema, { ok: false, error: { code: 'TURN_ENDED', message: 'That turn is already over.' } });
-  assert.equal(errorCodeSchema.options.length, 24);
+  assert.equal(errorCodeSchema.options.length, 26);
 });
 
 test('a flag names a pick by its turn, says which way, and holds nothing else', () => {

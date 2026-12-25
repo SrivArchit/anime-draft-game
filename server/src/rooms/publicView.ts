@@ -22,11 +22,13 @@ export function buildRoomState(room: Room, lobbyAttributes: Attribute[], now: nu
     settings: copySettings(settings),
     // A match keeps the attributes it started with.
     attributes: (match?.attributes ?? lobbyAttributes).map(({ key, name, description }) => ({ key, name, description })),
-    players: room.players.map(({ playerId, username, graceEndsAt }, seat) => ({
+    players: room.players.map(({ playerId, username, graceEndsAt, team, wantsToSwitch }, seat) => ({
       playerId,
       username,
       seat,
       ...statusOf(match?.players[seat] ?? lobbyStatus(graceEndsAt), now),
+      team,
+      wantsToSwitch,
     })),
     turn: match?.turn ? viewTurn(match, match.turn, now) : null,
     selections: (match?.selections ?? []).map(({ turnId, playerId, attributeKey, character, source }) => ({
@@ -57,7 +59,8 @@ function viewVote(vote: Vote, match: Match, now: number): RoomState['vote'] {
   return { isOpen: false, counts: counts.map(({ playerId, votes }) => ({ playerId, votes })), verdict };
 }
 
-const copySettings = ({ maxPlayers, turnSeconds, animeCategories }: RoomSettings): RoomSettings => ({
+const copySettings = ({ mode, maxPlayers, turnSeconds, animeCategories }: RoomSettings): RoomSettings => ({
+  mode,
   maxPlayers,
   turnSeconds,
   animeCategories: [...animeCategories],
@@ -97,7 +100,7 @@ function viewTurn(match: Match, turn: Turn, now: number): RoomState['turn'] {
   };
 }
 
-const viewResults = ({ endReason, winnerIds, ranking }: NonNullable<Match['results']>): RoomState['results'] => ({
+const viewResults = ({ endReason, winnerIds, ranking, teams }: NonNullable<Match['results']>): RoomState['results'] => ({
   endReason,
   winnerIds: [...winnerIds],
   ranking: ranking.map(({ playerId, rank, score, bestAttribute, weakestAttribute }) => ({
@@ -107,4 +110,13 @@ const viewResults = ({ endReason, winnerIds, ranking }: NonNullable<Match['resul
     bestAttribute,
     weakestAttribute,
   })),
+  teams:
+    teams?.map(({ team, playerIds, rank, score, bestAttribute, weakestAttribute }) => ({
+      team,
+      playerIds: [...playerIds],
+      rank,
+      score,
+      bestAttribute,
+      weakestAttribute,
+    })) ?? null,
 });

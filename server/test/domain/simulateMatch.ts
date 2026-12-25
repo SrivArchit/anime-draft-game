@@ -680,6 +680,7 @@ function checkResults(sim: Simulation): void {
     endReason,
     winnerIds: ranking.filter(({ rank }) => rank === 1).map(({ playerId }) => playerId),
     ranking: [...ranking, ...gone],
+    teams: null,
   };
   // Compared first by itself, so that a wrong score is named as one.
   const scores = (results: MatchResults | null) =>

@@ -3,6 +3,7 @@
 // These rules know nothing about rooms, sockets or the clock.
 
 import type { Match } from './match.ts';
+import { modeOf } from './modes/index.ts';
 
 export type Ballot = { voterId: string; choiceId: string };
 
@@ -25,6 +26,7 @@ export type VoteCount = { playerId: string; votes: number };
 
 /** Only after a match played to the end, by at least two players still in it. A walkover has nothing to guess. */
 export function shouldHoldVote(match: Match): boolean {
+  if (!modeOf(match.mode).hasVote) return false; // Team duel goes straight to the results
   if (match.status !== 'finished' || match.results?.endReason !== 'completed') return false;
   return match.players.filter(({ status }) => status === 'active').length >= 2;
 }

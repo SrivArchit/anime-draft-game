@@ -342,11 +342,12 @@ function checkVoteKeepsResultsBack(records: ClientRecord[]): void {
 
 /**
  * Nothing in a message comes near a million here or has decimals, so such a number
- * was made from ratings. Only the final scores may be that big.
+ * was made from ratings. Only the final scores may be that big: each player's, and in a
+ * Team duel each team's.
  */
 function checkNumbers(value: unknown, path = ''): void {
   if (typeof value === 'number') {
-    const isFinalScore = /^(\.data\.state)?\.results\.ranking\.\d+\.score$/.test(path);
+    const isFinalScore = /^(\.data\.state)?\.results\.(ranking|teams)\.\d+\.score$/.test(path);
     const isNormal = Number.isInteger(value) && value < 1_000_000;
     assert.ok(isNormal || isFinalScore, `LEAK CHECK: "${path}" holds a number made from ratings`);
   } else if (typeof value === 'object' && value !== null) {

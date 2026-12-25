@@ -2,13 +2,14 @@ import type { RoomState } from '@anime-draft/shared';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useIsStill } from '../scene/useMedia.ts';
 import { CharacterCard } from './CharacterCard.tsx';
+import { buildKey } from './teams.ts';
 
 type Pick = RoomState['selections'][number];
 
 export const flightMs = 600;
 
-/** Marks the slot or the small cell where a pick lands. */
-export const landingMark = (playerId: string, attributeKey: string): string => `${playerId} ${attributeKey}`;
+/** Marks the slot or the small cell where a pick lands. Teammates share theirs (see buildKey). */
+export const landingMark = (build: string, attributeKey: string): string => `${build} ${attributeKey}`;
 
 /** True only while the last card of the match flies. Every other pick arrives with the next turn. */
 export const isTaken = ({ selections }: RoomState, turn: { turnId: number }): boolean => selections.at(-1)?.turnId === turn.turnId;
@@ -40,17 +41,17 @@ function useNewPick({ turn, selections }: RoomState) {
  */
 export function Flights({ state }: { state: RoomState }) {
   const { pick, endFlight } = useNewPick(state);
-  return pick && <Flight key={pick.turnId} pick={pick} onEnd={endFlight} />;
+  return pick && <Flight key={pick.turnId} pick={pick} landing={landingMark(buildKey(state, pick.playerId), pick.attributeKey)} onEnd={endFlight} />;
 }
 
-function Flight({ pick, onEnd }: { pick: Pick; onEnd: () => void }) {
+function Flight({ pick, landing, onEnd }: { pick: Pick; landing: string; onEnd: () => void }) {
   const box = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
     const flying = box.current;
     const page = flying?.parentElement;
     const start = page?.querySelector<HTMLElement>('[data-take-off]');
-    const end = page?.querySelector(`[data-landing="${CSS.escape(landingMark(pick.playerId, pick.attributeKey))}"]`);
+    const end = page?.querySelector(`[data-landing="${CSS.escape(landing)}"]`);
     const card = flying?.querySelector('article');
     if (!flying || !page || !start || !end || !card) return onEnd();
 

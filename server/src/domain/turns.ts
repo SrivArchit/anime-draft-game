@@ -2,6 +2,7 @@
 
 import { timing, type Attribute } from '../config/game.ts';
 import {
+  buildOf,
   findPlayer,
   hasFullProfile,
   ratingOf,
@@ -10,14 +11,20 @@ import {
   type DraftCharacter,
   type Match,
   type MatchPlayer,
+  type ModeKey,
   type RandomInt,
+  type Team,
   type Turn,
 } from './match.ts';
 import { freshStart, newDeck } from './deck.ts';
+import { modeOf } from './modes/index.ts';
 import { finishIfOver } from './results.ts';
 
 export type MatchSetup = {
-  players: { playerId: string; seat: number }[];
+  /** Normal if it is missing. */
+  mode?: ModeKey;
+  /** In a mode with teams, everyone has one. */
+  players: { playerId: string; seat: number; team?: Team | null }[];
   attributes: Attribute[];
   /** Every character in the chosen categories, each once. */
   pool: DraftCharacter[];
@@ -26,21 +33,25 @@ export type MatchSetup = {
   recentlyDealt?: string[];
 };
 
-/** Starts a match with everyone connected. The lowest seat goes first. */
+/** Starts a match with everyone connected. The mode says who goes first. */
 export function startMatch(setup: MatchSetup, now: number, randomInt: RandomInt): Match {
   // The room service checks these first and tells the host. Reaching here is a bug.
+  const mode = modeOf(setup.mode ?? 'normal');
+  const starters = setup.players.map(({ team = null }) => ({ team, isConnected: true }));
   if (setup.players.length < 2) throw new Error('A match needs at least 2 players.');
+  if (mode.checkStart(starters)) throw new Error(`These players can't start a ${mode.name} match.`);
   if (setup.pool.length === 0) throw new Error('A match needs at least one character.');
 
   const players = setup.players
     .map(
-      ({ playerId, seat }): MatchPlayer => ({
+      ({ playerId, seat, team = null }): MatchPlayer => ({
         playerId,
         seat,
         status: 'active',
         connection: 'connected',
         graceEndsAt: null,
         forfeitedAt: null,
+        team: mode.hasTeams ? team : null,
       }),
     )
     .sort((a, b) => a.seat - b.seat);
@@ -51,6 +62,7 @@ export function startMatch(setup: MatchSetup, now: number, randomInt: RandomInt)
   }
 
   const match: Match = {
+    mode: mode.key,
     status: 'in_progress',
     turnMs: setup.turnSeconds * 1_000 + timing.turnBufferMs,
     // A copy, so later edits can't change this match. The kanji stays behind.
@@ -71,7 +83,7 @@ export function startMatch(setup: MatchSetup, now: number, randomInt: RandomInt)
     selections: [],
     results: null,
   };
-  match.turn = createTurn(match, 1, nextPlayer(match, null), now, randomInt);
+  match.turn = createTurn(match, 1, mode.nextPlayer(match, null), now, randomInt);
   return match;
 }
 
@@ -104,7 +116,7 @@ export function completeTurn(match: Match, request: PickRequest, now: number, ra
   } else {
     // A resumed turn keeps its turnId, so a timer from before the pause gets this far.
     if (turn.deadlineAt === null || now < turn.deadlineAt) return { ok: false, code: 'TURN_NOT_DUE' };
-    attribute = unfilled[randomInt(unfilled.length)];
+    attribute = modeOf(match.mode).autoPick(match, unfilled, randomInt);
     if (!attribute) throw new Error('The active player has no attribute left to fill.');
   }
 
@@ -126,12 +138,14 @@ export function completeTurn(match: Match, request: PickRequest, now: number, ra
     pickedAt: now,
   });
 
-  // An auto-pick can fill the last attribute of someone who is reconnecting.
-  // They have no turns left, so they keep their place instead of forfeiting.
-  const player = findPlayer(match, turn.playerId);
-  if (player.connection === 'reconnecting' && hasFullProfile(match, player.playerId)) {
-    player.connection = 'offline';
-    player.graceEndsAt = null;
+  // An auto-pick can fill the last attribute of someone who is reconnecting, or of their
+  // team. They have no turns left, so they keep their place instead of forfeiting.
+  for (const playerId of buildOf(match, turn.playerId)) {
+    const player = findPlayer(match, playerId);
+    if (player.status === 'active' && player.connection === 'reconnecting' && hasFullProfile(match, playerId)) {
+      player.connection = 'offline';
+      player.graceEndsAt = null;
+    }
   }
 
   endTurn(match, turn, now, randomInt);
@@ -144,23 +158,14 @@ const isAlreadyRecorded = (match: Match, request: { turnId: number; playerId: st
       turnId === request.turnId && playerId === request.playerId && attributeKey === request.attributeKey,
   );
 
-/** Finishes the match, or hands the turn to the next seat. */
+/** Finishes the match, or hands the turn to whoever the mode says plays next. */
 export function endTurn(match: Match, turn: Turn, now: number, randomInt: RandomInt): void {
   if (finishIfOver(match)) return;
-  const next = nextPlayer(match, findPlayer(match, turn.playerId).seat);
+  const next = modeOf(match.mode).nextPlayer(match, findPlayer(match, turn.playerId).seat);
   match.turn = createTurn(match, turn.turnId + 1, next, now, randomInt);
 }
 
-/** The next seat that is still playing and has something to fill, going round the table. */
-function nextPlayer(match: Match, currentSeat: number | null): MatchPlayer {
-  const waiting = match.players.filter(
-    ({ playerId, status }) => status === 'active' && !hasFullProfile(match, playerId),
-  );
-  const next = waiting.find(({ seat }) => currentSeat !== null && seat > currentSeat) ?? waiting[0];
-  if (!next) throw new Error('Nobody is left to take a turn.');
-  return next;
-}
-
+/** Every mode so far deals one card per turn (Mode.cards). */
 function createTurn(match: Match, turnId: number, player: MatchPlayer, now: number, randomInt: RandomInt): Turn {
   const character = deal(match, randomInt);
 

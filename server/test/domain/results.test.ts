@@ -112,6 +112,7 @@ test('a walkover winner has no score or pick labels, even with a full profile', 
       { playerId: 'a', rank: 1, ...nothing },
       { playerId: 'b', rank: null, ...nothing },
     ],
+    teams: null,
   });
 });
 

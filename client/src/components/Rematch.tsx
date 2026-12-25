@@ -8,6 +8,7 @@ import { LeaveButton } from './LeaveButton.tsx';
 import { HostSettings } from './LobbySettings.tsx';
 import { LinkButton } from './LinkButton.tsx';
 import { Problem } from './Problem.tsx';
+import { modeOf } from './teams.ts';
 import { useAction } from './useAction.ts';
 
 // The rematch on the results page. The server decides who is ready, who is host and
@@ -21,8 +22,13 @@ type RematchProps = {
   isLeftOut: boolean;
 };
 
-/** What the page shows about the rematch, read from room_state. */
-export function readRematch({ rematch, players, hostId }: RoomState, myId: string) {
+/**
+ * What the page shows about the rematch, read from room_state. The mode in /api/config
+ * says how many players a match needs: 2 in Normal, all 4 in a Team duel.
+ */
+export function readRematch({ rematch, players, hostId, settings }: RoomState, myId: string, config: PublicConfig | null) {
+  const mode = modeOf(config, (rematch?.settings ?? settings).mode);
+  const minPlayers = mode?.minPlayers ?? 2;
   const readyIds = rematch?.readyIds ?? [];
   // Players in the ranking whose place is still held. Someone away for too long is offline.
   const hereIds = players
@@ -35,8 +41,12 @@ export function readRematch({ rematch, players, hostId }: RoomState, myId: strin
     readyIds,
     isReady,
     isHost,
-    hasEnoughPlayers: hereIds.length >= 2,
-    canStart: isHost && isReady && readyAndHere.length >= 2,
+    hasEnoughPlayers: hereIds.length >= minPlayers,
+    canStart: isHost && isReady && readyAndHere.length >= minPlayers,
+    /** How many more ready players the host needs. */
+    missing: Math.max(0, minPlayers - readyAndHere.length),
+    minPlayers,
+    modeName: mode?.name ?? '',
   };
 }
 
@@ -46,18 +56,19 @@ export function RematchStatus({ state, myId, nameOf, isLeftOut }: RematchProps) 
   const dialog = useRef<HTMLDialogElement>(null);
   const { rematch } = state;
   if (!rematch && !isLeftOut) return null;
-  const { readyIds, isReady, isHost, hasEnoughPlayers, canStart } = readRematch(state, myId);
+  const { readyIds, isReady, isHost, hasEnoughPlayers, canStart, missing, minPlayers, modeName } = readRematch(state, myId, config);
   const hostName = nameOf(state.hostId);
 
   function describe(): string {
     if (isLeftOut) return 'The rematch started without you.';
-    if (!hasEnoughPlayers) return 'Nobody else is here for a rematch.';
+    if (!hasEnoughPlayers) return minPlayers > 2 ? `A ${modeName} rematch needs all ${minPlayers} players.` : 'Nobody else is here for a rematch.';
     if (readyIds.length === 0) return ''; // Play again says it all
     // You first, then the others in the order they pressed it.
     const names = [...readyIds].sort((a, b) => Number(b === myId) - Number(a === myId)).map(nameOf);
     const who = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
     const wants = names.length === 1 && names[0] !== 'You' ? 'wants' : 'want';
-    const waiting = isHost ? (isReady && !canStart ? ' Waiting for one more player.' : '') : isReady ? ` Waiting for ${hostName} to start it.` : '';
+    const more = missing === 1 ? 'one more player' : `${missing} more players`;
+    const waiting = isHost ? (isReady && !canStart ? ` Waiting for ${more}.` : '') : isReady ? ` Waiting for ${hostName} to start it.` : '';
     return `${who} ${wants} to play again.${waiting}`;
   }
 
@@ -104,9 +115,9 @@ export function RematchStatus({ state, myId, nameOf, isLeftOut }: RematchProps) 
 
 /** The row of buttons under the cards. Play again is the main one. */
 export function RematchButtons({ state, myId, isLeftOut }: RematchProps) {
-  const { isConnected, setReady, startRematch, makeNewRoom, goToStart } = useRoom();
+  const { isConnected, config, setReady, startRematch, makeNewRoom, goToStart } = useRoom();
   const { problem, run } = useAction();
-  const { isReady, hasEnoughPlayers, canStart } = readRematch(state, myId);
+  const { isReady, hasEnoughPlayers, canStart } = readRematch(state, myId, config);
   const username = state.players.find(({ playerId }) => playerId === myId)?.username ?? '';
   const newRoom = (
     <Main>
@@ -179,7 +190,7 @@ function Short({ short, long }: { short: string; long: string }) {
   return useMedia('(min-width: 620px)') ? long : short;
 }
 
-/** "15-second turns, all anime", or with the names of up to three anime. */
+/** "15-second turns, all anime", or with the names of up to three anime. A rematch keeps its mode, so it isn't named. */
 function describeSettings({ turnSeconds, animeCategories }: RoomState['settings'], config: PublicConfig): string {
   const names = config.animeCategories.filter(({ key }) => animeCategories.includes(key)).map(({ name }) => name);
   const turns = `${turnSeconds}-second turns`;

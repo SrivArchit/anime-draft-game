@@ -19,6 +19,7 @@ export const joinRoomSchema = z.strictObject({ roomCode: typedRoomCodeSchema, us
 
 export const updateLobbySettingsSchema = z
   .strictObject({
+    mode: z.string().min(1).max(40).optional(),
     maxPlayers: z.number().int().optional(),
     turnSeconds: z.number().int().optional(),
     animeCategories: z.array(z.string().min(1).max(100)).max(500).optional(),
@@ -31,6 +32,12 @@ export const selectAttributeSchema = z.strictObject({
   turnId: z.number().int().min(1),
   attributeKey: z.string().min(1).max(100),
 });
+
+/**
+ * In a Team duel lobby: switch to the other team, or cancel. If the other team is full,
+ * the player waits there until someone in it asks too, and then the two swap.
+ */
+export const switchTeamSchema = z.strictObject({ wants: z.boolean() });
 
 /** Play again, or undo it. Only on the results page. */
 export const setRematchReadySchema = z.strictObject({ ready: z.boolean() });
@@ -118,6 +125,7 @@ export type JoinRoom = z.infer<typeof joinRoomSchema>;
 export type UpdateLobbySettings = z.infer<typeof updateLobbySettingsSchema>;
 export type SelectAttribute = z.infer<typeof selectAttributeSchema>;
 export type SetRematchReady = z.infer<typeof setRematchReadySchema>;
+export type SwitchTeam = z.infer<typeof switchTeamSchema>;
 export type FlagPick = z.infer<typeof flagPickSchema>;
 export type FlagDirection = NonNullable<FlagPick['direction']>;
 export type CastVote = z.infer<typeof castVoteSchema>;
@@ -137,6 +145,7 @@ export type ClientToServerEvents = {
   create_room: (payload: CreateRoom, reply: (result: RoomReply) => void) => void;
   join_room: (payload: JoinRoom, reply: (result: RoomReply) => void) => void;
   update_lobby_settings: (payload: UpdateLobbySettings, reply: (result: EmptyReply) => void) => void;
+  switch_team: (payload: SwitchTeam, reply: (result: EmptyReply) => void) => void;
   start_game: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
   select_attribute: (payload: SelectAttribute, reply: (result: EmptyReply) => void) => void;
   set_rematch_ready: (payload: SetRematchReady, reply: (result: EmptyReply) => void) => void;

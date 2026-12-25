@@ -12,7 +12,10 @@ const turnsAt = 180;
 
 type ResultCardsProps = {
   state: RoomState;
-  playerId: string;
+  /** Whose build: one player, or a Team duel's team. */
+  builderIds: string[];
+  /** In a Team duel, who placed each card. */
+  placerOf?: (playerId: string) => string;
   bestAttribute: string | null;
   weakestAttribute: string | null;
   kanjiOf: (key: string) => string;
@@ -26,8 +29,8 @@ type ResultCardsProps = {
 
 type Pick = RoomState['selections'][number];
 
-/** One player's finished build: a card for each attribute. Give it a new key for every player. */
-export function ResultCards({ state, playerId, bestAttribute, weakestAttribute, kanjiOf, isDealt, flags = {}, onChoose }: ResultCardsProps) {
+/** One finished build: a card for each attribute. Give it a new key for every build. */
+export function ResultCards({ state, builderIds, placerOf, bestAttribute, weakestAttribute, kanjiOf, isDealt, flags = {}, onChoose }: ResultCardsProps) {
   const list = useRef<HTMLUListElement>(null);
   const isStill = useIsStill();
 
@@ -51,7 +54,8 @@ export function ResultCards({ state, playerId, bestAttribute, weakestAttribute, 
       className="grid h-full auto-rows-[minmax(0,1fr)] grid-cols-[repeat(var(--half),minmax(0,1fr))] gap-1.5 tablet:gap-2.5 desktop:grid-cols-[repeat(var(--all),minmax(0,1fr))] desktop:gap-3"
     >
       {attributes.map(({ key, name }, index) => {
-        const pick = selections.find((selection) => selection.playerId === playerId && selection.attributeKey === key);
+        const pick = selections.find((selection) => builderIds.includes(selection.playerId) && selection.attributeKey === key);
+        const placer = pick && placerOf?.(pick.playerId);
         // A gentle arc, like a hand of cards. In two rows the cards stand straight.
         const places = index - (count - 1) / 2;
         const arc: CSSProperties & Record<'--tilt' | '--drop', string> = {
@@ -68,7 +72,7 @@ export function ResultCards({ state, playerId, bestAttribute, weakestAttribute, 
                     <button
                       type="button"
                       aria-haspopup="dialog"
-                      aria-label={describeCard(name, pick, flags[pick.turnId])}
+                      aria-label={describeCard(name, pick, flags[pick.turnId], placer)}
                       onClick={() => onChoose(pick)}
                       className="group m-0 block size-full cursor-pointer border-0 bg-transparent p-0 text-left text-text"
                     >
@@ -77,10 +81,11 @@ export function ResultCards({ state, playerId, bestAttribute, weakestAttribute, 
                         pick={pick}
                         className="border-line-2 group-hover:border-highlight group-focus-visible:border-highlight"
                         badge={<FlagBadge direction={flags[pick.turnId]} />}
+                        placer={placer}
                       />
                     </button>
                   ) : pick ? (
-                    <FilledSlot name={name} pick={pick} className="border-line-2" />
+                    <FilledSlot name={name} pick={pick} className="border-line-2" placer={placer} />
                   ) : (
                     <div className={`${slot} relative size-full border-mute bg-bg-2`}>
                       <Kanji text={kanjiOf(key)} className="text-line" />
@@ -107,10 +112,11 @@ export function ResultCards({ state, playerId, bestAttribute, weakestAttribute, 
 }
 
 /** What a screen reader says for a card that can be flagged. */
-function describeCard(attributeName: string, { character, source }: Pick, flag: FlagDirection | undefined): string {
+function describeCard(attributeName: string, { character, source }: Pick, flag: FlagDirection | undefined, placer?: string): string {
   const byServer = source === 'auto' ? ' (picked by the server)' : '';
+  const placed = placer ? `, placed by ${placer === 'You' ? 'you' : placer}` : '';
   const flagged = flag ? `. Your flag: should be ${flag}` : '';
-  return `${attributeName}: ${character.name}${byServer}${flagged}. Does it feel wrong?`;
+  return `${attributeName}: ${character.name}${byServer}${placed}${flagged}. Does it feel wrong?`;
 }
 
 /** The player's own flag on a pick: an arrow, and a word where the card is wide enough. */

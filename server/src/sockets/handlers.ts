@@ -1,4 +1,4 @@
-// The eleven events a player can send. Each handler checks the request and calls
+// The twelve events a player can send. Each handler checks the request and calls
 // the room service. No game or room rule belongs here.
 
 import {
@@ -15,6 +15,7 @@ import {
   setRematchReadySchema,
   startGameSchema,
   startRematchSchema,
+  switchTeamSchema,
   updateLobbySettingsSchema,
   type ClientToServerEvents,
   type EmptyReply,
@@ -84,6 +85,7 @@ export function registerHandlers(options: HandlerOptions): void {
   listen(options, 'update_lobby_settings', updateLobbySettingsSchema, (payload) =>
     asMember((member) => rooms.updateSettings(member, payload)),
   );
+  listen(options, 'switch_team', switchTeamSchema, (payload) => asMember((member) => rooms.switchTeam(member, payload)));
   listen(options, 'start_game', startGameSchema, () => asMember((member) => rooms.startGame(member)));
   listen(options, 'select_attribute', selectAttributeSchema, (payload) =>
     asMember((member) => rooms.selectAttribute(member, payload)),

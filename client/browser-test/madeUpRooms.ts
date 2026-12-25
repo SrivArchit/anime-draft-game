@@ -3,6 +3,7 @@
 
 import { roomStateSchema, type PublicConfig, type RoomState, type SessionEnded, type Showcase } from '@anime-draft/shared';
 import { attributes as realAttributes, lobbyOptions, timing } from '../../server/src/config/game.ts';
+import { modes } from '../../server/src/domain/modes/index.ts';
 import { findVerdict } from '../../server/src/domain/vote.ts';
 
 export type Screen = {
@@ -45,6 +46,17 @@ export function makeConfig(count: number): PublicConfig {
   return {
     attributes: real.slice(0, count),
     animeCategories: anime.map((name) => ({ key: name.toLowerCase().replaceAll(' ', '-'), name, characterCount: 24 })),
+    // The server's own list, as /api/config sends it.
+    modes: modes.map(({ key, name, description, seats, players, hasTeams, hasVote }) => ({
+      key,
+      name,
+      description,
+      seats,
+      minPlayers: players.min,
+      maxPlayers: players.max,
+      hasTeams,
+      hasVote,
+    })),
     lobbyOptions,
     reconnectSeconds: timing.graceMs / 1_000,
     rematchSeatSeconds: timing.resultsSeatMs / 1_000,
@@ -87,6 +99,8 @@ export function makeScreens(count: number): Screen[] {
     playerId,
     username: usernames[seat] ?? '',
     seat,
+    team: null,
+    wantsToSwitch: false,
     status: 'active',
     connection: 'connected',
     graceRemainingMs: null,
@@ -108,7 +122,7 @@ export function makeScreens(count: number): Screen[] {
     status: 'lobby',
     matchNumber: 1,
     hostId: me,
-    settings: { maxPlayers: 4, turnSeconds: 15, animeCategories: config.animeCategories.map(({ key }) => key) },
+    settings: { mode: 'normal', maxPlayers: 4, turnSeconds: 15, animeCategories: config.animeCategories.map(({ key }) => key) },
     attributes,
     players,
     turn: null,
@@ -142,7 +156,7 @@ export function makeScreens(count: number): Screen[] {
       bestAttribute: keys[6] ?? null,
       weakestAttribute: keys[2] ?? null,
     }));
-    const state = { endReason: 'completed' as const, winnerIds: [me], ranking, ...changes };
+    const state = { endReason: 'completed' as const, winnerIds: [me], ranking, teams: null, ...changes };
     const isAbandoned = state.endReason === 'abandoned';
     // Only a match played to the end has a vote.
     const counts = players.map(({ playerId }, index) => ({ playerId, votes: [2, 1, 1, 0][index] ?? 0 }));
@@ -189,7 +203,59 @@ export function makeScreens(count: number): Screen[] {
   const noScore = { score: null, bestAttribute: null, weakestAttribute: null };
   const lost = (id: string, changes: Partial<RoomState['players'][number]>) =>
     players.map((player) => (player.playerId === id ? { ...player, ...changes } : player));
-  const [kabir = '', long = ''] = friends;
+  const [kabir = '', long = '', mei = ''] = friends;
+
+  // --- Team duel: Archit and Kabir are Team 1, and the long name and Mei Team 2 ----------
+  const teamPlayers: RoomState['players'] = players.map((player, seat) => ({ ...player, team: seat < 2 ? 1 : 2 }));
+  const duelSettings = { ...base.settings, mode: 'team-duel' as const };
+  const duel: RoomState = { ...base, settings: duelSettings, players: teamPlayers };
+  /** The order of play: each team's first player, then each team's second. */
+  const duelOrder = [me, long, kabir, mei];
+  /** This many turns of a Team duel. Each team fills its own attributes, not in the order they are listed. */
+  const duelPicks = (turns: number): RoomState['selections'] =>
+    Array.from({ length: turns }, (_, turn) => {
+      const team = turn % 2;
+      const nth = Math.floor(turn / 2);
+      return {
+        turnId: turn + 1,
+        playerId: duelOrder[turn % 4]!,
+        attributeKey: keys[(nth * (count % 3 === 0 ? 1 : 3) + team * 5) % count]!,
+        character: character(turn + team),
+        source: turn === 5 ? 'auto' : 'manual',
+      };
+    });
+  function duelDraft(playerId: string, remainingMs: number, changes: Partial<RoomState> = {}): RoomState {
+    const selections = changes.selections ?? duelPicks(7);
+    const team = teamPlayers.find((player) => player.playerId === playerId)?.team;
+    const builders = teamPlayers.filter((player) => player.team === team).map((player) => player.playerId);
+    const filled = selections.filter((pick) => builders.includes(pick.playerId)).map(({ attributeKey }) => attributeKey);
+    const turn = {
+      turnId: selections.length + 1,
+      playerId,
+      character: character(playerId === me ? 1 : 0),
+      availableAttributes: keys.filter((key) => !filled.includes(key)),
+      remainingMs,
+      paused: false,
+    };
+    return { ...duel, status: 'in_progress', selections, turn, ...changes };
+  }
+  /** A finished Team duel: Team 1 wins unless the changes say otherwise. */
+  function duelResults(changes: Partial<NonNullable<RoomState['results']>> = {}, readyIds: string[] = []): RoomState {
+    const teams = [
+      { team: 1 as const, playerIds: [me, kabir], rank: 1, score: 7342, bestAttribute: keys[6] ?? null, weakestAttribute: keys[2] ?? null },
+      { team: 2 as const, playerIds: [long, mei], rank: 2, score: 7018, bestAttribute: keys[1] ?? null, weakestAttribute: keys[4] ?? null },
+    ];
+    const ranking = teams.flatMap(({ playerIds, team, ...entry }) => playerIds.map((playerId) => ({ playerId, ...entry })));
+    const results = { endReason: 'completed' as const, winnerIds: [me, kabir], ranking, teams, ...changes };
+    return {
+      ...duel,
+      status: 'finished',
+      selections: duelPicks(2 * count),
+      results,
+      rematch: { readyIds, settings: duelSettings },
+    };
+  }
+  const drawn = duelResults().results!.teams!.map((team) => ({ ...team, rank: 1, score: 7342 }));
 
   const screens: Screen[] = [
     { name: 'landing', everyCount: true },
@@ -269,6 +335,45 @@ export function makeScreens(count: number): Screen[] {
         }),
         players: players.map((player) => (player.playerId === me ? player : { ...player, status: 'forfeited', connection: 'offline' })),
         selections: picks(3),
+      },
+    },
+    // Team duel
+    { name: 'lobby-team-host', myId: me, state: { ...duel, players: teamPlayers.slice(0, 3) } },
+    { name: 'lobby-team-guest', myId: long, state: { ...duel, players: teamPlayers.slice(0, 3) } },
+    {
+      name: 'lobby-team-switch',
+      myId: me,
+      state: { ...duel, players: teamPlayers.map((player) => (player.playerId === me ? { ...player, wantsToSwitch: true } : player)) },
+    },
+    { name: 'draft-team-your-turn', everyCount: true, myId: me, state: duelDraft(me, 11_900, { selections: duelPicks(8) }) },
+    { name: 'draft-team-teammate', everyCount: true, myId: me, state: duelDraft(kabir, 8_900, { selections: duelPicks(6) }) },
+    {
+      name: 'draft-team-other',
+      myId: me,
+      state: duelDraft(long, 8_900, {
+        players: teamPlayers.map((player) =>
+          player.playerId === kabir ? { ...player, connection: 'reconnecting', graceRemainingMs: 7_900 } : player.playerId === mei ? { ...player, status: 'forfeited', connection: 'offline' } : player,
+        ),
+      }),
+    },
+    { name: 'results-team-win', everyCount: true, myId: me, state: duelResults() },
+    { name: 'results-team-lose', myId: long, state: duelResults() },
+    { name: 'results-team-draw', myId: long, state: duelResults({ winnerIds: [me, kabir, long, mei], ranking: drawn.flatMap(({ playerIds, team, ...entry }) => playerIds.map((playerId) => ({ playerId, ...entry }))), teams: drawn }) },
+    { name: 'results-team-rematch', myId: me, state: duelResults({}, [me, long, mei]) },
+    {
+      name: 'results-team-walkover',
+      myId: me,
+      state: {
+        ...duelResults({
+          endReason: 'walkover',
+          ranking: [me, kabir, long, mei].map((playerId, index) => ({ playerId, rank: index < 2 ? 1 : null, ...noScore })),
+          teams: [
+            { team: 1, playerIds: [me, kabir], rank: 1, ...noScore },
+            { team: 2, playerIds: [long, mei], rank: null, ...noScore },
+          ],
+        }),
+        players: teamPlayers.map((player) => (player.team === 2 ? { ...player, status: 'forfeited', connection: 'offline' } : player)),
+        selections: duelPicks(6),
       },
     },
     {

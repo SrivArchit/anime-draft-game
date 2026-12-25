@@ -309,13 +309,13 @@ test('the host can change the rematch\'s anime and turn length, with the lobby\'
 
   assert.deepEqual(service.updateSettings(as('Archit'), { turnSeconds: 20, animeCategories: ['bleach'] }), accepted);
   assert.deepEqual(announced, ['state']);
-  assert.deepEqual(room.rematch?.settings, { maxPlayers: 4, turnSeconds: 20, animeCategories: ['bleach'] });
+  assert.deepEqual(room.rematch?.settings, { mode: 'normal', maxPlayers: 4, turnSeconds: 20, animeCategories: ['bleach'] });
   assert.deepEqual(room.settings, oldSettings); // the finished match keeps its own
 
   ready(as('Archit'));
   ready(as('Rin'));
   service.startRematch(as('Archit'));
-  assert.deepEqual(room.settings, { maxPlayers: 4, turnSeconds: 20, animeCategories: ['bleach'] });
+  assert.deepEqual(room.settings, { mode: 'normal', maxPlayers: 4, turnSeconds: 20, animeCategories: ['bleach'] });
   assert.equal(room.match?.turn?.character.anime, 'Bleach');
   assert.equal(room.match?.turnMs, 20_000 + timing.turnBufferMs);
 });

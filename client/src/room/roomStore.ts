@@ -286,6 +286,8 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     createRoom: (username: string) => enter('create_room', { username }),
     joinRoom: (roomCode: string, username: string) => enter('join_room', { roomCode, username }),
     changeSettings: (settings: UpdateLobbySettings) => request('update_lobby_settings', settings),
+    /** In a Team duel lobby: move to the other team, or wait there to swap. False stops waiting. */
+    switchTeam: (wants: boolean) => request('switch_team', { wants }),
     chooseCategories,
     /** Sends any waiting ticks first. Otherwise the match would start without them. */
     async startGame(): Promise<ActionResult> {

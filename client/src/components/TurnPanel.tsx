@@ -5,6 +5,7 @@ import { lastSeconds } from '../scene/moon.ts';
 import { isTaken } from './Flight.tsx';
 import { findLeaveWarning, LeaveButton } from './LeaveButton.tsx';
 import { SoundButton } from './SoundButton.tsx';
+import { modeOf, picksOfBuild, teamOf } from './teams.ts';
 
 type TurnPanelProps = {
   state: RoomState;
@@ -21,13 +22,15 @@ type TurnPanelProps = {
  */
 const whenShort = 'tablet:max-desktop:[@container(height<300px)]:sr-only';
 
-/** The last card of the match is flying, and the vote comes next. */
-function LastPick() {
+/** The last card of the match is flying, and the vote or the results come next. */
+function LastPick({ hasVote }: { hasVote: boolean }) {
   return (
     <section aria-label="Turn" className="bg-card px-3 py-2.5 tablet:max-desktop:p-6 short:px-3 short:py-2 desktop:px-5 desktop:py-4">
       <div role="status">
         <h2 className="m-0 text-[21px] leading-[1.1] tablet:text-[28px] short:text-[20px]">Last card taken</h2>
-        <p className="mt-1 text-[14px] leading-tight tablet:text-[16px] short:text-[14px]">Now, who do you think won?</p>
+        <p className="mt-1 text-[14px] leading-tight tablet:text-[16px] short:text-[14px]">
+          {hasVote ? 'Now, who do you think won?' : 'The results come next.'}
+        </p>
       </div>
     </section>
   );
@@ -44,20 +47,24 @@ function PausedText({ username }: { username: string }) {
 
 /** Whose turn it is, and how long it still takes. */
 export function TurnPanel({ state, turn, myId, heading }: TurnPanelProps) {
-  const { isConnected } = useRoom();
+  const { isConnected, config } = useRoom();
   const seconds = useSecondsLeft(turn.remainingMs, !turn.paused);
   const isEnding = isConnected && seconds <= lastSeconds;
 
   const username = state.players.find(({ playerId }) => playerId === turn.playerId)?.username ?? '';
   const isMine = turn.playerId === myId;
   const isLong = !isMine && username.length > 10;
-  const myPicks = state.selections.filter(({ playerId }) => playerId === myId).length;
+  // In a Team duel, your team's build.
+  const myPicks = picksOfBuild(state, myId).length;
+  const hasTeam = teamOf(state, myId) !== null;
 
-  if (isTaken(state, turn)) return <LastPick />;
+  if (isTaken(state, turn)) return <LastPick hasVote={modeOf(config, state.settings.mode)?.hasVote ?? true} />;
 
   function describe(): string {
     if (isMine) return `Take one attribute from ${turn.character.name}.`;
-    if (myPicks === state.attributes.length) return 'You have picked everything. Wait here for the results.';
+    if (myPicks === state.attributes.length) {
+      return hasTeam ? 'Your team has picked everything. Wait here for the results.' : 'You have picked everything. Wait here for the results.';
+    }
     return `From ${turn.character.name}.`;
   }
 

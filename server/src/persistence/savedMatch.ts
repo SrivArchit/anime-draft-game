@@ -3,6 +3,7 @@
 // It holds private ratings, weights and token hashes. It is never sent to a
 // player and never logged.
 
+import { modeKeySchema, teamSchema } from '@anime-draft/shared';
 import { z } from 'zod';
 import { lobbyOptions, timing } from '../config/game.ts';
 import { findPlayer, hasFullProfile, type DraftCharacter, type Match } from '../domain/match.ts';
@@ -21,7 +22,13 @@ const numberPerAttribute = z.record(text, wholeNumber);
 // Matches saved before characters had titles can still be restored.
 const characterFields = { characterId: text, name: text, title: z.string().default(''), anime: text, imageUrl: text };
 
-const settingsSchema = z.strictObject({ maxPlayers: positiveNumber, turnSeconds: positiveNumber, animeCategories: z.array(text) });
+// Matches saved before there were modes are Normal, and their players have no team.
+const settingsSchema = z.strictObject({
+  mode: modeKeySchema.default('normal'),
+  maxPlayers: positiveNumber,
+  turnSeconds: positiveNumber,
+  animeCategories: z.array(text),
+});
 
 const savedMatchFields = z.strictObject({
   _id: text,
@@ -51,6 +58,7 @@ const savedMatchFields = z.strictObject({
         status: z.enum(['active', 'forfeited']),
         tokenHash: text,
         forfeitedAt: z.date().nullable(),
+        team: teamSchema.nullable().default(null),
       }),
     )
     .min(2),
@@ -88,6 +96,20 @@ const savedMatchFields = z.strictObject({
       weakestAttribute: text.nullable(),
     }),
   ),
+  // Each team's result, best first. Null in a mode without teams.
+  teamResults: z
+    .array(
+      z.strictObject({
+        team: teamSchema,
+        playerIds: z.array(text),
+        rank: positiveNumber.nullable(),
+        score: wholeNumber.nullable(),
+        bestAttribute: text.nullable(),
+        weakestAttribute: text.nullable(),
+      }),
+    )
+    .nullable()
+    .default(null),
 
   startedAt: z.date(),
   updatedAt: z.date(),
@@ -162,6 +184,7 @@ export function buildSavedMatch(room: Room, now: number): SavedMatch {
     matchNumber: room.matchNumber,
     hostId: room.hostId,
     settings: {
+      mode: settings.mode,
       maxPlayers: settings.maxPlayers,
       turnSeconds: settings.turnSeconds,
       animeCategories: [...settings.animeCategories],
@@ -171,11 +194,11 @@ export function buildSavedMatch(room: Room, now: number): SavedMatch {
     poolSize: match.poolSize,
     deck: [...match.deck],
     recentlyDealt: [...match.recentlyDealt],
-    players: match.players.map(({ playerId, seat, status, forfeitedAt }) => {
+    players: match.players.map(({ playerId, seat, status, forfeitedAt, team }) => {
       const player = room.players[seat];
       if (player?.playerId !== playerId) throw new SavedMatchError('The room and the match disagree about a seat.');
       const { username, tokenHash } = player;
-      return { playerId, username, seat, status, tokenHash, forfeitedAt: toDate(forfeitedAt) };
+      return { playerId, username, seat, status, tokenHash, forfeitedAt: toDate(forfeitedAt), team };
     }),
     turn: match.turn && {
       turnId: match.turn.turnId,
@@ -207,6 +230,15 @@ export function buildSavedMatch(room: Room, now: number): SavedMatch {
       bestAttribute,
       weakestAttribute,
     })),
+    teamResults:
+      match.results?.teams?.map(({ team, playerIds, rank, score, bestAttribute, weakestAttribute }) => ({
+        team,
+        playerIds: [...playerIds],
+        rank,
+        score,
+        bestAttribute,
+        weakestAttribute,
+      })) ?? null,
     startedAt: new Date(matchStartedAt),
     updatedAt: new Date(now),
     completedAt: toDate(matchEndedAt),
@@ -214,6 +246,7 @@ export function buildSavedMatch(room: Room, now: number): SavedMatch {
     rematch: rematch && {
       readyIds: [...rematch.readyIds],
       settings: {
+        mode: rematch.settings.mode,
         maxPlayers: rematch.settings.maxPlayers,
         turnSeconds: rematch.settings.turnSeconds,
         animeCategories: [...rematch.settings.animeCategories],
@@ -242,6 +275,7 @@ export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): 
   const pool = findPool(record, catalogue);
   const inPool = new Set(pool.map(({ slug }) => slug));
   const match: Match = {
+    mode: record.settings.mode,
     status: record.status,
     turnMs,
     attributes: record.attributes,
@@ -253,13 +287,14 @@ export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): 
     // and one added since then joins the next deck.
     deck: record.deck.filter((id) => inPool.has(id)),
     recentlyDealt: record.recentlyDealt,
-    players: record.players.map(({ playerId, seat, status, forfeitedAt }) => ({
+    players: record.players.map(({ playerId, seat, status, forfeitedAt, team }) => ({
       playerId,
       seat,
       status,
       connection: 'offline',
       graceEndsAt: null,
       forfeitedAt: forfeitedAt?.getTime() ?? null,
+      team,
     })),
     turn: turn && {
       turnId: turn.turnId,
@@ -282,6 +317,7 @@ export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): 
       endReason: record.endReason,
       winnerIds: record.winnerIds,
       ranking: record.results,
+      teams: record.teamResults,
     },
   };
 
@@ -297,7 +333,7 @@ export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): 
     version: record.version,
     hostId: record.hostId,
     settings: record.settings,
-    players: record.players.map(({ playerId, username, tokenHash }) => ({ playerId, username, tokenHash, graceEndsAt: null })),
+    players: record.players.map(({ playerId, username, tokenHash, team }) => ({ playerId, username, tokenHash, graceEndsAt: null, team, wantsToSwitch: false })),
     match,
     matchNumber: record.matchNumber,
     gameId: record._id,
