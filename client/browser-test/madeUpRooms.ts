@@ -26,7 +26,8 @@ export type Screen = {
     | 'open how to play'
     | 'choose a player'
     | 'change the rematch'
-    | 'flag a card';
+    | 'flag a card'
+    | 'open a card';
 };
 
 export const roomCode = 'K7MPQ2';
@@ -47,15 +48,17 @@ export function makeConfig(count: number): PublicConfig {
     attributes: real.slice(0, count),
     animeCategories: anime.map((name) => ({ key: name.toLowerCase().replaceAll(' ', '-'), name, characterCount: 24 })),
     // The server's own list, as /api/config sends it.
-    modes: modes.map(({ key, name, description, seats, players, hasTeams, hasVote }) => ({
+    modes: modes.map(({ key, name, description, seats, fillsEverySeat, players, hasVote, minPool, cards }) => ({
       key,
       name,
       description,
-      seats,
+      seats: [...seats],
+      fillsEverySeat,
       minPlayers: players.min,
       maxPlayers: players.max,
-      hasTeams,
       hasVote,
+      minPool,
+      lookSeconds: cards.from === 'open' ? cards.lookSeconds : null,
     })),
     lobbyOptions,
     reconnectSeconds: timing.graceMs / 1_000,
@@ -80,6 +83,25 @@ const characters = [
   imageUrl: `https://res.cloudinary.com/demo/image/upload/c_limit,w_480/f_auto,q_auto/v1/${name === 'Missing Picture' ? 'missing' : index}`,
 }));
 const character = (index: number) => characters[index % characters.length]!;
+
+/** A Mega draft's 30 open cards, sorted by anime and then name, as the server sends them. */
+const openCards: RoomState['selections'][number]['character'][] = [
+  ...characters,
+  ...[
+    ['Itachi Uchiha', 'Naruto'], ['Kakashi Hatake', 'Naruto'], ['Roronoa Zoro', 'One Piece'], ['Sanji', 'One Piece'],
+    ['Ichigo Kurosaki', 'Bleach'], ['Rukia Kuchiki', 'Bleach'], ['Levi Ackerman', 'Attack on Titan'], ['Mikasa Ackerman', 'Attack on Titan'],
+    ['Gon Freecss', 'Hunter x Hunter'], ['Killua Zoldyck', 'Hunter x Hunter'], ['Goku', 'Dragon Ball'], ['Vegeta', 'Dragon Ball'],
+    ['Satoru Gojo', 'Jujutsu Kaisen'], ['Ryomen Sukuna', 'Jujutsu Kaisen'], ['Tanjiro Kamado', 'Demon Slayer'], ['Nezuko Kamado', 'Demon Slayer'],
+    ['Sung Jinwoo', 'Solo Leveling'], ['Edward Elric', 'Fullmetal Alchemist'], ['Alphonse Elric', 'Fullmetal Alchemist'], ['All Might', 'My Hero Academia'],
+    ['Izuku Midoriya', 'My Hero Academia'], ['Saitama', 'One Punch Man'], ['Genos', 'One Punch Man'], ['Light Yagami', 'Death Note'],
+  ].map(([name = '', anime = ''], index) => ({
+    characterId: `made-up-${characters.length + index}`,
+    name,
+    title: index % 3 === 0 ? 'A Title Long Enough to Wrap' : '',
+    anime,
+    imageUrl: `https://res.cloudinary.com/demo/image/upload/c_limit,w_480/f_auto,q_auto/v1/${characters.length + index}`,
+  })),
+].sort((a, b) => a.anime.localeCompare(b.anime, 'en') || a.name.localeCompare(b.name, 'en'));
 
 /** What /api/showcase returns, with enough for 7 cards and others to change to. */
 export function makeShowcase(count = 12): Showcase {
@@ -126,6 +148,8 @@ export function makeScreens(count: number): Screen[] {
     attributes,
     players,
     turn: null,
+    openCards: null,
+    look: null,
     selections: [],
     results: null,
     rematch: null,
@@ -146,6 +170,7 @@ export function makeScreens(count: number): Screen[] {
       paused,
       suggesterIds: [],
       suggestion: null,
+      suggestedCard: null,
     };
     return { ...base, status: 'in_progress', selections, turn, ...changes };
   }
@@ -243,6 +268,7 @@ export function makeScreens(count: number): Screen[] {
       paused: false,
       suggesterIds: roster.filter((player) => player.team === team && player.playerId !== playerId && player.status === 'active').map((player) => player.playerId),
       suggestion: suggester ? { playerId: suggester, attributeKey: availableAttributes[1] ?? availableAttributes[0] ?? '' } : null,
+      suggestedCard: null,
     };
     return { ...duel, status: 'in_progress', selections, turn, ...changes };
   }
@@ -271,6 +297,85 @@ export function makeScreens(count: number): Screen[] {
     };
   }
   const drawn = duelResults().results!.teams!.map((team) => ({ ...team, rank: 1, score: 7342 }));
+
+  // --- Mega draft: 1 against 1 is Archit and Kabir, 2 against 2 has the Team duel's teams ----
+  const megaSettings = { ...base.settings, mode: 'mega-draft' as const, maxPlayers: 2, turnSeconds: 20 };
+  const megaTeamSettings = { ...megaSettings, maxPlayers: 4 };
+  const mega: RoomState = { ...base, settings: megaSettings, players: players.slice(0, 2) };
+  const megaTeams: RoomState = { ...base, settings: megaTeamSettings, players: teamPlayers };
+  /** This many turns. The sides take turns, and each takes cards from all over the grid. */
+  function megaPicks(turns: number, order: string[]): RoomState['selections'] {
+    return Array.from({ length: turns }, (_, turn) => {
+      const side = turn % 2;
+      const nth = Math.floor(turn / 2);
+      return {
+        turnId: turn + 1,
+        playerId: order[turn % order.length]!,
+        attributeKey: keys[(nth * (count % 3 === 0 ? 1 : 3) + side * 5) % count]!,
+        character: openCards[(turn * 7) % openCards.length]!,
+        source: turn === 3 ? 'auto' : 'manual',
+      };
+    });
+  }
+  const megaOrder = [me, kabir];
+  /** A Mega draft in progress, at the turn after these picks. suggester: the teammate who suggests a card. */
+  function megaDraft(room: RoomState, order: string[], picksMade: number, remainingMs: number, changes: Partial<RoomState> = {}, suggester?: string): RoomState {
+    const selections = megaPicks(picksMade, order);
+    const playerId = order[picksMade % order.length]!;
+    const roster = changes.players ?? room.players;
+    const team = roster.find((player) => player.playerId === playerId)?.team ?? null;
+    const builders = team === null ? [playerId] : roster.filter((player) => player.team === team).map((player) => player.playerId);
+    const filled = selections.filter((pick) => builders.includes(pick.playerId)).map(({ attributeKey }) => attributeKey);
+    const taken = selections.map(({ character: card }) => card.characterId);
+    const free = openCards.filter(({ characterId }) => !taken.includes(characterId));
+    const suggesterIds = builders.filter((id) => id !== playerId && roster.find((player) => player.playerId === id)?.status === 'active');
+    const turn = {
+      turnId: picksMade + 1,
+      playerId,
+      character: null,
+      availableAttributes: keys.filter((key) => !filled.includes(key)),
+      remainingMs,
+      paused: changes.players?.some((player) => player.playerId === playerId && player.connection !== 'connected') ?? false,
+      suggesterIds,
+      suggestion: null,
+      suggestedCard: suggester ? { playerId: suggester, characterId: free[5]!.characterId } : null,
+    };
+    return { ...room, status: 'in_progress', openCards, selections, turn, ...changes };
+  }
+  /** Everyone looks at the cards. */
+  const megaLook = (room: RoomState, starterId: string): RoomState => ({ ...room, status: 'in_progress', openCards, look: { remainingMs: 11_900, starterId } });
+  /** A finished 1 against 1 that Archit won. */
+  const megaResults: RoomState = {
+    ...mega,
+    status: 'finished',
+    openCards,
+    selections: megaPicks(2 * count, megaOrder),
+    results: {
+      endReason: 'completed',
+      winnerIds: [me],
+      ranking: [
+        { playerId: me, rank: 1, score: 7342, bestAttribute: keys[6] ?? null, weakestAttribute: keys[2] ?? null },
+        { playerId: kabir, rank: 2, score: 7018, bestAttribute: keys[1] ?? null, weakestAttribute: keys[4] ?? null },
+      ],
+      teams: null,
+    },
+    rematch: { readyIds: [kabir], settings: megaSettings, modes: ['mega-draft', 'normal'], teams: null },
+  };
+  /** A finished 2 against 2 that Team 1 won. next changes the rematch. */
+  function megaTeamResults(changes: Partial<RoomState> = {}, next: Partial<NonNullable<RoomState['rematch']>> = {}): RoomState {
+    const { results: duelEnd } = duelResults();
+    return {
+      ...megaTeams,
+      status: 'finished',
+      openCards,
+      selections: megaPicks(2 * count, duelOrder),
+      results: duelEnd,
+      rematch: { readyIds: [], settings: megaTeamSettings, modes: ['mega-draft', 'normal', 'team-duel'], teams: nextTeams, ...next },
+      ...changes,
+    };
+  }
+  /** The other team has left the results page, so a rematch can only be 1 against 1. */
+  const otherTeamLeft = teamPlayers.map((player) => (player.team === 2 ? { ...player, connection: 'offline' as const } : player));
 
   const screens: Screen[] = [
     { name: 'landing', everyCount: true },
@@ -418,6 +523,35 @@ export function makeScreens(count: number): Screen[] {
         players: teamPlayers.map((player) => (player.team === 2 ? { ...player, status: 'forfeited', connection: 'offline' } : player)),
         selections: duelPicks(6),
       },
+    },
+    // Mega draft
+    { name: 'lobby-mega-host', myId: me, state: mega },
+    { name: 'lobby-mega-teams', myId: me, state: { ...megaTeams, players: teamPlayers.slice(0, 3) } },
+    { name: 'lobby-mega-few-anime', myId: me, state: { ...mega, settings: { ...megaSettings, animeCategories: ['naruto'] } } },
+    { name: 'mega-look', myId: me, state: megaLook(mega, kabir) },
+    { name: 'mega-look-team', myId: me, state: megaLook(megaTeams, kabir) },
+    { name: 'mega-your-turn', everyCount: true, myId: me, state: megaDraft(mega, megaOrder, 6, 14_900) },
+    { name: 'mega-friend', myId: me, state: megaDraft(mega, megaOrder, 7, 9_900) },
+    { name: 'mega-last-seconds', myId: me, state: megaDraft(mega, megaOrder, 10, 2_400) },
+    { name: 'mega-card', myId: me, state: megaDraft(mega, megaOrder, 6, 14_900), then: 'open a card' },
+    { name: 'mega-friend-card', myId: me, state: megaDraft(mega, megaOrder, 7, 9_900), then: 'open a card' },
+    {
+      name: 'mega-paused',
+      myId: me,
+      state: megaDraft(mega, megaOrder, 7, 6_000, { players: mega.players.map((player) => (player.playerId === kabir ? { ...player, connection: 'reconnecting', graceRemainingMs: 7_900 } : player)) }),
+    },
+    { name: 'mega-team-your-turn', everyCount: true, myId: me, state: megaDraft(megaTeams, duelOrder, 8, 14_900, {}, kabir) },
+    { name: 'mega-team-teammate', myId: me, state: megaDraft(megaTeams, duelOrder, 10, 12_900, {}, me) },
+    { name: 'mega-team-teammate-card', myId: me, state: megaDraft(megaTeams, duelOrder, 10, 12_900), then: 'open a card' },
+    { name: 'mega-team-other', myId: me, state: megaDraft(megaTeams, duelOrder, 9, 8_900, {}, mei) },
+    { name: 'results-mega-win', myId: me, state: megaResults },
+    { name: 'results-mega-team', myId: me, state: megaTeamResults() },
+    { name: 'results-mega-shrink', myId: me, state: megaTeamResults({ players: otherTeamLeft }, { modes: ['mega-draft', 'normal'], teams: nextTeams.filter(({ team }) => team === 1) }) },
+    {
+      name: 'results-mega-shrink-settings',
+      myId: me,
+      state: megaTeamResults({ players: otherTeamLeft }, { modes: ['mega-draft', 'normal'], teams: nextTeams.filter(({ team }) => team === 1) }),
+      then: 'change the rematch',
     },
     {
       name: 'results-abandoned',

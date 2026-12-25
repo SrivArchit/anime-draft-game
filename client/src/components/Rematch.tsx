@@ -5,7 +5,7 @@ import { useMedia } from '../scene/useMedia.ts';
 import { ActionButton } from './ActionButton.tsx';
 import { Dialog, panelHeading } from './Dialog.tsx';
 import { LeaveButton } from './LeaveButton.tsx';
-import { HostSettings, ModeChoice, modeOptions } from './LobbySettings.tsx';
+import { HostSettings, ModeChoice, modeOptions, seatsName } from './LobbySettings.tsx';
 import { LinkButton } from './LinkButton.tsx';
 import { Problem } from './Problem.tsx';
 import { modeOf, teams as teamNumbers, type Team } from './teams.ts';
@@ -26,11 +26,13 @@ type RematchProps = {
 
 /**
  * What the page shows about the rematch, read from room_state. The mode in /api/config
- * says how many players a match needs: 2 in Normal, all 4 in a Team duel.
+ * says how many players a match needs: 2 in Normal, all 4 in a Team duel. A mode that
+ * fills every seat, such as a Mega draft, needs as many as the next match has seats.
  */
 export function readRematch({ rematch, players, hostId, settings }: RoomState, myId: string, config: PublicConfig | null) {
-  const mode = modeOf(config, (rematch?.settings ?? settings).mode);
-  const minPlayers = mode?.minPlayers ?? 2;
+  const next = rematch?.settings ?? settings;
+  const mode = modeOf(config, next.mode);
+  const minPlayers = mode?.fillsEverySeat ? next.maxPlayers : (mode?.minPlayers ?? 2);
   const readyIds = rematch?.readyIds ?? [];
   // Players in the ranking whose place is still held. Someone away for too long is offline.
   const hereIds = players
@@ -41,6 +43,8 @@ export function readRematch({ rematch, players, hostId, settings }: RoomState, m
   const isHost = hostId === myId;
   // The other modes the host may choose now. The server works them out.
   const otherModes = (rematch?.modes ?? []).slice(1).map((key) => modeOf(config, key)?.name ?? '');
+  // A Mega draft of 2 against 2 with only 2 players here can become 1 against 1.
+  const smaller = mode?.fillsEverySeat && hereIds.length < minPlayers && mode.seats.includes(hereIds.length) ? seatsName(hereIds.length, true) : null;
   return {
     readyIds,
     isReady,
@@ -52,6 +56,7 @@ export function readRematch({ rematch, players, hostId, settings }: RoomState, m
     minPlayers,
     modeName: mode?.name ?? '',
     otherModes,
+    smaller,
   };
 }
 
@@ -61,7 +66,7 @@ export function RematchStatus({ state, myId, nameOf, isLeftOut }: RematchProps) 
   const dialog = useRef<HTMLDialogElement>(null);
   const { rematch } = state;
   if (!rematch && !isLeftOut) return null;
-  const { readyIds, isReady, isHost, hasEnoughPlayers, canStart, missing, minPlayers, modeName, otherModes } = readRematch(state, myId, config);
+  const { readyIds, isReady, isHost, hasEnoughPlayers, canStart, missing, minPlayers, modeName, otherModes, smaller } = readRematch(state, myId, config);
   const hostName = nameOf(state.hostId);
   // With too few players for this mode, the host may still choose another.
   const canChange = hasEnoughPlayers || otherModes.length > 0;
@@ -70,7 +75,8 @@ export function RematchStatus({ state, myId, nameOf, isLeftOut }: RematchProps) 
   function describe(): Sentence[] {
     if (isLeftOut) return [{ text: 'The rematch started without you.' }];
     if (!hasEnoughPlayers && minPlayers > 2) {
-      const instead = isHost && otherModes[0] ? ` You can change it to ${otherModes[0]}.` : '';
+      const change = smaller ? ` You can make it ${smaller}.` : otherModes[0] ? ` You can change it to ${otherModes[0]}.` : '';
+      const instead = isHost ? change : '';
       return [{ text: `A ${modeName} rematch needs all ${minPlayers} players.${instead}` }];
     }
     if (!hasEnoughPlayers) return [{ text: 'Nobody else is here for a rematch.' }];
@@ -289,10 +295,13 @@ function Short({ short, long }: { short: string; long: string }) {
 /**
  * "15-second turns, all anime", or with the names of up to three anime. The mode is named
  * only when the host has changed it from the one just played: "Normal, 15-second turns, …".
+ * A mode with a choice of sides names them too: "1 against 1, 20-second turns, …".
  */
-function describeSettings({ mode, turnSeconds, animeCategories }: RoomState['settings'], config: PublicConfig, played: string): string {
+function describeSettings({ mode, maxPlayers, turnSeconds, animeCategories }: RoomState['settings'], config: PublicConfig, played: string): string {
   const names = config.animeCategories.filter(({ key }) => animeCategories.includes(key)).map(({ name }) => name);
-  const turns = mode === played ? `${turnSeconds}-second turns` : `${modeOf(config, mode)?.name ?? ''}, ${turnSeconds}-second turns`;
+  const next = modeOf(config, mode);
+  const sides = next?.fillsEverySeat && next.seats.length > 1 ? seatsName(maxPlayers, true) : null;
+  const turns = [mode === played ? null : (next?.name ?? ''), sides, `${turnSeconds}-second turns`].filter(Boolean).join(', ');
   if (names.length === config.animeCategories.length) return `${turns}, all anime`;
   if (names.length <= 3) return `${turns}, ${names.join(', ')}`;
   return `${turns}, ${names.slice(0, 2).join(', ')} and ${names.length - 2} more`;

@@ -297,6 +297,10 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     pick: (turnId: number, attributeKey: string) => request('select_attribute', { turnId, attributeKey }),
     /** In a Team duel, while your teammate picks: suggest a free attribute, or null to take it back. */
     suggest: (turnId: number, attributeKey: string | null) => request('suggest_attribute', { turnId, attributeKey }),
+    /** In a Mega draft: one of the open cards, into one of your free attributes. */
+    takeCard: (turnId: number, characterId: string, attributeKey: string) => request('take_card', { turnId, characterId, attributeKey }),
+    /** In a Mega draft of 2 against 2, while your teammate picks: suggest an open card, or null to take it back. */
+    suggestCard: (turnId: number, characterId: string | null) => request('suggest_card', { turnId, characterId }),
     /** Play again, or undo it. */
     setReady: (ready: boolean) => request('set_rematch_ready', { ready }),
     /** Sends any waiting ticks first, as startGame does. */

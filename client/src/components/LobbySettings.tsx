@@ -93,11 +93,24 @@ export function ModeChoice({
   );
 }
 
-/** The lobby's settings, or on the results page the rematch's, which keep their seat count. */
-export function HostSettings({
-  state: { settings: matchSettings, players, rematch },
-  config,
-}: Props) {
+/**
+ * Players still here for a rematch: in the ranking, with their place still held. The
+ * server counts the same, and a mode that fills every seat gets exactly this many.
+ */
+export const playersHere = ({ players }: RoomState): number =>
+  players.filter(({ status, connection }) => status === "active" && connection !== "offline").length;
+
+/** "3", or in a mode of two sides "2 against 2". */
+export function seatsName(seats: number, fillsEverySeat: boolean): string {
+  return fillsEverySeat ? `${seats / 2} against ${seats / 2}` : String(seats);
+}
+
+/**
+ * The lobby's settings, or on the results page the rematch's. A rematch keeps its seat
+ * count, except that a mode of two sides can shrink to the players still here.
+ */
+export function HostSettings({ state, config }: Props) {
+  const { settings: matchSettings, players, rematch } = state;
   const {
     isConnected,
     changeSettings,
@@ -110,8 +123,15 @@ export function HostSettings({
   const { lobbyOptions, animeCategories } = config;
   const chosen = chosenCategories ?? settings.animeCategories;
   const allKeys = animeCategories.map(({ key }) => key);
-  // A Team duel always has 4 seats.
-  const hasFixedSeats = Boolean(modeOf(config, settings.mode)?.seats);
+  const mode = modeOf(config, settings.mode);
+  // A Team duel always has 4 seats. A Mega draft has 2 or 4, never 3.
+  const seatOptions = mode?.seats ?? lobbyOptions.maxPlayers;
+  const fillsEverySeat = mode?.fillsEverySeat ?? false;
+  // On the results page, a mode of two sides can only take as many seats as there are players here.
+  const canChooseSeats = seatOptions.length > 1 && (!rematch || fillsEverySeat);
+  const isSeatsAllowed = (seats: number) => isConnected && (rematch ? seats === playersHere(state) : seats >= players.length);
+  const minPool = mode?.minPool ?? lobbyOptions.minPoolSize;
+  const chosenCount = animeCategories.filter(({ key }) => chosen.includes(key)).reduce((sum, { characterCount }) => sum + characterCount, 0);
 
   const toggle = (key: string) =>
     chooseCategories(
@@ -123,12 +143,13 @@ export function HostSettings({
   return (
     <div className="grid gap-3">
       <div className="flex flex-wrap gap-x-10 gap-y-3">
-        {!rematch && !hasFixedSeats && (
+        {canChooseSeats && (
           <Choice
-            label="Seats"
-            options={lobbyOptions.maxPlayers}
+            label={fillsEverySeat ? "Players" : "Seats"}
+            options={seatOptions}
+            nameOf={(seats) => seatsName(seats, fillsEverySeat)}
             value={settings.maxPlayers}
-            isAllowed={(seats) => isConnected && seats >= players.length}
+            isAllowed={isSeatsAllowed}
             onChoose={(maxPlayers) =>
               void run(() => changeSettings({ maxPlayers }))
             }
@@ -182,10 +203,14 @@ export function HostSettings({
             <p role="status" className="mt-1 text-[14px] text-highlight">
               Choose at least one anime.
             </p>
+          ) : chosenCount < minPool ? (
+            <p role="status" className="mt-1 text-[14px] text-highlight">
+              {mode?.name ?? "This mode"} needs at least {minPool} characters.
+              Tick more anime.
+            </p>
           ) : (
             <p className="mt-1 text-[14px] text-text-2">
-              The numbers are characters. A match needs at least{" "}
-              {lobbyOptions.minPoolSize}.
+              The numbers are characters. A match needs at least {minPool}.
             </p>
           )}
           <Problem text={categoryProblem} />
@@ -199,6 +224,8 @@ type ChoiceProps = {
   label: string;
   /** Short on the page, such as "15 s". A screen reader says the whole word. */
   unit?: string;
+  /** A name in place of the number, such as "1 against 1". */
+  nameOf?: (option: number) => string;
   options: number[];
   value: number;
   isAllowed: (option: number) => boolean;
@@ -209,6 +236,7 @@ type ChoiceProps = {
 function Choice({
   label,
   unit,
+  nameOf,
   options,
   value,
   isAllowed,
@@ -226,13 +254,15 @@ function Choice({
             <input
               type="radio"
               name={id}
-              aria-label={unit ? `${option} ${unit}` : String(option)}
+              aria-label={
+                nameOf ? nameOf(option) : unit ? `${option} ${unit}` : String(option)
+              }
               checked={option === value}
               disabled={!isAllowed(option)}
               onChange={() => onChoose(option)}
               className={segmentInput}
             />
-            {option}
+            {nameOf ? nameOf(option) : option}
             {unit && ` ${unit.charAt(0)}`}
           </label>
         ))}
@@ -269,8 +299,9 @@ export function SettingsList({ state: { settings }, config }: Props) {
   const names = config.animeCategories.filter(({ key }) =>
     settings.animeCategories.includes(key),
   );
+  const fillsEverySeat = modeOf(config, settings.mode)?.fillsEverySeat ?? false;
   const lines = [
-    ["Seats", settings.maxPlayers],
+    [fillsEverySeat ? "Players" : "Seats", seatsName(settings.maxPlayers, fillsEverySeat)],
     ["Turn time", `${settings.turnSeconds} seconds`],
     ["Anime", names.map(({ name }) => name).join(", ")],
   ] as const;

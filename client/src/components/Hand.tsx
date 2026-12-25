@@ -1,6 +1,7 @@
 import type { RoomState } from '@anime-draft/shared';
 import { useLayoutEffect, useRef, type CSSProperties, type RefObject } from 'react';
 import { useRoom } from '../room/useRoom.ts';
+import type { Character } from './CharacterCard.tsx';
 import { landingMark } from './Flight.tsx';
 import { PlayerStatus } from './PlayerStatus.tsx';
 import { Problem } from './Problem.tsx';
@@ -10,8 +11,14 @@ import { useAction } from './useAction.ts';
 
 type HandProps = {
   state: RoomState;
-  turn: NonNullable<RoomState['turn']>;
+  /** Null while everyone looks at a Mega draft's cards. */
+  turn: RoomState['turn'];
   myId: string;
+  /**
+   * What a free slot takes on your turn: the card this turn dealt, or in a Mega draft on a
+   * laptop the open card you chose. Null: the slots only show the build.
+   */
+  card: Character | null;
   kanjiOf: (key: string) => string;
   /** Takes the focus when the buttons go away with the turn. */
   nextFocus: RefObject<HTMLElement | null>;
@@ -21,22 +28,26 @@ type HandProps = {
  * Your own build along the bottom: one slot for each attribute. On your turn, the open ones
  * are buttons. In a Team duel it is your team's build, and each card says who placed it.
  * While your teammate picks, the open ones are buttons to suggest one to them.
+ * In a Mega draft they are buttons only once you have chosen one of the open cards.
  */
-export function Hand({ state, turn, myId, kanjiOf, nextFocus }: HandProps) {
-  const { isConnected, pick, suggest } = useRoom();
+export function Hand({ state, turn, myId, card, kanjiOf, nextFocus }: HandProps) {
+  const { isConnected, pick, takeCard, suggest } = useRoom();
   const { problem, run } = useAction();
   const section = useRef<HTMLElement>(null);
-  const isMyTurn = turn.playerId === myId;
+  const isMyTurn = turn !== null && turn.playerId === myId;
+  // A button only sends this while its turn is on the page.
+  const turnId = turn?.turnId ?? 0;
   const myTeam = teamOf(state, myId);
   const picks = picksOfBuild(state, myId);
   const placerOf = (playerId: string) =>
     myTeam === null ? undefined : playerId === myId ? 'You' : state.players.find((player) => player.playerId === playerId)?.username;
   const landing = buildKey(state, myId);
-  const title = isMyTurn ? 'Pick one attribute' : myTeam === null ? 'Your build' : 'Your team’s build';
+  const title = isMyTurn && card ? 'Pick one attribute' : myTeam === null ? 'Your build' : 'Your team’s build';
   // The server says who may suggest. The suggestion is on this build only if its player is in your team.
-  const canSuggest = turn.suggesterIds.includes(myId);
-  const { suggestion } = turn;
-  const isOnMyBuild = myTeam !== null && teamOf(state, turn.playerId) === myTeam;
+  // In a Mega draft a teammate suggests one of the open cards instead, and the cards show it.
+  const canSuggest = turn !== null && turn.suggesterIds.includes(myId) && state.openCards === null;
+  const suggestion = turn?.suggestion ?? null;
+  const isOnMyBuild = turn !== null && myTeam !== null && teamOf(state, turn.playerId) === myTeam;
   const suggester = suggestion && isOnMyBuild ? (suggestion.playerId === myId ? 'You' : (state.players.find(({ playerId }) => playerId === suggestion.playerId)?.username ?? '')) : null;
 
   // A keyboard user whose button went away would start again at the top of the page.
@@ -49,6 +60,9 @@ export function Hand({ state, turn, myId, kanjiOf, nextFocus }: HandProps) {
 
   const count = state.attributes.length;
   const columns: CSSProperties & Record<'--all' | '--half', number> = { '--all': count, '--half': Math.ceil(count / 2) };
+  // A Mega draft's open card goes in the same request as its attribute.
+  const take = (character: Character, key: string) => (state.openCards ? takeCard(turnId, character.characterId, key) : pick(turnId, key));
+  const available = turn?.availableAttributes ?? [];
 
   return (
     <section ref={section} aria-label={title} className="relative flex h-full flex-col">
@@ -61,13 +75,14 @@ export function Hand({ state, turn, myId, kanjiOf, nextFocus }: HandProps) {
       >
         {state.attributes.map(({ key, name, description }) => {
           const taken = picks.find(({ attributeKey }) => attributeKey === key);
-          const isOpen = isMyTurn && turn.availableAttributes.includes(key);
-          const isSuggestable = canSuggest && turn.availableAttributes.includes(key);
+          const isFree = isMyTurn && available.includes(key);
+          const isOpen = isFree && card !== null;
+          const isSuggestable = canSuggest && available.includes(key);
           const isSuggested = suggester !== null && suggestion?.attributeKey === key;
           return (
             <li key={key} data-landing={landingMark(landing, key)} className="[container-type:size]">
               {taken && <FilledSlot name={name} pick={taken} className="border-line" placer={placerOf(taken.playerId)} />}
-              {!taken && isOpen && (
+              {!taken && isOpen && card && (
                 // These stay active at 0 seconds, because the server still accepts a pick for a moment.
                 <button
                   type="button"
@@ -75,7 +90,7 @@ export function Hand({ state, turn, myId, kanjiOf, nextFocus }: HandProps) {
                   aria-label={name}
                   aria-describedby={isSuggested ? `about-${key} tip-${key}` : `about-${key}`}
                   disabled={!isConnected}
-                  onClick={() => void run(() => pick(turn.turnId, key))}
+                  onClick={() => void run(() => take(card, key))}
                   className={`${slot} group relative m-0 size-full cursor-pointer rounded-none ${isSuggested ? 'border-highlight' : 'border-purple'} bg-card text-text transition-transform duration-150 disabled:cursor-not-allowed enabled:hover:-translate-y-2 enabled:focus-visible:-translate-y-2 enabled:active:-translate-y-2 motion-reduce:transition-none desktop:enabled:hover:-translate-y-[18px] desktop:enabled:focus-visible:-translate-y-[18px]`}
                 >
                   {isSuggested && <Tip id={`tip-${key}`} suggester={suggester} />}
@@ -89,7 +104,7 @@ export function Hand({ state, turn, myId, kanjiOf, nextFocus }: HandProps) {
                     aria-hidden
                     className={`${slot} absolute -inset-[1.5px] border-highlight bg-highlight text-bg opacity-0 transition-opacity duration-150 group-enabled:group-hover:opacity-100 group-enabled:group-focus-visible:opacity-100 group-enabled:group-active:opacity-100 motion-reduce:transition-none`}
                   >
-                    <SlotPicture character={turn.character} />
+                    <SlotPicture character={card} />
                     <span className={slotName}>{name}</span>
                     <span className={slotText}>Take this</span>
                   </span>
@@ -103,7 +118,7 @@ export function Hand({ state, turn, myId, kanjiOf, nextFocus }: HandProps) {
                   aria-pressed={isSuggested}
                   aria-describedby={`about-${key}`}
                   disabled={!isConnected}
-                  onClick={() => void run(() => suggest(turn.turnId, isSuggested ? null : key))}
+                  onClick={() => void run(() => suggest(turnId, isSuggested ? null : key))}
                   className={`${slot} relative m-0 size-full cursor-pointer rounded-none ${isSuggested ? 'border-highlight bg-card' : 'border-dashed border-purple bg-bg-2'} text-text disabled:cursor-not-allowed enabled:hover:border-solid enabled:hover:border-highlight enabled:focus-visible:border-solid enabled:focus-visible:border-highlight`}
                 >
                   {isSuggested && <Tip suggester={suggester} isHidden />}
@@ -115,9 +130,10 @@ export function Hand({ state, turn, myId, kanjiOf, nextFocus }: HandProps) {
                 </button>
               )}
               {!taken && !isOpen && !isSuggestable && (
-                <div className={`${slot} relative size-full ${isSuggested ? 'border-highlight' : 'border-mute'} bg-bg-2`}>
+                // Free on your turn, but you haven't chosen an open card yet.
+                <div className={`${slot} relative size-full ${isSuggested ? 'border-highlight bg-bg-2' : isFree ? 'border-purple bg-card' : 'border-mute bg-bg-2'}`}>
                   {isSuggested && <Tip suggester={suggester} />}
-                  <Kanji text={kanjiOf(key)} className="text-line" />
+                  <Kanji text={kanjiOf(key)} className={isFree ? 'text-highlight' : 'text-line'} />
                   <p className={`${slotName} ${kanjiSlotName}`}>{name}</p>
                   <p className={`${slotText} ${kanjiSlotText} text-text-2 max-tablet:hidden short:hidden`}>{description}</p>
                 </div>

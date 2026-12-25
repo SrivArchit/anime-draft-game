@@ -57,6 +57,20 @@ test('a turn has the start, every pick, the card and "your turn" only for its ow
   assert.equal(sounds(eventsIn(friend.state, friend.myId)).includes('your-turn'), false);
 });
 
+test('a Mega draft lays out its cards with one card-reveal, and its turns have none of their own', () => {
+  const look = room('mega-look');
+  assert.deepEqual(sounds(eventsIn(look.state, look.myId)), ['player-join', 'match-start', 'card-reveal']);
+  assert.ok(eventsIn(look.state, look.myId).some(({ key }) => key === 'match-1:cards'));
+
+  const mine = room('mega-your-turn');
+  const events = eventsIn(mine.state, mine.myId);
+  assert.equal(sounds(events).filter((sound) => sound === 'card-reveal').length, 1);
+  assert.deepEqual(events.at(-1), { key: `match-1:your-turn:${mine.state.turn!.turnId}`, sound: 'your-turn' });
+  // The same key from the look to the end, so a reload or the next turn never plays it again.
+  const results = room('results-mega-win');
+  assert.ok(eventsIn(results.state, results.myId).some(({ key, sound }) => key === 'match-1:cards' && sound === 'card-reveal'));
+});
+
 test('my own pick made by the timer sounds as time up', () => {
   const { state, myId } = room('draft-your-turn');
   const selections = state.selections.map((pick) => (pick.playerId === myId ? { ...pick, source: 'auto' as const } : pick));

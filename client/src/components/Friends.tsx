@@ -39,6 +39,21 @@ export function Friends({ state, myId, kanjiOf }: FriendsProps) {
   );
 }
 
+/**
+ * In a Mega draft below a laptop's width: your own build, or your team's, as one row like a
+ * friend's. The open cards take the room that the slots have in the other modes.
+ */
+export function OwnBuild({ state, myId, kanjiOf }: FriendsProps) {
+  const myTeam = teamOf(state, myId);
+  const builders = myTeam === null ? state.players.filter(({ playerId }) => playerId === myId) : playersOf(state, myTeam);
+  const name = myTeam === null ? 'Your build' : `Your team · ${namesOf(builders)}`;
+  return (
+    <div className="bg-card py-1.5 short:py-1">
+      <FriendRow state={state} row={{ key: buildKey(state, myId), name, builders, isTeam: myTeam !== null }} kanjiOf={kanjiOf} />
+    </div>
+  );
+}
+
 function FriendRow({ state, row, kanjiOf }: { state: RoomState; row: Row; kanjiOf: FriendsProps['kanjiOf'] }) {
   const { attributes, selections, turn } = state;
   const { name, builders, isTeam } = row;

@@ -88,6 +88,8 @@ async function open(window: BrowserContext, screen: Screen): Promise<Page> {
   if (screen.then === 'choose a player') await page.getByRole('button', { name: 'Kabir' }).click();
   if (screen.then === 'change the rematch') await page.getByRole('button', { name: 'Change' }).click();
   if (screen.then === 'flag a card') await page.locator('[aria-haspopup=dialog][aria-label*="feel wrong"]').nth(2).click();
+  // A free card: large in the middle on a laptop, in a panel elsewhere.
+  if (screen.then === 'open a card') await page.locator('section[aria-labelledby="open-cards-title"] button:not([aria-label*="taken by"])').nth(4).click();
   if (screen.then === 'lose connection') {
     isDown = true;
     io.disconnectSockets(true);
@@ -106,9 +108,11 @@ const overflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 const overflowDown = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollHeight - document.documentElement.clientHeight);
-/** These pages must fit the window from 390 x 664 up, without scrolling. */
+/** These pages must fit the window from 390 x 664 up, without scrolling. A Mega draft fits every size here. */
 const mustFit = (name: string, { width, height }: { width: number; height: number }) =>
-  (name.startsWith('results') || name.startsWith('vote')) && width >= 390 && height >= 664;
+  name.startsWith('mega') || ((name.startsWith('results') || name.startsWith('vote')) && width >= 390 && height >= 664);
+/** A Mega draft must also fit a phone held sideways, and the smallest phone. */
+const moreSizes = (name: string) => (name.includes('mega') && !onlyWidth ? [{ width: 667, height: 325 }, { width: 360, height: 640 }] : []);
 
 await rm(folder, { recursive: true, force: true });
 await mkdir(folder, { recursive: true });
@@ -121,7 +125,7 @@ for (const count of [10, 9, 8]) {
     if (!screen.name.includes(wanted) || (count < 10 && !screen.everyCount)) continue;
     if (screen.onlySky && !wanted.startsWith('sky')) continue; // the other pictures show the sky too
     const name = screen.everyCount ? `${screen.name}-${count}` : screen.name;
-    for (const size of onlyWidth ? sizes : [...sizes, smallest]) {
+    for (const size of onlyWidth ? sizes : [...sizes, ...moreSizes(name), smallest]) {
       const page = await open(window, screen); // a new page each time, so every countdown starts again
       await page.setViewportSize(size);
       await page.waitForTimeout(400); // the moon moves to its new place

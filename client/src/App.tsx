@@ -4,6 +4,7 @@ import { SoundButton } from './components/SoundButton.tsx';
 import { useShownRoom } from './components/useShownRoom.ts';
 import { DraftPage } from './pages/DraftPage.tsx';
 import { LobbyPage } from './pages/LobbyPage.tsx';
+import { MegaDraftPage } from './pages/MegaDraftPage.tsx';
 import { ResultsPage } from './pages/ResultsPage.tsx';
 import { ReturningPage } from './pages/ReturningPage.tsx';
 import { SessionEndedPage } from './pages/SessionEndedPage.tsx';
@@ -19,7 +20,7 @@ export function App() {
   const { state } = room;
   useSounds(state, session?.playerId ?? null, isConnected);
   // The draft has its sound button in the status panel. See CurrentPage.
-  const isDraft = !ended && session !== null && state?.status !== 'lobby' && state?.turn != null;
+  const isDraft = !ended && session !== null && state?.status === 'in_progress';
   // Without a connection the room is only a picture of how it was, so it loses its colour.
   const isLost = !isConnected && state !== null && !ended;
   return (
@@ -47,6 +48,7 @@ function CurrentPage({ state, hasJustEnded }: ReturnType<typeof useShownRoom>) {
   if (!session) return <StartPage />;
   if (!state) return <ReturningPage />;
   if (state.status === 'lobby') return <LobbyPage state={state} myId={session.playerId} />;
+  if (state.status === 'in_progress' && state.openCards) return <MegaDraftPage state={state} myId={session.playerId} />;
   if (state.turn) return <DraftPage state={state} turn={state.turn} myId={session.playerId} />;
   if (state.vote?.isOpen) return <VotePage state={state} vote={state.vote} myId={session.playerId} />;
   if (!state.results) return null; // the server always sends them with a match that is over

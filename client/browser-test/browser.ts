@@ -275,6 +275,8 @@ export async function resize(page: Page, width: number, height: number): Promise
 /** Keys that only the server may know. The server's own tests also check every number. */
 const privateKeys = [
   ...['rating', 'ratings', 'ratingVersion', 'weight', 'weights', 'tokenHash', 'deck', 'recentlyDealt'],
+  // A Mega draft's clock and its order of play stay on the server too.
+  ...['lookEndsAt', 'order'],
   // Who voted for whom, during the vote and after it.
   ...['ballots', 'voterId', 'choiceId'],
 ];

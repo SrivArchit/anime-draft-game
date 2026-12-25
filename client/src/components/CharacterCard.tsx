@@ -1,7 +1,8 @@
 import type { RoomState } from '@anime-draft/shared';
 import { CharacterPicture } from './CharacterPicture.tsx';
 
-export type Character = NonNullable<RoomState['turn']>['character'];
+/** A character as the page gets it: a turn's card, an open card, or a pick. Never a rating. */
+export type Character = RoomState['selections'][number]['character'];
 
 /** As large as the box around it allows, which must have [container-type:size]. */
 export const cardShape = 'aspect-[3/5] h-[min(100cqh,calc(100cqw*5/3))] -rotate-[2.5deg]';

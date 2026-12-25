@@ -4,12 +4,15 @@ import { useRoom, useSecondsLeft } from '../room/useRoom.ts';
 import { lastSeconds } from '../scene/moon.ts';
 import { isTaken } from './Flight.tsx';
 import { findLeaveWarning, LeaveButton } from './LeaveButton.tsx';
+import type { Character } from './CharacterCard.tsx';
 import { SoundButton } from './SoundButton.tsx';
 import { modeOf, picksOfBuild, teamOf } from './teams.ts';
 
 type TurnPanelProps = {
   state: RoomState;
   turn: NonNullable<RoomState['turn']>;
+  /** The card this turn dealt. */
+  character: Character;
   myId: string;
   /** The focus comes here when the slots of a turn go away. */
   heading: RefObject<HTMLHeadingElement | null>;
@@ -46,7 +49,7 @@ function PausedText({ username }: { username: string }) {
 }
 
 /** Whose turn it is, and how long it still takes. */
-export function TurnPanel({ state, turn, myId, heading }: TurnPanelProps) {
+export function TurnPanel({ state, turn, character, myId, heading }: TurnPanelProps) {
   const { isConnected, config } = useRoom();
   const seconds = useSecondsLeft(turn.remainingMs, !turn.paused);
   const isEnding = isConnected && seconds <= lastSeconds;
@@ -66,14 +69,14 @@ export function TurnPanel({ state, turn, myId, heading }: TurnPanelProps) {
   const suggested = suggestion && (state.attributes.find(({ key }) => key === suggestion.attributeKey)?.name ?? '');
 
   function describe(): string {
-    if (isMine) return `${suggestion ? `${suggester} suggests ${suggested}. ` : ''}Take one attribute from ${turn.character.name}.`;
+    if (isMine) return `${suggestion ? `${suggester} suggests ${suggested}. ` : ''}Take one attribute from ${character.name}.`;
     if (myPicks === state.attributes.length) {
       return hasTeam ? 'Your team has picked everything. Wait here for the results.' : 'You have picked everything. Wait here for the results.';
     }
     if (turn.suggesterIds.includes(myId)) {
       return suggestion?.playerId === myId ? `You suggest ${suggested}. Tap it again to take it back.` : `Tap a free slot to suggest it to ${username}.`;
     }
-    return `From ${turn.character.name}.${suggestion ? ` ${suggester} suggests ${suggested}.` : ''}`;
+    return `From ${character.name}.${suggestion ? ` ${suggester} suggests ${suggested}.` : ''}`;
   }
 
   return (

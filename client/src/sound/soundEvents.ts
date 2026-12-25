@@ -39,6 +39,8 @@ export function eventsIn(state: RoomState, myId: string): SoundEvent[] {
     if (status === 'forfeited') events.push({ key: `${match}:leave:${playerId}`, sound: 'player-leave' });
   }
   if (state.status !== 'lobby') events.push({ key: `${match}:start`, sound: 'match-start' });
+  // A Mega draft lays out all its cards at once, so they make the sound once, and its turns none.
+  if (state.openCards && state.status !== 'lobby') events.push({ key: `${match}:cards`, sound: 'card-reveal' });
   for (const { turnId, playerId, source } of state.selections) {
     const sound = playerId !== myId ? 'friend-pick' : source === 'auto' ? 'time-up' : 'pick';
     events.push({ key: `${match}:pick:${turnId}`, sound });
@@ -48,7 +50,7 @@ export function eventsIn(state: RoomState, myId: string): SoundEvent[] {
     if (voterId !== myId) events.push({ key: `${match}:vote:${voterId}`, sound: 'friend-pick' });
   }
   if (state.turn) {
-    events.push({ key: `${match}:card:${state.turn.turnId}`, sound: 'card-reveal' });
+    if (state.turn.character) events.push({ key: `${match}:card:${state.turn.turnId}`, sound: 'card-reveal' });
     if (state.turn.playerId === myId) events.push({ key: `${match}:your-turn:${state.turn.turnId}`, sound: 'your-turn' });
   }
   const ending = resultSound(state, myId);

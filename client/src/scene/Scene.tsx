@@ -24,14 +24,19 @@ export function Scene({ state }: { state: RoomState | null }) {
   function findPlace(): Place {
     if (!room) return 'landing';
     if (room.status === 'lobby') return 'lobby';
-    return room.turn ? 'draft' : 'results';
+    if (room.status !== 'in_progress') return 'results';
+    return room.openCards ? 'mega' : 'draft';
   }
 
-  /** The moon is the timer of a turn, and of the vote after the last pick. */
+  /** How long the look at a Mega draft's cards lasts, from /api/config. */
+  const lookSeconds = () => config?.modes.find(({ key }) => key === room?.settings.mode)?.lookSeconds ?? 15;
+
+  /** The moon is the timer of a turn, of the look at a Mega draft's cards, and of the vote after the last pick. */
   function readMoon(): Moon {
     const vote = room?.vote?.isOpen ? room.vote : null;
-    const timer = room?.turn ?? (vote && { remainingMs: vote.remainingMs, paused: false });
-    const seconds = room?.turn ? room.settings.turnSeconds : (config?.voteSeconds ?? 30);
+    const look = room?.look ?? null;
+    const timer = room?.turn ?? (look && { remainingMs: look.remainingMs, paused: false }) ?? (vote && { remainingMs: vote.remainingMs, paused: false });
+    const seconds = room?.turn ? room.settings.turnSeconds : look ? lookSeconds() : (config?.voteSeconds ?? 30);
     if (!timer) lastMoon.current = fullMoon;
     // Without a connection the page can't know the time, so the shadow stays where it was.
     else if (isConnected) lastMoon.current = moonFor(timer, seconds, performance.now() - stateAt);

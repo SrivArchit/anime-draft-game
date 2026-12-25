@@ -23,8 +23,8 @@ export function useShownRoom(): { state: RoomState | null; hasJustEnded: boolean
   if (seen.state !== state) {
     setSeen({ state, stateAt });
     if (seen.state?.turn) setLastTurn(isStill ? null : findLastTurn(seen, state));
-    // The cards are dealt if this page saw the results arrive, after the last pick or after the vote.
-    if (seen.state?.turn || seen.state?.status === 'voting') setHasJustEnded(state?.results != null);
+    // The cards are dealt if this page saw the results arrive: during the match, or after the vote.
+    if (seen.state?.status === 'in_progress' || seen.state?.status === 'voting') setHasJustEnded(state?.results != null);
   }
 
   useEffect(() => {
@@ -33,7 +33,8 @@ export function useShownRoom(): { state: RoomState | null; hasJustEnded: boolean
     return () => clearTimeout(timer);
   }, [lastTurn]);
 
-  const isOver = state !== null && state.status !== 'lobby' && state.turn === null;
+  // A Mega draft has no turn yet while everyone looks at its cards.
+  const isOver = state !== null && state.status !== 'lobby' && state.status !== 'in_progress';
   return { state: isOver ? (lastTurn ?? state) : state, hasJustEnded };
 }
 
