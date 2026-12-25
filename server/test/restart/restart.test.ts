@@ -34,12 +34,13 @@ test('a restart during the vote keeps the votes, and the results come after it',
   await waitFor('both players to return', () =>
     players.every((page) => hasSession(page) && page.socket.connected && page.state().version > before.version),
   );
-  // If Archit was back first, everyone there had voted, so the vote ended. Otherwise Rin votes for herself.
-  const isStillOpen = rin.state().status === 'voting';
-  if (isStillOpen) {
-    assert.deepEqual(votedIds(rin), [architId], 'the vote from before the restart is still there');
-    await voteAll([rin]);
+  // After a restart the vote waits for everyone, whoever is back first. Rin hasn't voted yet.
+  for (const page of players) {
+    assert.equal(page.state().status, 'voting');
+    assert.equal(page.state().results, null);
+    assert.deepEqual(votedIds(page), [architId], 'the vote from before the restart is still there');
   }
+  await voteAll([rin]);
   await waitFor('the results', () => players.every((page) => page.state().status === 'finished'));
   for (const page of players) {
     const { vote, results, selections } = page.state();
@@ -47,7 +48,7 @@ test('a restart during the vote keeps the votes, and the results come after it',
     assert.deepEqual(selections, before.selections);
     assert.ok(vote && !vote.isOpen);
     const votesFor = (playerId: string) => vote.counts.find((count) => count.playerId === playerId)?.votes;
-    assert.equal(votesFor(rinId), isStillOpen ? 2 : 1, 'Archit’s vote from before the restart counts');
+    assert.equal(votesFor(rinId), 2, 'Archit’s vote from before the restart counts');
     assert.equal(votesFor(architId), 0);
   }
 });

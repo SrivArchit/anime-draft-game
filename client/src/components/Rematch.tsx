@@ -142,7 +142,7 @@ export function RematchButtons({ state, myId, isLeftOut }: RematchProps) {
       {leave}
       {isReady ? (
         <ActionButton type="button" outlined aria-pressed disabled={!isConnected} onClick={() => void run(() => setReady(false))}>
-          Not ready
+          I’m not ready
         </ActionButton>
       ) : (
         <Main>

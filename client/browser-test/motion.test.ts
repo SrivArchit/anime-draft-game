@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import type { Page } from 'playwright-core';
 import { attributes } from '../../server/src/config/game.ts';
-import { button, findActive, heading, pickSection, startChrome, startGameServer, startPage, resize, until, voteForOwnTeams } from './browser.ts';
+import { button, findActive, heading, pickSection, sees, startChrome, startGameServer, startPage, resize, until, voteForOwnTeams } from './browser.ts';
 
 const game = await startGameServer();
 const home = `http://localhost:${await startPage(await game.start())}`;
@@ -198,7 +198,7 @@ test('with reduced motion, cards change in place', limit, async () => {
   const pages = await openMatch(true);
   const attribute = await pick(pages);
   for (const page of pages) {
-    await page.getByText(new RegExp(`took ${attribute} from`)).first().waitFor();
+    await sees(page, new RegExp(`took ${attribute} from`));
     await page.waitForTimeout(300);
     const { flights, arrivals } = await read(page);
     assert.deepEqual([flights, arrivals], [0, 0]);

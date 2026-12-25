@@ -107,7 +107,7 @@ socketTest('the vote ends after 30 seconds, and nobody has to vote', async (worl
   assert.equal(codeOf(await voteFor(rin, rin)), 'VOTE_CLOSED');
 });
 
-socketTest('nobody can forfeit in the vote: who leaves or drops keeps their result, and holds nobody up', async (world) => {
+socketTest('nobody can forfeit in the vote: who leaves or drops keeps their result, and only who dropped is waited for', async (world) => {
   const { players } = await playToTheVote(world, 'Archit', 'Rin', 'Sora', 'Kai');
   const [archit, rin, sora, kai] = players as [Player, Player, Player, Player];
   assert.deepEqual(await sora.client.ask('leave_room'), done);
@@ -130,16 +130,21 @@ socketTest('nobody can forfeit in the vote: who leaves or drops keeps their resu
     ['player_reconnecting', kai.session.playerId],
   ]);
 
-  // The two who are here vote, even for those who are gone, and that ends it.
+  // The two who are here vote, even for those who are gone. Sora left and holds nothing up,
+  // but Kai may still come back, so the vote stays open until its time is up.
   assert.deepEqual(await voteFor(archit, kai), done);
   assert.deepEqual(await voteFor(rin, sora), done);
+  await flushAll([archit, rin]);
+  assert.equal(lastState(archit).status, 'voting');
+  assert.equal(lastState(archit).results, null);
+  world.clock.advance(timing.voteMs);
   await flushAll([archit, rin]);
   const after = lastState(archit);
   assert.equal(after.status, 'finished');
   assert.equal(after.results?.ranking.filter(({ rank, score }) => rank !== null && score !== null).length, 4);
 
   // Kai comes back to the results just before the 2 minutes are up.
-  world.clock.advance(timing.resultsSeatMs - 1);
+  world.clock.advance(timing.resultsSeatMs - timing.voteMs - 1);
   const back = await comeBack(world, kai.session);
   assert.equal(back.state.status, 'finished');
   assert.deepEqual(back.state.results, after.results);

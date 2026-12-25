@@ -47,7 +47,7 @@ The attributes come from the columns of the character sheet. "What to rate" keep
 
 All ten weights are 10 for now. The final ones come later.
 
-The count and weights live in one config file, so changing them touches no game code. A new attribute also needs a column in the character sheet, with a rating for every character. The kanji isn't part of a match, so it is never saved and isn't in `room_state`.
+The count and weights live in one config file, so changing them touches no game code. A new attribute also needs a column in the character sheet, with a rating for every character. The kanji and the short label, such as STR, aren't part of a match, so they are never saved and aren't in `room_state`. The short label is 2 or 3 capitals, and stands in for the name above the vote's pictures on a phone.
 
 ## Architecture
 
@@ -100,7 +100,7 @@ stateDiagram-v2
   lobby --> closed: empty, or idle 30 min
   in_progress --> voting: all profiles full, 2 or more players left
   in_progress --> finished: one player left
-  voting --> finished: everyone here voted, or 30 seconds
+  voting --> finished: everyone who hasn't left voted, or 30 seconds
   in_progress --> abandoned: nobody left
   finished --> in_progress: host starts a rematch
   finished --> closed: 10 minutes after the last change
@@ -134,23 +134,28 @@ Until 23 December 2026, each turn drew independently from the whole group, so a 
 
 ### Friends' vote
 
-After the last pick, everyone guesses who won before the scores are shown.
+After the last pick, everyone guesses who won before the scores are shown. It is only a guess: the scores alone decide who wins.
 
 - **When:** after a match played to the end, if at least 2 players haven't forfeited. A walkover, an abandoned match, or a match with only one player left who hasn't forfeited goes straight to the results.
 - **The page:** "Who do you think won?" shows every team's picks, with the moon as the 30-second timer. A forfeited player's team is shown faded and can't be voted for.
 - **One vote each:** every player who hasn't forfeited sends `cast_vote { choiceId }` with the `playerId` of the team they think won. Their own team is allowed. A new vote replaces the old one until the vote ends. Not voting is allowed.
 - **Secret ballots:** everyone sees who has voted, never for whom. `room_state` lists only the IDs of the players who voted. The page remembers its own vote in `sessionStorage`, as it does its flags.
-- **The end:** when every connected player who hasn't forfeited has voted, or after 30 seconds. A player who dropped or left doesn't hold it up.
+- **The end:** when every player who hasn't left has voted, or after 30 seconds.
+  - A player who lost the connection may come back, so the vote waits for them until the 30 seconds run out.
+  - A player shown as offline doesn't hold it up: one who pressed Leave, or who dropped with a full profile before the last pick.
+  - Until 25 December 2026 it waited only for connected players.
 - **Nothing about the result before it ends:** while it is open, `room_state` has no scores, ranks, winners, or best and weakest picks, and no win, lose or tie sound plays. The schema refuses a `room_state` that is `voting` and has results.
-- **No forfeits:** all picks are made, so a player who leaves or loses the connection keeps their result. They show as offline, and the 2-minute hold of the results page starts at once. See the table in [Rematch](#rematch).
-- **The result:** each score tile shows how many votes that team got, and the page says one of these:
-  - "The vote got it right." More votes went to a winner than to the other players. In a draw, a vote for any of the winners counts as right.
-  - "The vote got it wrong." More votes went to the other players.
-  - "Split vote." As many went one way as the other.
+- **No forfeits:** all picks are made, so a player who leaves or loses the connection keeps their result. One who leaves shows as offline at once. One who drops shows as reconnecting, and the 2-minute hold of the results page starts. See the table in [Rematch](#rematch).
+- **The result:** each score tile shows how many votes that team got. The sentence goes by the team or teams with the most votes. In a draw, every winner counts as having won.
+  - "The vote got it right." All of them won.
+  - "The vote got it wrong." None of them won.
+  - "Split vote." A winner shares the most votes with a player who didn't win.
   - "Nobody voted."
+  - One function, `findVerdict` in `server/src/domain/vote.ts`, decides this. The sample pages for the screenshots use it too.
+  - Until 25 December 2026 it counted every vote instead: right if more votes went to a winner than to the others.
 - **Votes never change the score,** the ranks or anything saved about the picks.
 - **A reload** shows the vote again, with the time left and the page's own vote.
-- **A server restart** keeps the votes cast so far, and the vote gets 30 seconds again. If the first player back has already voted and nobody else is connected yet, it ends at once, because everyone connected has voted.
+- **A server restart** keeps the votes cast so far, and the vote gets 30 seconds again. Everyone in the ranking is then returning, so it waits for all of them, and ends early only once every one of them has voted.
 - **Rematches:** each match has its own vote. Play again appears only once the vote is over.
 - **Refused during the vote:** Play again and Start rematch get `GAME_NOT_ACTIVE`, and flags `NOT_ON_RESULTS`, because there are no results yet.
 - **Requests:** `cast_vote` counts towards the limit of 10 events per second.
@@ -160,7 +165,7 @@ After the last pick, everyone guesses who won before the scores are shown.
 
 After a finished match, the results page offers a rematch in the same room. A match played to the end offers it once the vote is over. An abandoned match offers none, because nobody is left in it.
 
-- **Play again:** every player still in the room has a Play again button, which sends `set_rematch_ready { ready: true }`. Everyone sees who is ready at once. Not ready sends `ready: false` and undoes it. A player who forfeited has already left the room.
+- **Play again:** every player still in the room has a Play again button, which sends `set_rematch_ready { ready: true }`. Everyone sees who is ready at once. I’m not ready sends `ready: false` and undoes it. A player who forfeited has already left the room.
 - **The next match:** it starts with the same room code, names, anime and turn length. Only the host can change the anime and turn length, with `update_lobby_settings` and the lobby's checks. The seat count can't change, because the rematch has only the players who are ready. Everyone on the results page sees the next match's settings, updated live.
 - **Start rematch:** only the host can start it, and only once they are ready themselves. It counts the players who are ready and connected right now, and needs at least 2, including the host. A ready player who is reconnecting is left out, the same as one who isn't ready. It also needs at least 10 characters in the chosen anime.
 - **Who plays:** only those players, in their old seat order without gaps. Everyone else's seat is freed. Their page gets `session_ended` with `REMATCH_STARTED`, keeps showing the results with "The rematch started without you.", and offers Make a new room. Their token no longer works in this room.
@@ -257,7 +262,7 @@ A lost player has 10 seconds to return, and nobody else loses a turn or a pick w
 | A forfeited player tries to return | Refuses with `FORFEITED`, for this match only |
 | A player with a full profile drops or leaves | Shows them as offline, with no countdown. They stay in the ranking. |
 | A player drops on the results page | Holds their place for a rematch for 2 minutes. See [Rematch](#rematch). |
-| A player drops or leaves during the vote | The same as on the results page: no forfeit, and their result stays. See [Friends' vote](#friends-vote). |
+| A player drops or leaves during the vote | The same as on the results page: no forfeit, and their result stays. The vote waits for one who dropped. See [Friends' vote](#friends-vote). |
 | An auto-pick fills the last attribute of a reconnecting player | Cancels their countdown and shows them as offline. They stay in the ranking. |
 | One player is left and connected | They win by walkover |
 | One player is left, offline with a full profile | They win by walkover at once. They have no countdown to wait for. |
@@ -726,7 +731,7 @@ The schema also checks that there is a turn only while the match is in progress,
 
 | Endpoint | Returns |
 | --- | --- |
-| `GET /api/config` | Attribute names, descriptions and kanji, anime categories with character counts, the allowed settings, how many seconds a lost player's seat is held during a match, how many seconds their place for a rematch is held, and how many seconds the vote lasts. No ratings or weights. |
+| `GET /api/config` | Attribute names, descriptions, kanji and short labels, anime categories with character counts, the allowed settings, how many seconds a lost player's seat is held during a match, how many seconds their place for a rematch is held, and how many seconds the vote lasts. No ratings or weights. |
 | `GET /api/showcase` | 12 random characters for the cards on the landing page and in the lobby: ID, name, anime and picture. No titles, ratings or weights, and never a character marked Hidden in the sheet. With fewer characters in the game, it returns them all. `?categories=naruto,bleach` keeps only those anime, as ticked in the lobby. A list that can't be read, or names no anime, returns no characters. It never uses a match's deck: the lobby's cards say nothing about which characters a match will deal. |
 | `GET /api/health` | Server status, for the host's health check |
 
@@ -884,6 +889,10 @@ Showing:
 Written down only. Nothing is built or prepared for these.
 
 - Player accounts and stats: sign in, wins, best score, favourite picks
+- Daily challenge: planned in `docs/daily-challenge-plan.md`, to build after the site is online
+- Daily leaderboard
+- A share picture of the results
+- Quick emoji reactions
 
 ## Before Phase 3
 

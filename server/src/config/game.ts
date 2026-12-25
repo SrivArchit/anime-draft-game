@@ -9,26 +9,30 @@ export type Attribute = {
   weight: number;
 };
 
-/** The kanji is only decoration, so matches don't use or save it. */
-export type ConfiguredAttribute = Attribute & { kanji: string };
+/**
+ * The kanji is only decoration, and the short label stands in for the name where it can't
+ * fit, such as above the vote's pictures on a phone. Matches don't use or save either.
+ */
+export type ConfiguredAttribute = Attribute & { kanji: string; short: string };
 
 // The weights are equal until the real ratings are filled in.
 // If this repository becomes public, move the final weights out of this file.
 //
 // The descriptions have to fit on a small card, so keep them to about 25 letters.
+// Short labels are 2 or 3 capital letters, so they fit above a small picture on a phone.
 // docs/game-rules.md has the full guide for rating characters.
 // After changing a kanji, run "npm run fonts:kanji".
 export const attributes: ConfiguredAttribute[] = [
-  { key: 'strength', name: 'Strength', kanji: '力', weight: 10, description: 'Raw physical power' },
-  { key: 'speed', name: 'Speed', kanji: '速', weight: 10, description: 'How fast they travel' },
-  { key: 'durability', name: 'Durability', kanji: '耐', weight: 10, description: 'How much they can take' },
-  { key: 'combatSkills', name: 'Combat Skills', kanji: '武', weight: 10, description: 'Fighting technique' },
-  { key: 'abilities', name: 'Abilities', kanji: '技', weight: 10, description: 'Special techniques' },
-  { key: 'support', name: 'Support', kanji: '援', weight: 10, description: 'Healing and teamwork' },
-  { key: 'trashBin', name: 'Trash Bin', kanji: '敗', weight: 10, description: 'How often they lose' },
-  { key: 'iq', name: 'IQ', kanji: '知', weight: 10, description: 'Knowledge and planning' },
-  { key: 'battleIq', name: 'Battle IQ', kanji: '戦', weight: 10, description: 'Tactics in a fight' },
-  { key: 'aura', name: 'Aura', kanji: '気', weight: 10, description: 'Charisma and presence' },
+  { key: 'strength', name: 'Strength', kanji: '力', short: 'STR', weight: 10, description: 'Raw physical power' },
+  { key: 'speed', name: 'Speed', kanji: '速', short: 'SPD', weight: 10, description: 'How fast they travel' },
+  { key: 'durability', name: 'Durability', kanji: '耐', short: 'DUR', weight: 10, description: 'How much they can take' },
+  { key: 'combatSkills', name: 'Combat Skills', kanji: '武', short: 'CMB', weight: 10, description: 'Fighting technique' },
+  { key: 'abilities', name: 'Abilities', kanji: '技', short: 'ABL', weight: 10, description: 'Special techniques' },
+  { key: 'support', name: 'Support', kanji: '援', short: 'SUP', weight: 10, description: 'Healing and teamwork' },
+  { key: 'trashBin', name: 'Trash Bin', kanji: '敗', short: 'TRB', weight: 10, description: 'How often they lose' },
+  { key: 'iq', name: 'IQ', kanji: '知', short: 'IQ', weight: 10, description: 'Knowledge and planning' },
+  { key: 'battleIq', name: 'Battle IQ', kanji: '戦', short: 'BIQ', weight: 10, description: 'Tactics in a fight' },
+  { key: 'aura', name: 'Aura', kanji: '気', short: 'AUR', weight: 10, description: 'Charisma and presence' },
 ];
 
 export const lobbyOptions = {

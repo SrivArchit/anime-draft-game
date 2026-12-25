@@ -1,5 +1,6 @@
 // The friends' vote: after the last pick and before the scores, everyone guesses who won.
-// A vote never changes a score. These rules know nothing about rooms, sockets or the clock.
+// It is only a guess: the scores alone decide who wins, and a vote never changes one.
+// These rules know nothing about rooms, sockets or the clock.
 
 import type { Match } from './match.ts';
 
@@ -14,7 +15,10 @@ export type Vote = {
   endedAt: number | null;
 };
 
-/** right: most votes went to a winner. wrong: most went to someone else. split: as many each way. none: nobody voted. */
+/**
+ * Decided by the team or teams with the most votes. right: all of them won. wrong: none of
+ * them won. split: a winner shares the most votes with someone who didn't win. none: nobody voted.
+ */
 export type Verdict = 'right' | 'wrong' | 'split' | 'none';
 
 export type VoteCount = { playerId: string; votes: number };
@@ -41,27 +45,33 @@ export function castBallot(vote: Vote, voterId: string, choiceId: string): boole
 }
 
 /**
- * It ends at its time, or once everyone who is connected has voted. Someone who left or
- * lost their connection doesn't hold it up. With nobody connected, only the time ends it,
- * so that a server restart doesn't end it before anyone is back.
+ * It ends at its time, or once every player who hasn't left has voted. A player who lost
+ * their connection is waited for until the time runs out, and so is everyone after a server
+ * restart. Only a player shown as offline doesn't hold it up: one who pressed Leave, or who
+ * dropped with a full profile before the last pick.
  */
 export function isVoteOver(vote: Vote, match: Match, now: number): boolean {
   if (now >= vote.endsAt) return true;
-  const here = match.players.filter(({ status, connection }) => status === 'active' && connection === 'connected');
-  return here.length > 0 && here.every(({ playerId }) => vote.ballots.some(({ voterId }) => voterId === playerId));
+  const stillIn = match.players.filter(({ status, connection }) => status === 'active' && connection !== 'offline');
+  return stillIn.length > 0 && stillIn.every(({ playerId }) => vote.ballots.some(({ voterId }) => voterId === playerId));
 }
 
-/**
- * How many votes each player got, in seat order, and whether the vote got it right. A vote
- * for any winner is right, so in a draw a vote for either of them is.
- */
+/** How many votes each player still in the match got, in seat order, and whether the vote got it right. */
 export function countVotes(vote: Vote, match: Match): { counts: VoteCount[]; verdict: Verdict } {
   const counts = match.players
     .filter(({ status }) => status === 'active')
     .map(({ playerId }) => ({ playerId, votes: vote.ballots.filter(({ choiceId }) => choiceId === playerId).length }));
-  const winnerIds = match.results?.winnerIds ?? [];
-  const right = vote.ballots.filter(({ choiceId }) => winnerIds.includes(choiceId)).length;
-  const wrong = vote.ballots.length - right;
-  const verdict = vote.ballots.length === 0 ? 'none' : right > wrong ? 'right' : wrong > right ? 'wrong' : 'split';
-  return { counts, verdict };
+  return { counts, verdict: findVerdict(counts, match.results?.winnerIds ?? []) };
+}
+
+/**
+ * Whether the vote got it right, judged by the team or teams with the most votes. In a draw,
+ * every winner counts as having won. The game and the sample pages both use this one function.
+ */
+export function findVerdict(counts: VoteCount[], winnerIds: string[]): Verdict {
+  const most = Math.max(0, ...counts.map(({ votes }) => votes));
+  if (most === 0) return 'none';
+  const leaders = counts.filter(({ votes }) => votes === most);
+  const won = leaders.filter(({ playerId }) => winnerIds.includes(playerId)).length;
+  return won === leaders.length ? 'right' : won === 0 ? 'wrong' : 'split';
 }

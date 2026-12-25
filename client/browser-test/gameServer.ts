@@ -1,12 +1,20 @@
 // The real start-up code with the real limits. Matches go into files instead of
 // MongoDB, so a test can kill this process and start it again.
+//
+// Turns are long, unless the test asks for real ones. A test that isn't about the timer
+// must never see the server pick because a slow computer took too long to click.
 
-import { attributes } from '../../server/src/config/game.ts';
+import { attributes, timing } from '../../server/src/config/game.ts';
 import { readTrustedProxies } from '../../server/src/config/env.ts';
 import { startServer } from '../../server/src/startServer.ts';
 import { makeFileDatabase } from '../../server/test/restart/fileDatabase.ts';
 
-const [folder = '', port = '0'] = process.argv.slice(2);
+const [folder = '', port = '0', turns = 'long'] = process.argv.slice(2);
+if (turns === 'long') {
+  // Hidden extra time: the page counts down the chosen seconds as usual, then waits at 0
+  // for 10 minutes before the server would pick. Only this test entry can do this.
+  timing.turnBufferMs += 10 * 60_000;
+}
 const anime = ['Bleach', 'Death Note', 'Dragon Ball Z', 'Haikyu', 'Jujutsu Kaisen', 'Monster', 'Naruto', 'One Piece', 'Trigun', 'Vagabond'];
 const toKey = (name: string) => name.toLowerCase().replaceAll(' ', '-');
 const size = 10;

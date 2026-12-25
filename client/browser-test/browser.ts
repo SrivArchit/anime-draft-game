@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { after, afterEach } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
+import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright-core';
 import { build, createServer, preview } from 'vite';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -71,12 +71,17 @@ export async function startPhonePage(gamePort: number): Promise<number> {
 }
 
 /** `isPhoneMode` gives the server the settings of npm run dev:phone. */
-export async function startGameServer({ isPhoneMode = false } = {}) {
+/**
+ * The game server for one test file. Its turns last 10 minutes longer than they show, so
+ * that a slow computer never makes the server pick. Tests about the timer ask for real turns.
+ */
+export async function startGameServer({ isPhoneMode = false, hasRealTurns = false } = {}) {
   const folder = await mkdtemp(join(tmpdir(), 'anime-draft-browser-'));
   let child: ChildProcess | null = null;
 
   async function start(port = 0): Promise<number> {
-    const started = spawn(process.execPath, [...(isPhoneMode ? [`--env-file=${phoneSettings}`] : []), serverFile, folder, String(port)]);
+    const settings = isPhoneMode ? [`--env-file=${phoneSettings}`] : [];
+    const started = spawn(process.execPath, [...settings, serverFile, folder, String(port), hasRealTurns ? 'real' : 'long']);
     child = started;
     let output = '';
     started.stderr.on('data', (data: Buffer) => void (output += data.toString()));
@@ -209,8 +214,13 @@ export const button = (page: Page, name: string) => page.getByRole('button', { n
 export const heading = (page: Page, name: string | RegExp) =>
   page.getByRole('heading', typeof name === 'string' ? { name, exact: true } : { name });
 
-/** Waits until the text is on the page. */
-export const sees = (page: Page, text: string | RegExp) => page.getByText(text).first().waitFor();
+/** Waits until the text is shown in that place: a page, or one part of it. Playwright fails if the text is there more than
+ *  once, hidden or not, so a test can't pass on the same words somewhere else, such as on a card. Then name the part to look in. */
+export const sees = (place: Page | Locator, text: string | RegExp) => place.getByText(text).waitFor();
+
+/** One row of the settings list that friends see in the lobby, by its label: "Seats", "Turn time" or "Anime". */
+export const setting = (page: Page, label: string) =>
+  page.locator('[data-lobby-panel] dl > div').filter({ has: page.locator('dt', { hasText: new RegExp(`^${label}$`) }) });
 
 export const pickSection = (page: Page) => page.getByRole('region', { name: 'Pick one attribute' });
 

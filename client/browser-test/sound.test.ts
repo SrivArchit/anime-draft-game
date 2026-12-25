@@ -10,9 +10,10 @@ import { readFileSync } from 'node:fs';
 import { afterEach, test } from 'node:test';
 import type { BrowserContext, Page } from 'playwright-core';
 import { attributes } from '../../server/src/config/game.ts';
-import { button, countPicks, findActive, heading, pickSection, sees, startChrome, startGameServer, startPage, until, voteForOwnTeams, waitForPicks } from './browser.ts';
+import { button, countPicks, findActive, heading, pickSection, sees, setting, startChrome, startGameServer, startPage, until, voteForOwnTeams, waitForPicks } from './browser.ts';
 
-const game = await startGameServer();
+// Real turn lengths: a turn that runs out is part of what this file listens to.
+const game = await startGameServer({ hasRealTurns: true });
 const gamePort = await game.start();
 const pagePort = await startPage(gamePort);
 const { openWindow, problems } = await startChrome();
@@ -91,7 +92,7 @@ async function openMatch(names: [string, string], seconds = '10') {
   await heading(guest.page, 'Lobby').waitFor();
   await sees(host.page, `${names[1]} joined.`);
   await host.page.getByRole('radio', { name: `${seconds} seconds` }).click();
-  await sees(guest.page, `${seconds} seconds`);
+  await sees(setting(guest.page, 'Turn time'), new RegExp(`^${seconds} seconds$`));
   return { host, guest, pages: [host.page, guest.page] };
 }
 
@@ -147,7 +148,8 @@ test('nothing plays before the first click or key press, and the sounds load aft
 });
 
 test('a match: every sound once, ticks only on my own turn, and "your turn" never under the card', limit, async () => {
-  const { host, guest, pages } = await openMatch(['Archit', 'Rin']);
+  // 20 seconds, so that the reload and the restart below fit easily into one turn.
+  const { host, guest, pages } = await openMatch(['Archit', 'Rin'], '20');
   assert.equal(count(await namesOn(host.page), 'player-join'), 1, 'the host hears Rin join');
   assert.equal(count(await namesOn(guest.page), 'player-join'), 0, 'Rin arrived after the host');
   for (const page of pages) await gainBecomes(page, 'music', levels.calm);
@@ -171,6 +173,7 @@ test('a match: every sound once, ticks only on my own turn, and "your turn" neve
   // The first player waits. The last 5 seconds tick, and the server's pick is "time up".
   const first = await findActive(pages);
   const second = first === host.page ? guest.page : host.page;
+  await until("the server's pick", async () => (await countPicks(first)) >= 1, 30_000); // 20 seconds and the hidden extra time
   await waitForPicks(pages, 1);
   const afterFirst = await namesOn(first);
   assert.equal(count(afterFirst, 'timer-tick'), 5);

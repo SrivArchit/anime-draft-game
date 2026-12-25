@@ -63,7 +63,7 @@ export function FlagDialog({ ref, pick, attributeName, team }: FlagDialogProps) 
       <div className="text-highlight not-empty:mt-3">
         <Problem text={problem} />
       </div>
-      <p className="mt-4 text-[14px] leading-snug text-text-2">Flags help whoever keeps the ratings. They never change a score by themselves.</p>
+      <p className="mt-4 text-[14px] leading-snug text-text-2">This helps us fix unfair ratings. It won’t change this score.</p>
       <div className="mt-4 flex flex-wrap justify-between gap-x-6 gap-y-2">
         <LinkButton type="button" onClick={() => ref.current?.close()}>
           Close

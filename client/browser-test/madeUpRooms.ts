@@ -3,6 +3,7 @@
 
 import { roomStateSchema, type PublicConfig, type RoomState, type SessionEnded, type Showcase } from '@anime-draft/shared';
 import { attributes as realAttributes, lobbyOptions, timing } from '../../server/src/config/game.ts';
+import { findVerdict } from '../../server/src/domain/vote.ts';
 
 export type Screen = {
   name: string;
@@ -36,7 +37,7 @@ const usernames = ['Archit', 'Kabir', 'WWWWWWWWWWWWWWWW', 'Mei'];
 
 /** The first `count` of the real attributes. */
 export function makeConfig(count: number): PublicConfig {
-  const real = realAttributes.map(({ key, name, description, kanji }) => ({ key, name, description, kanji }));
+  const real = realAttributes.map(({ key, name, description, kanji, short }) => ({ key, name, description, kanji, short }));
   const anime = [
     ...['Naruto', 'One Piece', 'Bleach', 'Attack on Titan', 'Hunter x Hunter', 'Dragon Ball', 'Jujutsu Kaisen'],
     ...['Demon Slayer', 'Solo Leveling', 'Fullmetal Alchemist', 'My Hero Academia', 'One Punch Man', 'Special Mentions'],
@@ -151,7 +152,8 @@ export function makeScreens(count: number): Screen[] {
       selections: picks(count),
       results: state,
       rematch: isAbandoned ? null : { readyIds: [], settings: base.settings },
-      vote: state.endReason === 'completed' ? { isOpen: false, counts, verdict: 'right' } : null,
+      // The game's own rule, so a picture can't say something the game wouldn't.
+      vote: state.endReason === 'completed' ? { isOpen: false, counts, verdict: findVerdict(counts, state.winnerIds) } : null,
     };
   }
   /** Every pick is made, and the vote is open. */
@@ -179,7 +181,10 @@ export function makeScreens(count: number): Screen[] {
   Object.assign(twoPlayers, {
     players: both,
     selections: twoPlayers.selections.filter(isInBoth),
-    vote: { isOpen: false, counts: both.map(({ playerId }) => ({ playerId, votes: 1 })), verdict: 'split' },
+    vote: (() => {
+      const counts = both.map(({ playerId }) => ({ playerId, votes: 1 }));
+      return { isOpen: false, counts, verdict: findVerdict(counts, [me]) };
+    })(),
   });
   const noScore = { score: null, bestAttribute: null, weakestAttribute: null };
   const lost = (id: string, changes: Partial<RoomState['players'][number]>) =>

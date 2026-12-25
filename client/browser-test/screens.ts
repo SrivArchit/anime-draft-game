@@ -91,7 +91,7 @@ async function open(window: BrowserContext, screen: Screen): Promise<Page> {
   if (screen.then === 'lose connection') {
     isDown = true;
     io.disconnectSockets(true);
-    await page.getByText(/Reconnecting/).first().waitFor();
+    await page.getByText('Reconnecting', { exact: true }).waitFor(); // the page's own notice, not a friend's status
   }
   await page.evaluate(() => document.fonts.ready);
   if (screen.onlySky !== 'plain') for (const canvas of await page.locator('canvas').all()) await canvas.waitFor();

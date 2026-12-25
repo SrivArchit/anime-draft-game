@@ -37,7 +37,7 @@ async function visitAll({ visit }: World, current: CharacterCatalogue = catalogu
   const [health, config, showcase] = pages.map(({ body }) => body);
   assert.deepEqual(JSON.parse(health ?? ''), { status: 'ok', database: 'connected', characters: current.characters.length });
   assert.deepEqual(JSON.parse(config ?? ''), {
-    attributes: realAttributes.map(({ key, name, description, kanji }) => ({ key, name, description, kanji })),
+    attributes: realAttributes.map(({ key, name, description, kanji, short }) => ({ key, name, description, kanji, short })),
     animeCategories: current.categories,
     lobbyOptions,
     reconnectSeconds: timing.graceMs / 1_000,

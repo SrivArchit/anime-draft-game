@@ -1,8 +1,9 @@
-// Plays the game in real Chrome, against the real server with the real limits.
+// Plays the game in real Chrome, against the real server with the real limits. Its turns are
+// long, so a slow computer never makes the server pick. The timer has its own tests, in timer.test.ts.
 
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import type { BrowserContext, Page } from 'playwright-core';
+import type { Page } from 'playwright-core';
 import { attributes } from '../../server/src/config/game.ts';
 import {
   button,
@@ -11,17 +12,17 @@ import {
   heading,
   noSidewaysScroll,
   phoneHost,
-  pickSection,
   sees,
   startChrome,
   startGameServer,
   startPage,
-  turnOffWebgl,
   until,
   voteForOwnTeams,
   waitForPicks,
   resize,
+  setting,
 } from './browser.ts';
+import { enterName, freeButtons, pick, playingAt, turnOn } from './playing.ts';
 
 const game = await startGameServer();
 const gamePort = await game.start();
@@ -33,185 +34,7 @@ const slots = attributes.length; // each player fills this many
 
 afterEach(() => assert.deepEqual(problems.splice(0), [], 'the browser console has errors'));
 
-async function enterName(page: Page, name: string): Promise<void> {
-  await page.getByLabel('Your name').fill(name);
-}
-
-/** Each player is one tab of the same window. Guests open the invite link. */
-async function openLobby(window: BrowserContext, names: string[], seconds = '20', address = home): Promise<Page[]> {
-  const pages: Page[] = [];
-  for (const name of names) {
-    const page = await window.newPage();
-    const [host] = pages;
-    if (host) {
-      await page.goto(host.url());
-      await enterName(page, name);
-      await button(page, 'Join room').click();
-    } else {
-      await page.goto(address);
-      await enterName(page, name);
-      await button(page, 'Create room').click();
-    }
-    await heading(page, 'Lobby').waitFor();
-    pages.push(page);
-  }
-  await pages[0]?.getByRole('radio', { name: `${seconds} seconds` }).click();
-  return pages;
-}
-
-async function openMatch(window: BrowserContext, names: string[], seconds = '20'): Promise<Page[]> {
-  const pages = await openLobby(window, names, seconds);
-  for (const page of pages.slice(1)) await sees(page, `${seconds} seconds`);
-  await button(pages[0] as Page, 'Start match').click();
-  for (const page of pages) await heading(page, 'Draft').waitFor();
-  return pages;
-}
-
-const freeButtons = (page: Page) => pickSection(page).getByRole('button');
-
-/** The active player clicks their last free attribute. */
-async function pick(pages: Page[]): Promise<Page> {
-  const active = await findActive(pages);
-  await active.bringToFront(); // as a player would. Chrome draws the other tabs slowly
-  const picks = await countPicks(active);
-  await freeButtons(active).last().click();
-  await waitForPicks(pages, picks + 1);
-  return active;
-}
-
-const secondsOn = async (page: Page) => Number.parseInt((await page.getByRole('timer').textContent()) ?? '', 10);
-/** Such as "Rin is picking: Tony Tony Chopper 12". */
-async function turnOn(page: Page): Promise<string> {
-  const turn = await page.getByRole('region', { name: 'Turn', exact: true }).getByRole('heading').textContent();
-  return `${turn}: ${await page.getByRole('article', { name: 'Character' }).getByRole('heading').textContent()}`;
-}
-
-test('a full match in three tabs, with a click at 0 seconds and a pick by the server', limit, async () => {
-  const window = await openWindow();
-  const pages = await openMatch(window, ['Archit', 'Rin', 'Sixteen letters!'], '10');
-  for (const page of pages) await noSidewaysScroll(page);
-
-  // Only one tab has buttons, and all three show the same character.
-  const active = await findActive(pages);
-  assert.equal((await Promise.all(pages.map((page) => pickSection(page).count()))).reduce((a, b) => a + b), 1);
-  const characters = await Promise.all(pages.map(async (page) => (await turnOn(page)).replace(/^.*: /, '')));
-  assert.equal(new Set(characters).size, 1);
-
-  // At 0 seconds the buttons still work, because of the server's hidden extra time.
-  await active.bringToFront();
-  await sees(active, /^0 seconds left$/);
-  assert.equal(await freeButtons(active).first().isEnabled(), true);
-  await button(active, 'Aura').click();
-  await waitForPicks(pages, 1);
-  assert.equal(await active.getByText('picked by the server').count(), 0);
-
-  // Rin does nothing. The page waits at 0, and then shows the server's pick.
-  const rin = await findActive(pages);
-  await freeButtons(rin).first().focus();
-  await sees(rin, /^0 seconds left$/);
-  assert.equal(await countPicks(rin), 1, 'the page must not end the turn by itself');
-  for (const page of pages) await sees(page, page === rin ? /^Time ran out, so you got / : /^Time ran out, so Rin got /);
-  for (const page of pages) assert.equal(await page.getByText('(picked by the server)').count(), 1);
-  const focused = await rin.evaluate(() => document.activeElement?.tagName);
-  assert.equal(focused, 'H2', 'the focus must not be lost with the buttons');
-
-  for (let picks = 2; picks < 3 * slots - 2; picks += 1) await pick(pages);
-
-  // Archit has picked everything and the others have not, so the warnings differ.
-  const [archit, second] = pages as [Page, Page, Page];
-  await sees(archit, 'You have picked everything. Wait here for the results.');
-  const warnings = [
-    [archit, "You’ll still be ranked, but you can’t come back to see the results."],
-    [second, "You’ll forfeit and can’t come back."],
-  ] as const;
-  for (const [page, text] of warnings) {
-    await button(page, 'Leave match').click();
-    assert.equal(await page.getByRole('dialog').getByText(text, { exact: true }).isVisible(), true);
-    await button(page, 'Stay').click();
-    assert.equal(await page.getByRole('dialog').count(), 0);
-  }
-  await pick(pages);
-  await pick(pages);
-  await voteForOwnTeams(pages);
-
-  const names = ['Archit', 'Rin', 'Sixteen letters!'];
-  const seen: string[][] = [];
-  for (const [index, page] of pages.entries()) {
-    await heading(page, /^Results: (.+ wins?|It’s a draw)$/).waitFor();
-    // Only the own name differs: it says "You". Each tile ends with its votes, here 1 each.
-    const scores = await page.getByRole('button', { name: /points/ }).evaluateAll((all) => all.map((one) => one.textContent ?? ''));
-    for (const text of scores) assert.match(text, /1 vote$/);
-    seen.push(scores.map((text) => text.replace(/\. You(?=1 vote$)/, `. ${names[index]!}`)));
-    await noSidewaysScroll(page);
-  }
-  assert.deepEqual([seen[1], seen[2]], [seen[0], seen[0]], 'everyone sees the same results');
-  assert.equal(seen[0]?.length, 3);
-  for (const text of seen[0] ?? []) assert.match(text, /^\d+\.\d\d points[123]\. .+$/);
-
-  // The cards of whoever is chosen, with one best and one weakest pick.
-  for (const player of await archit.getByRole('button', { name: /points/ }).all()) {
-    await player.click();
-    assert.equal(await player.getAttribute('aria-pressed'), 'true');
-    assert.equal(await archit.locator('[aria-pressed=true]').count(), 1);
-    const name = (await player.getAttribute('data-name'))!;
-    await heading(archit, name === 'You' ? 'Your cards' : `${name}’s cards`).waitFor();
-    assert.equal(await archit.getByRole('main').getByRole('listitem').filter({ hasText: /: Tony Tony Chopper/ }).count(), slots);
-    for (const mark of ['Best pick', 'Weakest pick']) assert.equal(await archit.getByText(mark, { exact: true }).count(), 1, mark);
-  }
-  // On a phone, Leave room is only "Leave".
-  await button(archit, 'Leave').click();
-  await heading(archit, 'Anime Attribute Draft').waitFor();
-  assert.equal(new URL(archit.url()).pathname, '/');
-  await window.close();
-});
-
-test('a refresh on your own turn keeps the seat, the turn, the character and the time', limit, async () => {
-  const window = await openWindow();
-  const pages = await openMatch(window, ['Archit', 'Rin']);
-  await pick(pages);
-  await pick(pages);
-  const active = await findActive(pages);
-  await until('some time to pass', async () => (await secondsOn(active)) <= 17);
-  const [turn, seconds] = [await turnOn(active), await secondsOn(active)];
-
-  await active.reload();
-  await heading(active, 'Draft').waitFor();
-  assert.equal(await turnOn(active), turn);
-  const left = await secondsOn(active);
-  assert.ok(left <= seconds && left >= seconds - 2, `${seconds} seconds became ${left}`);
-  assert.equal(await countPicks(active), 2);
-  for (const page of pages) if (page !== active) await sees(page, 'Archit is back.');
-  await pick(pages);
-  await window.close();
-});
-
-test('turning the phone sideways during a turn and back: the turn and its time go on', limit, async () => {
-  const window = await openWindow();
-  const pages = await openMatch(window, ['Archit', 'Rin']);
-  const active = await findActive(pages);
-  await resize(active, 390, 664);
-  const [turn, seconds, start] = [await turnOn(active), await secondsOn(active), Date.now()];
-  for (const [width, height] of [[844, 390], [390, 664], [844, 390]] as const) {
-    await resize(active, width, height);
-    await noSidewaysScroll(active);
-    assert.equal(await turnOn(active), turn);
-    const free = freeButtons(active);
-    assert.equal(await free.count(), slots);
-    // Every slot is on the screen, with nothing in front of it.
-    const hidden = await free.evaluateAll((all) => all.filter((slot) => {
-      const { left, top, right, bottom } = slot.getBoundingClientRect();
-      return bottom > innerHeight || right > innerWidth || !slot.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
-    }).length);
-    assert.equal(hidden, 0, `slots are covered at ${width} x ${height}`);
-  }
-  await until('some time to pass', async () => (await secondsOn(active)) <= seconds - 3);
-  const [left, expected] = [await secondsOn(active), seconds - (Date.now() - start) / 1000];
-  assert.ok(Math.abs(left - expected) <= 1.5, `${left} seconds left instead of ${expected}`);
-  await pick(pages); // while it is still sideways
-  await resize(active, 390, 664);
-  assert.equal(await countPicks(active), 1);
-  await window.close();
-});
+const { openLobby, openMatch } = playingAt(home);
 
 test('the same seat in a second tab: the old tab says so, and nobody forfeits', limit, async () => {
   const window = await openWindow();
@@ -302,7 +125,7 @@ test('nine quick clicks on anime are one request, and the lobby shows them every
   for (const anime of ['Bleach', 'Death Note', 'Dragon Ball Z', 'Haikyu', 'Jujutsu Kaisen', 'Monster', 'One Piece', 'Trigun', 'Vagabond']) {
     await host.getByLabel(`${anime} (10)`).click();
   }
-  await sees(guest, /^Naruto$/);
+  await sees(setting(guest, 'Anime'), /^Naruto$/);
   assert.equal(requests.length, 1, requests.join());
   assert.equal(await host.getByLabel('All anime').isChecked(), false);
   assert.equal(await host.getByLabel('Naruto (10)').isChecked(), true);
@@ -405,10 +228,10 @@ test('a whole match with only the keyboard', limit, async () => {
 
   await tabTo(archit, '15 seconds');
   await archit.keyboard.press('ArrowRight');
-  await sees(rin, '20 seconds');
+  await sees(setting(rin, 'Turn time'), /^20 seconds$/);
   await tabTo(archit, 'Bleach (10)');
   await archit.keyboard.press('Space');
-  await sees(rin, /^Death Note, /);
+  await sees(setting(rin, 'Anime'), /^Death Note, /);
   await tabTo(archit, 'Start match');
   await archit.keyboard.press('Enter');
 
@@ -443,7 +266,7 @@ test('a whole match with only the keyboard', limit, async () => {
   assert.equal(await focusedTag(archit), 'H1');
   await tabTo(archit, 'Play again');
   await archit.keyboard.press('Enter');
-  await button(archit, 'Not ready').waitFor();
+  await button(archit, 'I’m not ready').waitFor();
   await tabTo(archit, 'Leave'); // "Leave room" on a wider screen
   await archit.keyboard.press('Enter');
   await heading(archit, 'Anime Attribute Draft').waitFor();
@@ -452,24 +275,6 @@ test('a whole match with only the keyboard', limit, async () => {
 
 // --- Copying --------------------------------------------------------------------------
 
-test('a match in a browser without WebGL: the flat moon keeps the time, and picks work', limit, async () => {
-  const window = await openWindow();
-  await window.addInitScript(turnOffWebgl);
-  const pages = await openMatch(window, ['Archit', 'Rin'], '10');
-  const shadowOn = async (page: Page) => Number(await page.locator('[data-moon]').getAttribute('data-moon'));
-
-  for (const page of pages) assert.equal(await page.locator('[data-sky]').isVisible(), false);
-  const waiting = await findActive(pages);
-  await until('the shadow to cross half of the moon', async () => (await shadowOn(waiting)) > 0.5);
-  for (const page of pages) {
-    const [shadow, seconds] = [await shadowOn(page), await secondsOn(page)];
-    assert.ok(Math.abs(1 - shadow - seconds / 10) < 0.2, `the shadow is at ${shadow} with ${seconds} seconds left`);
-  }
-  await pick(pages);
-  for (const page of pages) await until('a full moon for the next turn', async () => (await shadowOn(page)) < 0.3);
-  await pick(pages);
-  await window.close();
-});
 
 test('copying works at localhost, and on plain http the text is selected instead', limit, async () => {
   const window = await openWindow();

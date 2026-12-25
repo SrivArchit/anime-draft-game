@@ -41,7 +41,7 @@ export function createApp({ catalogue, isDatabaseConnected, randomInt = cryptoRa
   app.get('/api/config', (_request, response) => {
     const config: PublicConfig = {
       // Copy fields by name. Spreading the whole attribute would leak its weight.
-      attributes: attributes.map(({ key, name, description, kanji }) => ({ key, name, description, kanji })),
+      attributes: attributes.map(({ key, name, description, kanji, short }) => ({ key, name, description, kanji, short })),
       animeCategories: catalogue.categories,
       lobbyOptions,
       reconnectSeconds: timing.graceMs / 1_000,

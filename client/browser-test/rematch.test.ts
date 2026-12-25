@@ -129,7 +129,7 @@ test('three players: Play again live, a reload while ready, the next match, a re
   await button(rin.page, 'Play again').click();
   await button(archit.page, 'Start rematch').waitFor();
   await sees(kabir.page, 'Archit and Rin want to play again.');
-  await button(rin.page, 'Not ready').click();
+  await button(rin.page, 'I’m not ready').click();
   for (const page of [archit.page, kabir.page]) await until('Rin not ready', async () => !(await isReadyOn(page, 'Rin')));
   assert.equal(await isReadyOn(rin.page, 'You'), false);
   await until('no Start rematch', async () => (await button(archit.page, 'Start rematch').count()) === 0);
@@ -139,7 +139,7 @@ test('three players: Play again live, a reload while ready, the next match, a re
   // A reload keeps Rin ready.
   await rin.page.reload();
   await heading(rin.page, /^Results: /).waitFor();
-  await button(rin.page, 'Not ready').waitFor();
+  await button(rin.page, 'I’m not ready').waitFor();
   assert.equal(await isReadyOn(archit.page, 'Rin'), true);
 
   // Only the host can change the next match, and everyone sees it. On a phone, Done is on the screen.
@@ -207,7 +207,7 @@ test('a forfeit, then the host leaves the results: the one left has nobody for a
   await heading(archit.page, 'Anime Attribute Draft').waitFor();
   await sees(rin.page, 'Nobody else is here for a rematch.');
   assert.equal(await button(rin.page, 'Play again').count(), 0);
-  assert.equal(await button(rin.page, 'Not ready').count(), 0);
+  assert.equal(await button(rin.page, 'I’m not ready').count(), 0);
   assert.match((await status(rin.page).textContent()) ?? '', /Nobody else/);
 
   await button(rin.page, 'Make a new room').click();

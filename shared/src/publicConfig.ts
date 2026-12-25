@@ -12,6 +12,8 @@ export const publicConfigSchema = z.strictObject({
       description: z.string(),
       /** One kanji, as decoration. The English name is always shown too. */
       kanji: z.string().regex(/^\p{Script=Han}$/u),
+      /** 2 or 3 capital letters, such as STR, where the name can't fit. */
+      short: z.string().regex(/^[A-Z]{2,3}$/),
     }),
   ),
   animeCategories: z.array(

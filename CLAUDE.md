@@ -38,7 +38,7 @@ Read `docs/game-rules.md` before changing game behaviour. It holds the approved 
 
 - `npm run dev` starts the server on port 4000 and the page on http://localhost:5173
 - `npm run dev:phone` starts the server and the built page on the same ports, for phones on the same Wi-Fi and, through a Cloudflare tunnel, for people far away. Restart it after a change. Never let other devices open `npm run dev`: Vite then hands out the project's files, including the sheet with the ratings
-- `npm run test:browser` plays the game in real Chrome, with files instead of Atlas. It takes about 2 minutes. Run it after every change to the page. A failed test leaves its error, window size and pictures in `client/browser-test/failures/`
+- `npm run test:browser` plays the game in real Chrome, with files instead of Atlas. It runs 4 test files at a time, because more at once runs out of memory, and takes about 2½ minutes. Run it after every change to the page. A failed test leaves its error, window size and pictures in `client/browser-test/failures/`
 - `npm run screens` takes a picture of every page at five sizes, with 8, 9 and 10 attributes. It takes about 3 minutes. Add `-- draft` for only the pages with that word in their name, or `-- sky` for the sky without a page in front of it
 - `npm run fonts:kanji` makes the small kanji font again. Run it after changing a kanji
 - `npm test` runs the tests with Node's built-in test runner. It may take up to 30 seconds

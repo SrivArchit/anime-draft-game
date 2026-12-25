@@ -257,3 +257,79 @@ test('if the showcase fails, the lobby cards lie face down', limit, async () => 
   assert.equal(await page.locator('[data-lobby-cards] > *').count(), 3);
   assert.equal(await page.locator('[data-lobby-cards] [data-card]').count(), 0);
 });
+
+// --- The vote's names ----------------------------------------------------------------
+
+/**
+ * What is wrong with the vote page's names at this size. Empty when all is well. On a phone,
+ * one row of short labels stands above the teams, each over its own pictures. From tablets
+ * up, each picture has its full name under it.
+ */
+const findVoteProblems = (page: Page) =>
+  page.evaluate(async () => {
+    // The pictures take the room left one frame after the page notices it.
+    for (let frame = 0; frame < 2; frame += 1) await new Promise((resolve) => requestAnimationFrame(resolve));
+    const problems: string[] = [];
+    const isShown = (element: Element) => element.checkVisibility() && element.getBoundingClientRect().width > 0;
+    if (document.documentElement.scrollHeight > innerHeight) problems.push(`scrolls by ${document.documentElement.scrollHeight - innerHeight}px`);
+    if (document.documentElement.scrollWidth > innerWidth) problems.push('scrolls sideways');
+    for (const element of document.querySelectorAll('main *')) {
+      const hasText = [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim());
+      const size = parseFloat(getComputedStyle(element).fontSize);
+      if (hasText && isShown(element) && size < 13) problems.push(`"${element.textContent}" is ${size}px`);
+    }
+
+    const section = document.querySelector('section[aria-labelledby=teams]')!;
+    const labels = [...section.querySelector(':scope > div[aria-hidden]')!.children];
+    // Each team's pictures, each with its name under it.
+    const teams = [...section.querySelectorAll('li')].map((team) => [...team.querySelectorAll('[title]')]);
+    const isPhone = innerWidth < 620;
+    if (labels.some(isShown) !== isPhone) problems.push(isPhone ? 'no short labels' : 'short labels on a large screen');
+    for (const [index, label] of labels.entries()) {
+      if (!isPhone) break;
+      const box = label.getBoundingClientRect();
+      if (label.scrollWidth > Math.ceil(box.width)) problems.push(`"${label.textContent}" is cut off`);
+      for (const pictures of teams) {
+        const picture = pictures[index]!.getBoundingClientRect();
+        const offBy = Math.abs(picture.left + picture.width / 2 - (box.left + box.width / 2));
+        if (offBy > 1) problems.push(`"${label.textContent}" is ${offBy.toFixed(1)}px off its pictures`);
+      }
+    }
+    for (const pictures of teams) {
+      for (const cell of pictures) {
+        const name = cell.querySelector('[data-name]')!;
+        if (isShown(name) === isPhone) problems.push(isPhone ? `a name under a picture on a phone` : `no name under ${cell.getAttribute('title')}`);
+        if (isPhone) continue;
+        const face = cell.firstElementChild!.getBoundingClientRect();
+        const text = name.getBoundingClientRect();
+        // Every word fits: a word wider than its picture would stick out.
+        if (name.scrollWidth > Math.ceil(text.width) || text.width > face.width + 0.5) problems.push(`"${name.textContent}" is cut off`);
+        if (text.top < face.bottom - 0.5) problems.push(`"${name.textContent}" covers its picture`);
+      }
+    }
+    // On a laptop the pictures grow into the room left at the bottom, but not past square.
+    if (innerWidth >= 1024) {
+      const faces = [...section.querySelectorAll('[data-face]')];
+      const { width, height } = faces[0]!.getBoundingClientRect();
+      const rows = new Set(faces.map((face) => Math.round(face.getBoundingClientRect().top))).size;
+      const left = document.querySelector('[data-room]')!.getBoundingClientRect().height;
+      const fill = parseFloat((section as HTMLElement).style.getPropertyValue('--fill')) || 0;
+      if (height < width - 1 && left >= rows) problems.push(`${Math.round(left)}px left under ${width.toFixed(0)} x ${height.toFixed(0)}px pictures`);
+      if (fill > 0 && height > width + 1) problems.push(`pictures grew past square: ${width.toFixed(0)} x ${height.toFixed(0)}px`);
+    }
+    return [...new Set(problems)];
+  });
+
+test("the vote names every attribute: short labels above the pictures on a phone, names under them on larger screens", limit, async () => {
+  const sizes = [[360, 640], [390, 664], [390, 844], [620, 1000], [700, 1000], [768, 1024], [1024, 768], [1280, 720], [1280, 800], [1528, 732], [1600, 900]] as const;
+  for (const count of [10, 9, 8]) {
+    for (const screen of ['vote-open', 'vote-someone-away']) {
+      const page = await openRoom(screen, count);
+      for (const [width, height] of sizes) {
+        await resize(page, width, height);
+        assert.deepEqual(await findVoteProblems(page), [], `${screen} with ${count} attributes at ${width} x ${height}`);
+      }
+      await page.context().close();
+    }
+  }
+});

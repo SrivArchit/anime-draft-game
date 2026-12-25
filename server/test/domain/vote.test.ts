@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { disconnectPlayer, leaveMatch } from '../../src/domain/connection.ts';
+import { disconnectPlayer, holdResultsAfterRestart, leaveMatch } from '../../src/domain/connection.ts';
 import type { Match } from '../../src/domain/match.ts';
-import { castBallot, countVotes, isInVote, isVoteOver, shouldHoldVote, startVote } from '../../src/domain/vote.ts';
+import { castBallot, countVotes, findVerdict, isInVote, isVoteOver, shouldHoldVote, startVote } from '../../src/domain/vote.ts';
 import { first, makeMatch, pick, startTime } from './helpers.ts';
 
 const voteMs = 30_000;
@@ -55,7 +55,7 @@ test('one vote each, which can change, and voting for yourself is allowed', () =
   ]);
 });
 
-test('it ends when everyone connected has voted, or when the time is up', () => {
+test('it ends when every player who has not left has voted, or when the time is up', () => {
   const match = playToTheEnd(makeMatch(3));
   const vote = startVote(startTime, voteMs);
   assert.equal(isVoteOver(vote, match, startTime), false);
@@ -65,9 +65,26 @@ test('it ends when everyone connected has voted, or when the time is up', () => 
   assert.equal(isVoteOver(vote, match, startTime + voteMs - 1), false);
   assert.equal(isVoteOver(vote, match, startTime + voteMs), true);
 
-  // c's connection drops, so only a and b are here, and both have voted.
+  // c's connection drops. They may come back, so the vote waits for them.
   disconnectPlayer(match, 'c', startTime + 2_000);
-  assert.equal(isVoteOver(vote, match, startTime + 2_000), true);
+  assert.equal(match.players[2]?.connection, 'reconnecting');
+  assert.equal(isVoteOver(vote, match, startTime + 2_000), false, 'c dropped, but has not left');
+
+  // c presses Leave, so only a and b are still in it, and both have voted.
+  leaveMatch(match, 'c', startTime + 3_000, first);
+  assert.equal(match.players[2]?.connection, 'offline');
+  assert.equal(isVoteOver(vote, match, startTime + 3_000), true);
+});
+
+test('after a server restart, it waits for everyone until the time is up', () => {
+  const match = playToTheEnd(makeMatch(2));
+  const vote = startVote(startTime, voteMs);
+  castBallot(vote, 'a', 'a');
+  holdResultsAfterRestart(match, startTime + 1_000);
+  assert.deepEqual(match.players.map(({ connection }) => connection), ['reconnecting', 'reconnecting']);
+  assert.equal(isVoteOver(vote, match, startTime + 1_000), false, 'b may still come back and vote');
+  castBallot(vote, 'b', 'a');
+  assert.equal(isVoteOver(vote, match, startTime + 1_000), true, 'everyone who has not left has voted');
 });
 
 test('with nobody connected, only the time ends it', () => {
@@ -78,7 +95,7 @@ test('with nobody connected, only the time ends it', () => {
   assert.equal(isVoteOver(vote, match, startTime + voteMs), true);
 });
 
-test('the votes for each player, in seat order, and whether most went to a winner', () => {
+test('the votes for each player, in seat order, and whether the team with the most votes won', () => {
   const match = withWinners(playToTheEnd(makeMatch(4)), 'b');
   const verdictOf = (...ballots: [string, string][]) => {
     const vote = startVote(startTime, voteMs);
@@ -95,19 +112,39 @@ test('the votes for each player, in seat order, and whether most went to a winne
     ],
     verdict: 'right',
   });
-  assert.equal(verdictOf(['a', 'a'], ['b', 'c'], ['c', 'b']).verdict, 'wrong');
-  assert.equal(verdictOf(['a', 'a'], ['b', 'b']).verdict, 'split');
-  assert.equal(verdictOf(['a', 'a'], ['b', 'c'], ['c', 'd'], ['d', 'b']).verdict, 'wrong', 'three of four votes missed');
+  assert.equal(verdictOf(['a', 'a'], ['b', 'a'], ['c', 'b']).verdict, 'wrong', 'a has the most votes, and b won');
+  assert.equal(verdictOf(['a', 'a'], ['b', 'b']).verdict, 'split', 'the winner shares the most votes');
+  assert.equal(verdictOf(['a', 'a'], ['b', 'c'], ['c', 'b']).verdict, 'split', 'three with one vote each, the winner among them');
+  assert.equal(verdictOf(['a', 'a'], ['b', 'c'], ['c', 'a'], ['d', 'c']).verdict, 'wrong', 'two non-winners share the most');
+  assert.equal(verdictOf(['a', 'b'], ['b', 'c'], ['c', 'b'], ['d', 'b']).verdict, 'right', 'not every vote has to be right');
   assert.deepEqual(verdictOf().verdict, 'none');
 });
 
-test('in a draw, a vote for any of the winners is right', () => {
+test('in a draw, every winner counts as having won', () => {
   const match = withWinners(playToTheEnd(makeMatch(3)), 'a', 'c');
-  const vote = startVote(startTime, voteMs);
-  castBallot(vote, 'a', 'c');
-  castBallot(vote, 'b', 'a');
-  castBallot(vote, 'c', 'b');
-  assert.equal(countVotes(vote, match).verdict, 'right');
+  const verdictOf = (...ballots: [string, string][]) => {
+    const vote = startVote(startTime, voteMs);
+    for (const [voterId, choiceId] of ballots) castBallot(vote, voterId, choiceId);
+    return countVotes(vote, match).verdict;
+  };
+  assert.equal(verdictOf(['a', 'c'], ['b', 'a']), 'right', 'two winners share the most votes');
+  assert.equal(verdictOf(['a', 'c'], ['b', 'c'], ['c', 'b']), 'right');
+  assert.equal(verdictOf(['a', 'a'], ['b', 'b']), 'split', 'a winner shares the most with b, who lost');
+  assert.equal(verdictOf(['a', 'b'], ['b', 'b']), 'wrong');
+});
+
+test('the score alone decides the winner: second place with the most votes is "wrong"', () => {
+  // The picture results-long-name: the player with the long name won, and second place has 2 votes.
+  const counts = [
+    { playerId: 'me', votes: 2 },
+    { playerId: 'kabir', votes: 1 },
+    { playerId: 'long', votes: 1 },
+    { playerId: 'mei', votes: 0 },
+  ];
+  assert.equal(findVerdict(counts, ['long']), 'wrong');
+  assert.equal(findVerdict(counts, ['me']), 'right');
+  assert.equal(findVerdict(counts, ['me', 'long']), 'right');
+  assert.equal(findVerdict(counts.map((count) => ({ ...count, votes: 0 })), ['me']), 'none');
 });
 
 test('a forfeited player gets no line in the count', () => {

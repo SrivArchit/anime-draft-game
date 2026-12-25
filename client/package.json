@@ -7,7 +7,7 @@
     "dev": "vite",
     "dev:phone": "vite build && vite preview --host",
     "test": "node --test \"test/**/*.test.ts\"",
-    "test:browser": "node --test \"browser-test/**/*.test.ts\"",
+    "test:browser": "node --test --test-concurrency=4 \"browser-test/**/*.test.ts\"",
     "fonts:kanji": "node scripts/build-kanji-font.ts",
     "screens": "node browser-test/screens.ts",
     "build": "vite build",
