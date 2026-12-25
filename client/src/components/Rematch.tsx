@@ -137,7 +137,7 @@ export function RematchStatus({ state, myId, nameOf, isLeftOut }: RematchProps) 
           </h2>
           <div className="mt-5 grid gap-3">
             {/* Only when there is a mode to choose, or the host has changed it. */}
-            {modeOptions(state, config).length > 1 && <ModeChoice state={state} config={config} isHost />}
+            {modeOptions(state, config).length > 1 && <ModeChoice state={state} config={config} isHost isInWindow />}
             <HostSettings state={state} config={config} />
           </div>
           {/* The list of anime can be longer than a phone, so Done stays at the bottom. */}

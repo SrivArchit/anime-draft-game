@@ -481,6 +481,8 @@ export function makeScreens(count: number): Screen[] {
     { name: 'results-team-lose', myId: long, state: duelResults() },
     { name: 'results-team-draw', myId: long, state: duelResults({ winnerIds: [me, kabir, long, mei], ranking: drawn.flatMap(({ playerIds, team, ...entry }) => playerIds.map((playerId) => ({ playerId, ...entry }))), teams: drawn }) },
     { name: 'results-team-rematch', myId: me, state: duelResults({}, [me, long, mei]) },
+    // All 4 still here, so the host may choose any of the three modes. The one just played comes first.
+    { name: 'results-team-rematch-settings', myId: me, state: duelResults({}, [me], { modes: ['team-duel', 'normal', 'mega-draft'] }), then: 'change the rematch' },
     {
       name: 'results-team-switch',
       myId: me,

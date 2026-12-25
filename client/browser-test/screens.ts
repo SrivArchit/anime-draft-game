@@ -2,6 +2,7 @@
 //
 //   npm run screens                  every page
 //   npm run screens -- draft         only pages with "draft" in their name
+//   npm run screens -- draft,lobby   pages with either word in their name
 //   npm run screens -- sky           only the sky, without the page in front of it
 //   npm run screens -- draft 826x690 only those pages, and only at that size
 //
@@ -18,7 +19,7 @@ import { Server } from 'socket.io';
 import { startChrome, startPage, turnOffWebgl } from './browser.ts';
 import { makeConfig, makeScreens, makeShowcase, otherCode, roomCode, type Screen } from './madeUpRooms.ts';
 
-const wanted = process.argv[2] ?? '';
+const wanted = (process.argv[2] ?? '').split(',');
 const [, onlyWidth, onlyHeight] = /^(\d+)x(\d+)$/.exec(process.argv[3] ?? '') ?? [];
 const sizes = onlyWidth
   ? [{ width: Number(onlyWidth), height: Number(onlyHeight) }]
@@ -122,13 +123,18 @@ for (const count of [10, 9, 8]) {
   const window = await openWindow({ hasSound: true }); // so the sound button looks as it first does
   await prepare(window, count);
   for (const screen of makeScreens(count)) {
-    if (!screen.name.includes(wanted) || (count < 10 && !screen.everyCount)) continue;
-    if (screen.onlySky && !wanted.startsWith('sky')) continue; // the other pictures show the sky too
+    if (!wanted.some((word) => screen.name.includes(word)) || (count < 10 && !screen.everyCount)) continue;
+    if (screen.onlySky && !wanted.some((word) => word.startsWith('sky'))) continue; // the other pictures show the sky too
     const name = screen.everyCount ? `${screen.name}-${count}` : screen.name;
     for (const size of onlyWidth ? sizes : [...sizes, ...moreSizes(name), smallest]) {
       const page = await open(window, screen); // a new page each time, so every countdown starts again
       await page.setViewportSize(size);
       await page.waitForTimeout(400); // the moon moves to its new place
+      // The results page moves the Next match window at a laptop's width, which closes it. So it opens again.
+      if (screen.then === 'change the rematch' && (await page.locator('dialog[open]').count()) === 0) {
+        await page.getByRole('button', { name: 'Change' }).click();
+        await page.waitForTimeout(400);
+      }
       const tooWide = await overflow(page);
       if (tooWide > 0) console.log(`${name} is ${tooWide}px too wide at ${size.width}px`);
       const tooTall = mustFit(name, size) ? await overflowDown(page) : 0;

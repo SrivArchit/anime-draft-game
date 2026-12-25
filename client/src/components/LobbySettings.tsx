@@ -7,16 +7,42 @@ import { useAction } from "./useAction.ts";
 
 type Props = { state: RoomState; config: PublicConfig };
 
-const row = "grid grid-cols-[84px_1fr] items-center gap-x-4 tablet:gap-x-6";
+const rowGrid = "grid grid-cols-[84px_1fr] gap-x-4 tablet:gap-x-6";
+const row = `${rowGrid} items-center`;
 /** For the long list of anime. On a phone its label goes above it. */
 const tallRow = "grid gap-x-6 tablet:grid-cols-[84px_1fr]";
 
-const segments =
-  "flex w-fit divide-x-[1.5px] divide-line-2 rounded-[3px] border-[1.5px] border-line-2";
+const segmentsFrame =
+  "flex divide-line-2 rounded-[3px] border-[1.5px] border-line-2";
+const segments = `${segmentsFrame} w-fit divide-x-[1.5px]`;
 const segment =
   "relative grid h-9 min-w-14 place-items-center px-4 font-bold outline-offset-3 outline-highlight not-has-disabled:not-has-checked:hover:bg-mute has-checked:bg-purple has-checked:text-bg has-focus-visible:z-10 has-focus-visible:outline-3 has-disabled:opacity-50 max-tablet:h-11 pointer-coarse:h-11";
 const segmentInput =
   "absolute inset-0 m-0 size-full cursor-pointer scroll-mb-32 opacity-0 disabled:cursor-not-allowed";
+/**
+ * How the modes look. In the lobby: one row of choices from tablets up, with the description
+ * beside them, and on phones a list, one per row, so that more modes fit later. The Next match
+ * window is narrow on every screen, so there they are always a list. The label "Mode" lines
+ * up with the first choice, and the description goes under the list.
+ */
+const modeLooks = {
+  lobby: {
+    row: `${row} max-tablet:items-start`,
+    label: "max-tablet:py-2.5",
+    choiceAndDescription: "tablet:flex tablet:items-center tablet:gap-x-4",
+    choices: `${segments} max-tablet:w-full max-tablet:flex-col max-tablet:divide-x-0 max-tablet:divide-y-[1.5px] tablet:shrink-0`,
+    choice: "text-center max-tablet:justify-items-start max-tablet:text-left",
+    description: "tablet:mt-0",
+  },
+  window: {
+    row: `${rowGrid} items-start`,
+    label: "py-1.5 max-tablet:py-2.5 pointer-coarse:py-2.5",
+    choiceAndDescription: "",
+    choices: `${segmentsFrame} w-full flex-col divide-y-[1.5px]`,
+    choice: "justify-items-start text-left",
+    description: "",
+  },
+};
 
 /**
  * On the results page: the modes the server allows for the next match now, and the one just
@@ -27,6 +53,12 @@ export function modeOptions({ rematch, settings }: RoomState, config: PublicConf
   return config.modes.filter(({ key }) => rematch.modes.includes(key) || key === settings.mode);
 }
 
+type ModeChoiceProps = Props & {
+  isHost: boolean;
+  /** In the results page's Next match window, rather than the lobby. */
+  isInWindow?: boolean;
+};
+
 /**
  * How to play, above the seats: the list of modes from /api/config. The host chooses,
  * and everyone sees the choice and what it means. A new mode on the server shows here by itself.
@@ -36,7 +68,8 @@ export function ModeChoice({
   state,
   config,
   isHost,
-}: Props & { isHost: boolean }) {
+  isInWindow = false,
+}: ModeChoiceProps) {
   const { isConnected, changeSettings } = useRoom();
   const { problem, run } = useAction();
   const id = useId();
@@ -44,25 +77,24 @@ export function ModeChoice({
   const mode = (rematch?.settings ?? state.settings).mode;
   const current = modeOf(config, mode);
   const isAllowed = (key: string) => !rematch || rematch.modes.some((allowed) => allowed === key);
+  const look = isInWindow ? modeLooks.window : modeLooks.lobby;
   return (
     <div
       role={isHost ? "radiogroup" : "group"}
       aria-labelledby={id}
-      className={`${row} max-tablet:items-start`}
+      className={look.row}
     >
-      {/* On a phone the description goes under the choice, so the label lines up with the choice alone. */}
-      <span id={id} className="font-bold max-tablet:py-2.5">
+      <span id={id} className={`font-bold ${look.label}`}>
         Mode
       </span>
       <div className="min-w-0">
-        {/* From tablets up the description stands beside the choice, so the row is no taller than the choice. */}
-        <div className="tablet:flex tablet:items-center tablet:gap-x-4">
+        <div className={look.choiceAndDescription}>
           {isHost ? (
-            <div className={`${segments} max-w-full tablet:shrink-0`}>
+            <div className={`${look.choices} max-w-full`}>
               {modeOptions(state, config).map(({ key, name }) => (
                 <label
                   key={key}
-                  className={`${segment} min-w-0 text-center leading-tight`}
+                  className={`${segment} ${look.choice} min-w-0 leading-tight`}
                 >
                   <input
                     type="radio"
@@ -83,7 +115,7 @@ export function ModeChoice({
               {current?.name}
             </p>
           )}
-          <p className="mt-1 text-[14px] leading-snug text-text-2 tablet:mt-0">
+          <p className={`mt-1 text-[14px] leading-snug text-text-2 ${look.description}`}>
             {current?.description}
           </p>
         </div>

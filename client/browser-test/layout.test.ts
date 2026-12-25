@@ -1,6 +1,6 @@
-// The draft's slots, the build rows' small cells, the lobby's cards, and the vote in real
-// Chrome, with made-up rooms from a stand-in server. These check sizes that the screenshots
-// don't cover.
+// The draft's slots, the build rows' small cells, the lobby's cards and modes, and the vote in
+// real Chrome, with made-up rooms from a stand-in server. These check sizes that the
+// screenshots don't cover.
 
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -198,6 +198,63 @@ test('the build rows name every empty attribute with its short label, from phone
       }
       await page.context().close();
     }
+  }
+});
+
+// --- The lobby's modes -------------------------------------------------------------
+
+test("the modes are a list on a phone and in the Next match window, and one row in a larger lobby", limit, async () => {
+  // The lobby, and the results page's Next match window, where all 4 players are still here,
+  // so it has three modes too. The window is narrow on every screen.
+  for (const screen of ['lobby-mega-host', 'results-team-rematch-settings']) {
+    const page = await openRoom(screen, 10);
+    const choices = page.getByRole('radiogroup', { name: 'Mode' }).locator('label');
+    for (const [width, height] of [[360, 640], [390, 844], [619, 900], [620, 900], [768, 1024], [1024, 768], [1528, 732]] as const) {
+      await resize(page, width, height);
+      // The window closes when the results page moves it, at a laptop's width, so it opens again.
+      if (screen.startsWith('results') && (await choices.count()) === 0) {
+        await page.getByRole('button', { name: 'Change' }).click();
+        await choices.first().waitFor();
+      }
+      const where = `${screen} at ${width} x ${height}`;
+      const boxes = await choices.evaluateAll((labels) =>
+        labels.map((label) => {
+          // The name's lines, not the radio button's box.
+          const range = document.createRange();
+          range.selectNodeContents([...label.childNodes].find((node) => node.nodeType === Node.TEXT_NODE)!);
+          const { left, top, width, height, bottom } = label.getBoundingClientRect();
+          return { left, top, width, height, bottom, lines: range.getClientRects().length };
+        }),
+      );
+      assert.equal(boxes.length, 3, where);
+      const [first] = boxes;
+      const isList = width < 620 || screen.startsWith('results');
+      for (const [index, box] of boxes.entries()) {
+        assert.equal(box.lines, 1, `a mode's name on ${box.lines} lines in ${where}`);
+        if (!isList) {
+          assert.ok(Math.abs(box.top - first!.top) < 0.5, `the modes aren't one row in ${where}`);
+          continue;
+        }
+        // A finger needs 44px. A mouse on a laptop gets the same 36px as the other choices.
+        assert.ok(box.height >= (width < 620 ? 44 : 36), `a mode ${box.height}px tall in ${where}`);
+        assert.ok(Math.abs(box.left - first!.left) < 0.5 && Math.abs(box.width - first!.width) < 0.5, `the modes don't line up in ${where}`);
+        if (index > 0) assert.ok(box.top >= boxes[index - 1]!.bottom - 2, `a mode beside another in ${where}`);
+      }
+      // Nothing in the window, such as the mode's description, sticks out of it.
+      const outside = await page.evaluate(() => {
+        const window = document.querySelector('dialog[open]');
+        if (!window) return [];
+        const edge = window.getBoundingClientRect();
+        return [...window.querySelectorAll('*')]
+          .filter((element) => {
+            const box = element.getBoundingClientRect();
+            return box.width > 0 && (box.left < edge.left - 0.5 || box.right > edge.right + 0.5);
+          })
+          .map((element) => element.textContent?.slice(0, 30) ?? element.tagName);
+      });
+      assert.deepEqual(outside, [], `sticks out of the window in ${where}`);
+    }
+    await page.context().close();
   }
 });
 
