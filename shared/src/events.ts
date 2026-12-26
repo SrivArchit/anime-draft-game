@@ -97,6 +97,13 @@ export const leaveRoomSchema = emptySchema;
 export const requestSyncSchema = emptySchema;
 
 /**
+ * Every few seconds the page asks, to time how quickly the server answers. It says how long
+ * its last check took, or null before the first one. The server changes nothing; only the
+ * status line of npm run dev:phone prints it.
+ */
+export const checkConnectionSchema = z.strictObject({ lastMs: z.number().int().min(0).max(600_000).nullable() });
+
+/**
  * Proves who a player is. The server sends it once, in the reply to create_room
  * or join_room, and the browser sends it back each time it connects.
  * The token is 32 random bytes as base64url text. It must never be in room_state.
@@ -173,6 +180,7 @@ export type FlagPick = z.infer<typeof flagPickSchema>;
 export type FlagDirection = NonNullable<FlagPick['direction']>;
 export type CastVote = z.infer<typeof castVoteSchema>;
 export type SendReaction = z.infer<typeof sendReactionSchema>;
+export type CheckConnection = z.infer<typeof checkConnectionSchema>;
 export type Reaction = z.infer<typeof reactionSchema>;
 export type EmptyPayload = z.infer<typeof emptySchema>;
 export type Session = z.infer<typeof sessionSchema>;
@@ -204,6 +212,7 @@ export type ClientToServerEvents = {
   send_reaction: (payload: SendReaction, reply: (result: EmptyReply) => void) => void;
   leave_room: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
   request_sync: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
+  check_connection: (payload: CheckConnection, reply: (result: EmptyReply) => void) => void;
 };
 
 export type ServerToClientEvents = {

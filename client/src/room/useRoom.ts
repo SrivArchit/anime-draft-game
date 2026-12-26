@@ -5,6 +5,7 @@ import { publicConfigSchema, showcasePath, showcaseSchema, type PublicConfig, ty
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { io } from 'socket.io-client';
 import { isOnlyThisComputer, pathTo, readInviteCode } from './address.ts';
+import { createConnectionCheck } from './connectionCheck.ts';
 import { secondsLeft } from './countdown.ts';
 import { createRoomStore, type RoomStoreOptions } from './roomStore.ts';
 
@@ -51,12 +52,19 @@ if (savedSession) showPath(pathTo(savedSession.roomCode));
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') store.wakeUp();
 });
+// Before connecting, so that it times the first connection too.
+const connection = createConnectionCheck({ socket, now: () => performance.now() });
 socket.connect();
 
 /** Everything a page can show and do. The component draws again after every change. */
 export function useRoom() {
   const view = useSyncExternalStore(store.subscribe, store.read);
   return { ...view, ...store.actions };
+}
+
+/** True while the server takes a second or more to answer this page. It says nothing about the other players. */
+export function useIsSlowConnection(): boolean {
+  return useSyncExternalStore(connection.subscribe, connection.isSlow);
 }
 
 /**

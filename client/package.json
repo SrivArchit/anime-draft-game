@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:phone": "vite build && vite preview --host",
+    "dev:phone": "vite build && node scripts/wait-for-server.ts && vite preview --host",
     "test": "node --test \"test/**/*.test.ts\"",
     "test:browser": "node --test --test-concurrency=4 \"browser-test/**/*.test.ts\"",
     "fonts:kanji": "node scripts/build-kanji-font.ts",

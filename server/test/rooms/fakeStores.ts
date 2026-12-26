@@ -12,6 +12,7 @@ export const noSaver: MatchSaver = {
   forget: () => {},
   abandon: () => {},
   saveAll: async () => {},
+  takeReport: () => ({ last: null, failed: 0 }),
 };
 
 /** Named like the class that every MongoDB error is based on, so the log treats it as one. */

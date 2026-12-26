@@ -15,6 +15,8 @@ const http = createServer((_request, response) => response.writeHead(503).end())
 const io = new Server(http);
 io.on('connection', (socket) =>
   socket.onAny((event, payload, reply) => {
+    // The page times the connection every few seconds. That isn't a request.
+    if (event === 'check_connection') return reply({ ok: true, data: {} });
     sent.push([event, payload]);
     reply({ ok: false, error: { code: 'ROOM_NOT_FOUND', message: 'There is no room with that code.' } });
   }),

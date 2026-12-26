@@ -32,7 +32,8 @@ export type Screen = {
     | 'flag a card'
     | 'open a card'
     | 'see the rounds'
-    | 'open reactions';
+    | 'open reactions'
+    | 'slow connection';
 };
 
 export const roomCode = 'K7MPQ2';
@@ -495,6 +496,9 @@ export function makeScreens(count: number): Screen[] {
     { name: 'lost-connection', myId: me, state: draft(me, 11_900), then: 'lose connection' },
     { name: 'lost-connection-lobby', myId: me, state: lobby(), then: 'lose connection' },
     { name: 'lost-connection-results', myId: me, state: results(), then: 'lose connection' },
+    { name: 'slow-connection-draft', myId: me, state: draft(long, 8_900), then: 'slow connection' },
+    { name: 'slow-connection-mega', myId: me, state: megaDraft(mega, megaOrder, 6, 14_900), then: 'slow connection' },
+    { name: 'slow-connection-results', myId: me, state: results(), then: 'slow connection' },
     { name: 'lobby-other-room', myId: me, state: lobby(), then: 'open another invite' },
     { name: 'returning', myId: me },
     { name: 'session-ended', myId: me, ending: 'FORFEITED' },

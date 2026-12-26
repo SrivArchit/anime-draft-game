@@ -803,7 +803,7 @@ There is no index on `anime`, because all characters are read once at startup.
 
 ## Socket.IO event contract
 
-Clients can send seventeen events, and the server sends four.
+Clients can send eighteen events, and the server sends four.
 
 After connecting, the server takes the player and room from the verified socket. It never trusts a `playerId` or `roomCode` in a later payload.
 
@@ -828,6 +828,7 @@ After connecting, the server takes the player and room from the verified socket.
 | `skip_clash` | Any player still in the match, while the Clash runs | `{}` | The Clash is running. It can't be undone, and pressing it twice changes nothing. Once every connected player still in the match has pressed it, the results open. | `CLASH_OVER` |
 | `leave_room` | Any player | `{}` | Player is in a room | None |
 | `request_sync` | Any player | `{}` | Player is in a room | None |
+| `check_connection` | Any page, every 5 seconds while connected | `{ lastMs }`, how long its last check took, or `null` before the first | Nothing. It changes nothing and needs no room. The page times the reply, and shows "Slow connection" if a check takes a second or more. Only the status line of `npm run dev:phone` prints `lastMs`. | None |
 
 Any event can also return `INVALID_PAYLOAD`, `RATE_LIMITED`, `NOT_IN_ROOM` or `SERVER_ERROR`.
 

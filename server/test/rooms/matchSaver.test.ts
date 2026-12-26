@@ -439,3 +439,26 @@ test('a finished match is stored before its rematch, even if its last save faile
     ['in_progress', room.roomCode, 2],
   ]);
 });
+
+test('the status line hears how long the newest save took, and how many failed since it last asked', async (t) => {
+  const { store, saves } = makeManualStore();
+  const { saver, start, pick, game, saverClock } = setUp(t, store);
+  assert.deepEqual(saver.takeReport(), { last: null, failed: 0 });
+  start();
+  game.now += 400;
+  at(saves, 0).finish();
+  await nextTick();
+  assert.deepEqual(saver.takeReport(), { last: { tookMs: 400, endedAt: game.now, ok: true }, failed: 0 });
+
+  pick();
+  game.now += 1_000;
+  at(saves, 1).fail(unreachable());
+  await nextTick();
+  saverClock.advance(saving.firstRetryMs);
+  at(saves, 2).fail(unreachable());
+  await nextTick();
+  const report = saver.takeReport();
+  assert.equal(report.failed, 2);
+  assert.equal(report.last?.ok, false);
+  assert.equal(saver.takeReport().failed, 0, 'each failure is counted once');
+});

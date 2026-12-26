@@ -15,7 +15,7 @@ import { buildCatalogue, type CharacterCatalogue } from '../../src/persistence/c
 import type { buildRoomState } from '../../src/rooms/publicView.ts';
 import { createMongoMatchStore } from '../../src/persistence/matchStore.ts';
 import type { SavedMatch } from '../../src/persistence/savedMatch.ts';
-import { createMatchSaver } from '../../src/rooms/matchSaver.ts';
+import { createMatchSaver, type MatchStore } from '../../src/rooms/matchSaver.ts';
 import { readProxyList } from '../../src/sockets/clientAddress.ts';
 import { createSocketServer, scheduleWithTimeout } from '../../src/sockets/socketServer.ts';
 import { makeFakeClock, type FakeClock } from '../rooms/fakeClock.ts';
@@ -179,6 +179,8 @@ type Options = {
   realNumbers?: { catalogue: CharacterCatalogue; attributes: Attribute[] };
   /** Other characters, with ratings as easy to recognise as the usual ones. The leak check searches for them. */
   catalogue?: CharacterCatalogue;
+  /** A slow database: each save lands only this long after it was sent, on the test's clock. */
+  saveMs?: number;
 };
 
 // These tests send events much faster than a person could, on a clock that stands
@@ -217,8 +219,11 @@ export function socketTest(name: string, run: (world: World) => Promise<void>, t
     // Every match is really saved, to a stand-in for MongoDB. A record that doesn't
     // fit its schema is logged, and that fails the test.
     const { collection, find, documents } = makeFakeCollection();
-    const store = createMongoMatchStore(collection);
-    const saver = createMatchSaver({ store, now: () => clock.now, schedule: scheduleWithTimeout });
+    const mongoStore = createMongoMatchStore(collection);
+    const { saveMs } = testOptions;
+    // A slow database needs the test's clock for the saver too, so that its time limit and retries run on it.
+    const store = saveMs === undefined ? mongoStore : slowDown(mongoStore, clock, saveMs);
+    const saver = createMatchSaver({ store, now: () => clock.now, schedule: saveMs === undefined ? scheduleWithTimeout : clock.schedule });
     const flags = makeFakeFlagStore();
     const trustedProxies = trustedProxy === undefined ? null : readProxyList(trustedProxy);
     const time = { now: () => clock.now, schedule: clock.schedule };
@@ -270,6 +275,17 @@ export function socketTest(name: string, run: (world: World) => Promise<void>, t
       await server.io.close();
     }
   });
+}
+
+/** Every request to the database lands only after this long on the clock. */
+function slowDown(store: MatchStore, clock: FakeClock, delayMs: number): MatchStore {
+  const later = (run: () => Promise<void>) =>
+    new Promise<void>((resolve, reject) => void clock.schedule(() => void run().then(resolve, reject), delayMs));
+  return {
+    load: store.load,
+    save: (record) => later(() => store.save(record)),
+    markAbandoned: (details) => later(() => store.markAbandoned(details)),
+  };
 }
 
 // --- The leak check -----------------------------------------------------------

@@ -1,12 +1,14 @@
-import { useRoom } from '../room/useRoom.ts';
+import { useIsSlowConnection, useRoom } from '../room/useRoom.ts';
 
 /**
  * Always on the page, because screen readers only announce a change inside something
  * that was there before. In a room, a lost connection is a panel in the middle of the
- * window, and the page behind it turns grey.
+ * window, and the page behind it turns grey. A slow one is a small note at the top, so
+ * the player knows a late move is the connection, not the game.
  */
 export function ConnectionStatus() {
   const { isConnected, state, session, config } = useRoom();
+  const isSlow = useIsSlowConnection() && isConnected;
   const isLost = !isConnected && state !== null;
   // A seat is held in a lobby and in a match, and on the results page a place for the rematch.
   const isSeatHeld = state?.status === 'lobby' || state?.status === 'in_progress';
@@ -15,14 +17,15 @@ export function ConnectionStatus() {
 
   return (
     <div
-      className={`pointer-events-none fixed z-30 ${isLost ? 'inset-0 grid place-items-center p-4' : 'inset-x-0 top-3 flex justify-center px-4'}`}
+      className={`pointer-events-none fixed z-30 ${isLost ? 'inset-0 grid place-items-center p-4' : 'inset-x-0 top-0 flex justify-center px-4'}`}
     >
       <p
         role="status"
         className={
           isLost
             ? 'punched w-full max-w-[440px] rounded-[3px] border border-line-2 bg-card px-6 pt-9 pb-6'
-            : 'w-fit bg-card px-3 py-1 text-[14px] text-text-2 empty:hidden'
+            : // A slim tab hanging from the top edge, above the pages' own margin, so it covers little.
+              'w-fit rounded-b-[3px] bg-card px-3 py-px text-[13px] leading-4 text-text-2 empty:hidden'
         }
       >
         {isLost && (
@@ -38,6 +41,12 @@ export function ConnectionStatus() {
         )}
         {/* Before the first connection. A server that has been asleep can take a while to wake up. */}
         {!isConnected && !state && !session && 'Connecting to the server…'}
+        {isSlow && (
+          <span data-slow className="flex items-center gap-2">
+            <span aria-hidden className="size-2 shrink-0 rounded-full bg-crimson" />
+            Slow connection
+          </span>
+        )}
       </p>
     </div>
   );

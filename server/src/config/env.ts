@@ -37,12 +37,17 @@ const trustedProxies = z
     return z.NEVER; // tells Zod that there is no value
   });
 
+// "on" prints one status line a minute: how quickly each player's page gets answers, how
+// late the server's own timers run, the last save and the free memory. Only server/phone.env sets it.
+const statusLine = z.enum(['on', 'off'], { error: 'must be on or off' }).default('off');
+
 // Each setting is read only by the code that needs it. The server can then run
 // without a Cloudinary account, because only the character import uses it.
 export const readMongoUri = () => read('MONGODB_URI', mongoUri);
 export const readCloudinaryUrl = () => read('CLOUDINARY_URL', cloudinaryUrl);
 export const readHost = () => read('HOST', host);
 export const readPort = () => read('PORT', port);
+export const readStatusLine = () => read('STATUS_LINE', statusLine) === 'on';
 /** Returns null if the setting is not there. */
 export const readTrustedProxies = () => read('TRUSTED_PROXY', trustedProxies);
 

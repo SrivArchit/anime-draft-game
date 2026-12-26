@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { createLogger, defineConfig, loadEnv, type Logger, type Plugin } from 'vite';
 
 /** Where npm run dev:phone serves the page. README.md names it in the tunnel's command. */
 const phonePort = 5173;
@@ -27,6 +27,22 @@ const explainPhoneAddress: Plugin = {
 };
 
 /**
+ * For npm run dev:phone. A player who closes the tab or loses signal ends their connection
+ * through Vite with ECONNRESET, and a game server that is restarting gives ECONNREFUSED.
+ * Both are normal, and the game copes with them, so Vite doesn't print them.
+ */
+function createQuietLogger(): Logger {
+  const logger = createLogger();
+  const printError = logger.error;
+  logger.error = (message, options) => {
+    const code = (options?.error as { code?: unknown } | null | undefined)?.code;
+    if (code === 'ECONNREFUSED' || code === 'ECONNRESET') return;
+    printError(message, options);
+  };
+  return logger;
+}
+
+/**
  * A short fingerprint of each sound file's contents, by name. The page adds it to the file's
  * address, as in /sounds/pick.mp3?v=3f9a1c07d2. A file that is replaced under the same name
  * then has a new address, so browsers can't keep playing the copy they saved before.
@@ -41,7 +57,7 @@ function soundVersions(): Record<string, string> {
   return versions;
 }
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, isPreview = false }) => {
   // Only PORT is read here. None of these settings reach the browser.
   const projectFolder = fileURLToPath(new URL('..', import.meta.url));
   const { PORT = '4000' } = loadEnv(mode, projectFolder, 'PORT');
@@ -51,6 +67,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react(), tailwindcss(), explainPhoneAddress],
+    ...(isPreview ? { customLogger: createQuietLogger() } : {}),
     // Read once when Vite starts. After replacing a sound, restart npm run dev.
     define: { __SOUND_VERSIONS__: JSON.stringify(soundVersions()) },
     server: {

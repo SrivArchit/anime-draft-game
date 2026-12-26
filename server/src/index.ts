@@ -1,4 +1,4 @@
-import { readHost, readMongoUri, readPort, readTrustedProxies, SetupError } from './config/env.ts';
+import { readHost, readMongoUri, readPort, readStatusLine, readTrustedProxies, SetupError } from './config/env.ts';
 import { assertValidAttributes, attributes } from './config/game.ts';
 import { errorText } from './errorText.ts';
 import { loadCatalogue } from './persistence/characterCatalogue.ts';
@@ -27,6 +27,7 @@ async function start() {
   const port = readPort();
   const mongoUri = readMongoUri();
   const trustedProxies = readTrustedProxies();
+  const hasStatusLine = readStatusLine();
 
   const mongo: Database = {
     async connect() {
@@ -41,12 +42,13 @@ async function start() {
     flags: createMongoFlagStore(),
   };
 
-  const server = await startServer({ host, port, database: mongo, trustedProxies });
+  const server = await startServer({ host, port, database: mongo, trustedProxies, hasStatusLine });
   if (server.characterCount === 0) {
     console.warn('There are no characters yet. Run "npm run characters:sample" to load the sample.');
   }
   if (server.matchCount > 0) console.log(`Saved matches loaded: ${server.matchCount}.`);
   console.log(`Server ready on ${host}, port ${server.port}, with ${server.characterCount} characters.`);
+  if (hasStatusLine) console.log('A status line follows every minute. README.md says how to read it.');
 
   const stop = async () => {
     await server.shutDown();

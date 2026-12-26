@@ -20,6 +20,8 @@ const http = createServer((_request, response) => response.writeHead(503).end())
 const io = new Server(http);
 io.on('connection', (socket) => {
   if (current) socket.emit('room_state', current);
+  // A quick answer, so the page never says "Slow connection".
+  socket.on('check_connection', (_payload, reply) => reply({ ok: true, data: {} }));
 });
 await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
 after(() => io.close());

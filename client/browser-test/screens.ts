@@ -45,6 +45,10 @@ io.on('connection', (socket) => {
   if (current?.state) socket.emit('room_state', current.state);
   if (current?.ending) socket.emit('session_ended', { reason: current.ending });
   for (const reaction of current?.reactions ?? []) socket.emit('reaction', reaction);
+  // The page times these. One with no answer makes it say "Slow connection".
+  socket.on('check_connection', (_payload, reply) => {
+    if (current?.then !== 'slow connection') reply({ ok: true, data: {} });
+  });
 });
 await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
 
@@ -99,6 +103,7 @@ async function open(window: BrowserContext, screen: Screen): Promise<Page> {
   }
   // In a Mega draft on a phone the emoji are in the sound panel. Everywhere else they have their own button.
   if (screen.then === 'open reactions') await page.getByRole('button', { name: /^(Reactions|Sound and reactions)/ }).filter({ visible: true }).first().click();
+  if (screen.then === 'slow connection') await page.getByText('Slow connection').waitFor();
   if (screen.then === 'lose connection') {
     isDown = true;
     io.disconnectSockets(true);

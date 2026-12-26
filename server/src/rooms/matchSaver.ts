@@ -41,12 +41,17 @@ type Queue = {
 
 type Options = { store: MatchStore; now: () => number; schedule: Schedule };
 
+/** The newest save that ended: how long it took, when it ended, and whether it worked. For the status line. */
+export type SaveReport = { tookMs: number; endedAt: number; ok: boolean };
+
 class SaveTimeoutError extends Error {
   override name = 'SaveTimeoutError';
 }
 
 export function createMatchSaver({ store, now, schedule }: Options) {
   const queues = new Map<Room, Queue>();
+  let last: SaveReport | null = null;
+  let failedSinceReport = 0;
 
   /** Call this after every change to a match. It never throws. */
   function save(room: Room): void {
@@ -96,10 +101,18 @@ export function createMatchSaver({ store, now, schedule }: Options) {
     try {
       // Built before the first await, so no change can land halfway through it.
       const record = final ?? buildSavedMatch(room, now());
-      await withTimeLimit(store.save(record), saving.timeLimitMs);
+      const startedAt = now();
+      let ok = false;
+      try {
+        await withTimeLimit(store.save(record), saving.timeLimitMs);
+        ok = true;
+      } finally {
+        last = { tookMs: now() - startedAt, endedAt: now(), ok };
+      }
       if (final) queue.finals.shift();
       queue.failures = 0;
     } catch (error) {
+      failedSinceReport += 1;
       logFailure(room, 'save the match', error);
       if (queues.get(room) !== queue) return;
       queue.failures += 1;
@@ -181,7 +194,14 @@ export function createMatchSaver({ store, now, schedule }: Options) {
     });
   }
 
-  return { save, finish, forget, abandon, saveAll };
+  /** The newest save, and how many failed since the last report. Only the status line asks. */
+  function takeReport(): { last: SaveReport | null; failed: number } {
+    const failed = failedSinceReport;
+    failedSinceReport = 0;
+    return { last, failed };
+  }
+
+  return { save, finish, forget, abandon, saveAll, takeReport };
 }
 
 function logFailure({ roomCode }: Room, action: string, error: unknown): void {

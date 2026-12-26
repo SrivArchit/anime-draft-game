@@ -13,6 +13,7 @@ import { loadRooms } from './rooms/loadRooms.ts';
 import { createMatchSaver, type MatchStore } from './rooms/matchSaver.ts';
 import type { Room } from './rooms/room.ts';
 import { createSocketServer, scheduleWithTimeout } from './sockets/socketServer.ts';
+import { startStatusLine } from './statusLine.ts';
 
 /** Everything the server needs from the database. Only a test may pass something other than MongoDB. */
 export type Database = {
@@ -32,12 +33,14 @@ type Options = {
   database: Database;
   /** The proxies whose word about a player's address counts. Null means none. */
   trustedProxies: BlockList | null;
+  /** One line a minute about connections, delays, saves and memory. Only npm run dev:phone asks for it. */
+  hasStatusLine?: boolean;
   // Only tests pass these two.
   retryMs?: number;
   limits?: Limits;
 };
 
-export async function startServer({ host, port, database, trustedProxies, retryMs = startup.retryMs, limits }: Options) {
+export async function startServer({ host, port, database, trustedProxies, hasStatusLine = false, retryMs = startup.retryMs, limits }: Options) {
   // The port stays closed until the matches are loaded. Until then pages can't
   // connect, so they keep trying. If they could, the server would not know their
   // room, and the session_ended it sends would make them delete their session.
@@ -48,11 +51,13 @@ export async function startServer({ host, port, database, trustedProxies, retryM
   const { io, rooms } = createSocketServer(httpServer, { catalogue, saver, flags: database.flags, trustedProxies, limits });
   rooms.restore(savedRooms);
   await listen(httpServer, port, host);
+  const stopStatusLine = hasStatusLine ? startStatusLine({ io, saver }) : () => {};
 
   /** Saves every match before it returns. Pages then keep trying until the server is back. */
   async function shutDown(): Promise<void> {
     // From here on, no timer and no lost connection can change a match.
     rooms.stop();
+    stopStatusLine();
     const closing = io.close(); // takes no more requests, and closes the HTTP server too
     await saver.saveAll();
     httpServer.closeAllConnections();

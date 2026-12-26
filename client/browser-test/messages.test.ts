@@ -16,6 +16,8 @@ const http = createServer((_request, response) => response.writeHead(503).end())
 const io = new Server(http);
 io.on('connection', (socket) => {
   if (socket.handshake.auth.token) socket.emit('session_ended', { reason: nextEnding });
+  // A quick answer, so the page never says "Slow connection".
+  socket.on('check_connection', (_payload, reply) => reply({ ok: true, data: {} }));
   socket.on('create_room', (_payload, reply) => {
     if (nextCode) reply({ ok: false, error: { code: nextCode, message: errorMessages[nextCode] } });
   });

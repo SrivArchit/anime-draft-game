@@ -1,8 +1,9 @@
-// The seventeen events a player can send. Each handler checks the request and calls
+// The eighteen events a player can send. Each handler checks the request and calls
 // the room service. No game or room rule belongs here.
 
 import {
   castVoteSchema,
+  checkConnectionSchema,
   sendReactionSchema,
   skipClashSchema,
   createRoomSchema,
@@ -38,8 +39,13 @@ import type { Room } from '../rooms/room.ts';
 import type { EnterResult, Member, RoomResult, RoomService } from '../rooms/roomService.ts';
 import { addressLimitMessage, checkOutgoing, errorMessages, logError } from './outgoing.ts';
 
-/** What the server remembers about a connection. Set only after it creates, joins or returns to a room. */
-type SocketData = { member?: Member };
+/** What the server remembers about a connection. */
+type SocketData = {
+  /** Set only after it creates, joins or returns to a room. */
+  member?: Member;
+  /** How long the page's last check of the connection took, as it said. Only the status line reads it. */
+  checkMs?: number | null;
+};
 
 export type GameServer = Server<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, SocketData>;
 export type GameSocket = Socket<ClientToServerEvents, ServerToClientEvents, DefaultEventsMap, SocketData>;
@@ -116,6 +122,12 @@ export function registerHandlers(options: HandlerOptions): void {
       return sendState(socket, room) ? { ok: true } : { ok: false, code: 'SERVER_ERROR' };
     }),
   );
+
+  // Changes nothing in any room, so it needs no member.
+  listen(options, 'check_connection', checkConnectionSchema, ({ lastMs }) => {
+    socket.data.checkMs = lastMs;
+    return { ok: true, data: {} };
+  });
 
   socket.on('disconnect', () => {
     try {

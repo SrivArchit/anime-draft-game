@@ -18,7 +18,7 @@ You need [Node.js](https://nodejs.org) 22.18 or newer. Run every command in this
 ## Play with a phone
 
 1. Connect the phone to the same Wi-Fi as the PC.
-2. Run `npm run dev:phone` instead of `npm run dev`. It builds the page first, so restart it after you change code.
+2. Run `npm run dev:phone` instead of `npm run dev`. It builds the page first and opens it once the game server is ready, so restart it after you change code.
 3. Open the address it prints, such as `http://192.168.1.5:5173`, on the PC **and** on the phone. Don't use `localhost` on the PC, because its invite links don't work on the phone.
 
 If the phone can't open it, Windows Firewall is probably blocking Node. Use this only on a network you trust, because everyone on it can open the page.
@@ -47,6 +47,21 @@ Keep both terminals open and the PC awake. Afterwards, press Ctrl+C in both, bec
 
 - **Error 522:** Cloudflare has a bad route to your tunnel. On the PC, open http://localhost:5173 instead, and send your friend the tunnel's address and the room code. An invite link from `localhost` works only on the PC. If your friend gets the error, they can switch between Wi-Fi and mobile data.
 - **"Blocked request":** `npm run dev` is running instead of `npm run dev:phone`. Don't change its settings to let people in: it hands out the project's files, including the hidden ratings.
+
+### The status line
+
+While `npm run dev:phone` runs, the server prints one line a minute, so you can tell a slow connection from a slow game. It never shows a name, an address, a room code or a rating.
+
+```
+14:05 | Players: 48, 52, 310 ms | Server delay: 9 ms, worst 16 ms | Last save: 0.4 s, 12 s ago | Free memory: 5.2 GB
+```
+
+- **Players:** how long a message took to reach the server and come back, for each page that is in a room, fastest first. Under about 300 ms feels instant. Over 1000 ms that player sees "Slow connection", and the lag is on their side or yours. `?` means that page hasn't been measured yet, and `none` means nobody is in a room.
+- **Server delay:** how late the server's own timers ran. Up to about 20 ms is normal on Windows. Hundreds of milliseconds mean the PC itself is busy, and everyone lags at once.
+- **Last save:** how long the newest save to the database took, and how long ago it ended. The game never waits for a save, so a slow save doesn't lag anyone. `failed after 5.0 s` means the database didn't answer within 5 seconds. The server tries again, and a later save brings it up to date. Many failures in a row mean your home internet is struggling, and a restart in the meantime would lose the newest turns.
+- **Free memory:** how much memory the PC has left. Under about 1 GB, close some programs.
+
+`npm run dev:phone` also hides the "ECONNREFUSED" and "ECONNRESET" lines. They only meant that a page asked for the game server while it was starting or restarting, which is harmless.
 
 ## Your character sheet
 
