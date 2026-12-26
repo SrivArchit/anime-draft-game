@@ -209,14 +209,18 @@ test("the modes are a list on a phone and in the Next match window, and one row 
   for (const screen of ['lobby-mega-host', 'results-team-rematch-settings']) {
     const page = await openRoom(screen, 10);
     const choices = page.getByRole('radiogroup', { name: 'Mode' }).locator('label');
-    for (const [width, height] of [[360, 640], [390, 844], [619, 900], [620, 900], [768, 1024], [1024, 768], [1528, 732]] as const) {
+    const isWindow = screen.startsWith('results');
+    // Opened once. It must stay open as the page crosses a laptop's width both ways, as when
+    // an iPad turns: the results page moves the rematch's lines there, but not the window.
+    if (isWindow) {
+      await resize(page, 360, 640);
+      await page.getByRole('button', { name: 'Change' }).click();
+      await choices.first().waitFor();
+    }
+    for (const [width, height] of [[360, 640], [390, 844], [619, 900], [620, 900], [768, 1024], [1024, 768], [1528, 732], [1023, 768]] as const) {
       await resize(page, width, height);
-      // The window closes when the results page moves it, at a laptop's width, so it opens again.
-      if (screen.startsWith('results') && (await choices.count()) === 0) {
-        await page.getByRole('button', { name: 'Change' }).click();
-        await choices.first().waitFor();
-      }
       const where = `${screen} at ${width} x ${height}`;
+      if (isWindow) assert.equal(await page.locator('dialog[open]').count(), 1, `the Next match window closed at ${where}`);
       const boxes = await choices.evaluateAll((labels) =>
         labels.map((label) => {
           // The name's lines, not the radio button's box.
@@ -228,7 +232,7 @@ test("the modes are a list on a phone and in the Next match window, and one row 
       );
       assert.equal(boxes.length, 3, where);
       const [first] = boxes;
-      const isList = width < 620 || screen.startsWith('results');
+      const isList = width < 620 || isWindow;
       for (const [index, box] of boxes.entries()) {
         assert.equal(box.lines, 1, `a mode's name on ${box.lines} lines in ${where}`);
         if (!isList) {

@@ -1,5 +1,5 @@
 import type { PublicConfig, RoomState } from '@anime-draft/shared';
-import { Fragment, useRef, type ReactNode } from 'react';
+import { Fragment, type ReactNode, type RefObject } from 'react';
 import { useRoom } from '../room/useRoom.ts';
 import { useMedia } from '../scene/useMedia.ts';
 import { ActionButton } from './ActionButton.tsx';
@@ -60,10 +60,14 @@ export function readRematch({ rematch, players, hostId, settings }: RoomState, m
   };
 }
 
+type RematchStatusProps = RematchProps & {
+  /** The host's Next match window. The results page draws it once, see NextMatchWindow. */
+  nextMatch: RefObject<HTMLDialogElement | null>;
+};
+
 /** The next match's settings, and who is ready: in the results panel, or beside the buttons on a desktop. Everyone sees it change as it happens. */
-export function RematchStatus({ state, myId, nameOf, isLeftOut }: RematchProps) {
+export function RematchStatus({ state, myId, nameOf, isLeftOut, nextMatch }: RematchStatusProps) {
   const { config } = useRoom();
-  const dialog = useRef<HTMLDialogElement>(null);
   const { rematch } = state;
   if (!rematch && !isLeftOut) return null;
   const { readyIds, isReady, isHost, hasEnoughPlayers, canStart, missing, minPlayers, modeName, otherModes, smaller } = readRematch(state, myId, config);
@@ -111,7 +115,7 @@ export function RematchStatus({ state, myId, nameOf, isLeftOut }: RematchProps) 
             <strong>Next match:</strong> {describeSettings(rematch.settings, config, state.settings.mode)}
           </span>
           {isHost && (
-            <LinkButton type="button" onClick={() => dialog.current?.showModal()}>
+            <LinkButton type="button" onClick={() => nextMatch.current?.showModal()}>
               Change
             </LinkButton>
           )}
@@ -130,25 +134,37 @@ export function RematchStatus({ state, myId, nameOf, isLeftOut }: RematchProps) 
             </span>
           ))}
       </p>
-      {isHost && config && rematch && (
-        <Dialog ref={dialog} labelledBy="rematch-settings-title">
-          <h2 id="rematch-settings-title" className={panelHeading}>
-            Next match
-          </h2>
-          <div className="mt-5 grid gap-3">
-            {/* Only when there is a mode to choose, or the host has changed it. */}
-            {modeOptions(state, config).length > 1 && <ModeChoice state={state} config={config} isHost isInWindow />}
-            <HostSettings state={state} config={config} />
-          </div>
-          {/* The list of anime can be longer than a phone, so Done stays at the bottom. */}
-          <div className="sticky -bottom-6 -mx-6 -mb-6 mt-3 grid bg-card px-6 pt-3 pb-6">
-            <ActionButton type="button" onClick={() => dialog.current?.close()}>
-              Done
-            </ActionButton>
-          </div>
-        </Dialog>
-      )}
     </section>
+  );
+}
+
+type NextMatchWindowProps = { state: RoomState; myId: string; ref: RefObject<HTMLDialogElement | null> };
+
+/**
+ * The host's window for the next match's mode, seats, turn time and anime. The results page
+ * draws it once, outside the part that moves to the buttons at a laptop's width, so it stays
+ * open when a tablet turns or a window is resized. RematchStatus's Change link opens it.
+ */
+export function NextMatchWindow({ state, myId, ref }: NextMatchWindowProps) {
+  const { config } = useRoom();
+  if (state.hostId !== myId || !config || !state.rematch) return null;
+  return (
+    <Dialog ref={ref} labelledBy="rematch-settings-title">
+      <h2 id="rematch-settings-title" className={panelHeading}>
+        Next match
+      </h2>
+      <div className="mt-5 grid gap-3">
+        {/* Only when there is a mode to choose, or the host has changed it. */}
+        {modeOptions(state, config).length > 1 && <ModeChoice state={state} config={config} isHost isInWindow />}
+        <HostSettings state={state} config={config} />
+      </div>
+      {/* The list of anime can be longer than a phone, so Done stays at the bottom. */}
+      <div className="sticky -bottom-6 -mx-6 -mb-6 mt-3 grid bg-card px-6 pt-3 pb-6">
+        <ActionButton type="button" onClick={() => ref.current?.close()}>
+          Done
+        </ActionButton>
+      </div>
+    </Dialog>
   );
 }
 

@@ -2,7 +2,7 @@ import type { RoomState } from '@anime-draft/shared';
 import { useRef, useState } from 'react';
 import { FlagDialog } from '../components/FlagDialog.tsx';
 import { PageHeading } from '../components/PageHeading.tsx';
-import { RematchButtons, RematchStatus } from '../components/Rematch.tsx';
+import { NextMatchWindow, RematchButtons, RematchStatus } from '../components/Rematch.tsx';
 import { ResultCards } from '../components/ResultCards.tsx';
 import { teamOf } from '../components/teams.ts';
 import { useRoom } from '../room/useRoom.ts';
@@ -34,6 +34,7 @@ export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = fa
   const [hasChosen, setHasChosen] = useState(false);
   const [flagging, setFlagging] = useState<RoomState['selections'][number] | null>(null);
   const flagDialog = useRef<HTMLDialogElement>(null);
+  const nextMatch = useRef<HTMLDialogElement>(null);
 
   const tileOf = (playerId: string) => tiles.find(({ builderIds }) => builderIds.includes(playerId));
   const teamName = (id: string) => (results.teams ? (tileOf(id) === mine ? 'your team' : (tileOf(id)?.label ?? '')) : id === myId ? 'your team' : `${nameOf(id)}’s team`);
@@ -47,7 +48,7 @@ export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = fa
   // "Your team wins" needs the smaller size to stay on one line on a phone.
   const isLong = title.length > (results.teams ? 12 : 14);
   const readyIds = isLeftOut ? [] : (state.rematch?.readyIds ?? []);
-  const rematch = { state, myId, nameOf, isLeftOut };
+  const rematch = { state, myId, nameOf, isLeftOut, nextMatch };
   // On a desktop the rematch sits beside its buttons, so the cards keep their height.
   const isDesktop = useMedia('(min-width: 1024px)');
 
@@ -146,6 +147,8 @@ export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = fa
           }
         />
       </div>
+      {/* Drawn once, so that moving the rematch's lines at a laptop's width doesn't close it. */}
+      {!isLeftOut && <NextMatchWindow ref={nextMatch} state={state} myId={myId} />}
       <FlagDialog
         ref={flagDialog}
         pick={flagging}

@@ -130,11 +130,6 @@ for (const count of [10, 9, 8]) {
       const page = await open(window, screen); // a new page each time, so every countdown starts again
       await page.setViewportSize(size);
       await page.waitForTimeout(400); // the moon moves to its new place
-      // The results page moves the Next match window at a laptop's width, which closes it. So it opens again.
-      if (screen.then === 'change the rematch' && (await page.locator('dialog[open]').count()) === 0) {
-        await page.getByRole('button', { name: 'Change' }).click();
-        await page.waitForTimeout(400);
-      }
       const tooWide = await overflow(page);
       if (tooWide > 0) console.log(`${name} is ${tooWide}px too wide at ${size.width}px`);
       const tooTall = mustFit(name, size) ? await overflowDown(page) : 0;
