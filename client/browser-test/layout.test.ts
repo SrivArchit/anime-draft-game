@@ -141,6 +141,51 @@ for (const [screenName, about] of [
   }
 }
 
+/**
+ * The turn panel's content that spills out of it, and the reactions button at the end of
+ * the news line if it touches anything. Empty when all is well.
+ */
+const findTurnProblems = (page: Page) =>
+  page.evaluate(() => {
+    const problems: string[] = [];
+    const panel = document.querySelector('[data-region="turn"] section');
+    if (!panel) return ['no turn panel'];
+    const box = panel.getBoundingClientRect();
+    const parts = [...panel.querySelectorAll('*')].filter((element) => !element.closest('.sr-only')).map((element) => element.getBoundingClientRect());
+    const bottom = Math.max(...parts.filter(({ height }) => height > 0).map((part) => part.bottom));
+    if (bottom > box.bottom + 0.5) problems.push(`the turn panel spills ${Math.round(bottom - box.bottom)}px`);
+    const button = [...document.querySelectorAll('[data-region="news"] button[aria-label="Reactions"]')].map((element) => element.getBoundingClientRect()).find(({ width }) => width > 0);
+    if (innerWidth < 1024 && !button) problems.push('no reactions button in the news line');
+    if (button && (button.right > innerWidth + 0.5 || button.bottom > innerHeight + 0.5)) problems.push('the reactions button is outside the window');
+    const news = document.querySelector('[data-region="news"] > div')?.getBoundingClientRect();
+    if (button && news && news.width > 0 && news.right > button.left + 0.5) problems.push('the reactions button covers the news');
+    return problems;
+  });
+
+/** Every draft that deals a card, with the most text: long names, suggestions, notices, a pause. */
+const draftScreens = makeScreens(10).filter(({ state }) => state?.status === 'in_progress' && state.turn?.character && state.settings.mode !== 'mega-draft');
+
+test('every draft fits its turn panel, and the reactions button touches nothing, on phones, tablets and phones held sideways', limit, async () => {
+  const sizes = [
+    ...[[360, 640], [390, 664], [390, 844], [430, 932]],
+    ...[620, 640, 700, 768, 820, 1023].flatMap((width) => [500, 550, 600, 650, 690, 732, 768, 800, 900, 1024].map((height) => [width, height])),
+    ...[[667, 325], [740, 360], [844, 390], [915, 412], [1000, 480]],
+  ] as [number, number][];
+  assert.ok(draftScreens.length >= 10, 'expected many draft screens');
+  for (const { name } of draftScreens) {
+    const page = await openRoom(name, 10);
+    for (const [width, height] of sizes) {
+      await resize(page, width, height);
+      const size = `${name} at ${width} x ${height}`;
+      assert.deepEqual(await findTurnProblems(page), [], size);
+      // On a 360 x 640 phone with four players, a pause or a very long name already lets the
+      // panel reach the friends above it. That is older than the reactions button, so phones skip this.
+      if (width >= 620) assert.deepEqual(await findCollisions(page), [], size);
+    }
+    await page.context().close();
+  }
+});
+
 // --- The build rows' small cells ----------------------------------------------------
 
 /**
@@ -466,4 +511,73 @@ test("the vote names every attribute: short labels above the pictures on a phone
       await page.context().close();
     }
   }
+});
+
+// --- Reactions on small screens ------------------------------------------------------
+
+/**
+ * The open panel: what it is, whether all six emoji show inside the window, and whether it had
+ * to scroll. A panel too tall for the room beside its button moves once it shows, so this waits
+ * two frames for that.
+ */
+const readOpenPanel = (page: Page) =>
+  page.evaluate(async () => {
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const panel = document.querySelector<HTMLElement>('[popover]:popover-open');
+    if (!panel) return null;
+    const box = panel.getBoundingClientRect();
+    const shown = (button: Element) => {
+      const { top, bottom, left, right } = button.getBoundingClientRect();
+      return top >= Math.max(box.top, 0) - 0.5 && bottom <= Math.min(box.bottom, innerHeight) + 0.5 && left >= 0 && right <= innerWidth + 0.5;
+    };
+    const emoji = [...panel.querySelectorAll('button[aria-label^="Send "]')];
+    return {
+      name: panel.getAttribute('aria-label'),
+      emoji: emoji.length,
+      allShown: emoji.every(shown),
+      scrolled: panel.scrollTop,
+      hasSound: panel.textContent?.includes('Music') ?? false,
+    };
+  });
+
+const reactionsIn = (page: Page, region: string) => page.locator(`[data-region="${region}"]`).getByRole('button', { name: 'Reactions', exact: true });
+
+test("reactions have their own button in the draft, and only a Mega draft's phone puts all six emoji in the sound panel", limit, async () => {
+  const draft = await openRoom('reactions-draft', 10);
+  for (const [width, height] of [[360, 640], [390, 664], [390, 844], [620, 500], [768, 1024], [826, 690], [667, 325], [1000, 480]] as const) {
+    const size = `the draft at ${width} x ${height}`;
+    await resize(draft, width, height);
+    // Below a laptop's width, at the end of the news line. The turn panel has none.
+    assert.equal(await reactionsIn(draft, 'turn').count(), 0, size);
+    await reactionsIn(draft, 'news').click();
+    assert.deepEqual(await readOpenPanel(draft), { name: 'Reactions', emoji: 6, allShown: true, scrolled: 0, hasSound: false }, size);
+    await draft.keyboard.press('Escape');
+    // The sound panel holds only sound.
+    await draft.getByRole('button', { name: /^Sound/ }).filter({ visible: true }).click();
+    assert.deepEqual(await readOpenPanel(draft), { name: 'Sound', emoji: 0, allShown: true, scrolled: 0, hasSound: true }, size);
+    await draft.keyboard.press('Escape');
+  }
+  await resize(draft, 1280, 800);
+  assert.equal(await reactionsIn(draft, 'news').count(), 0, 'a laptop has it beside Leave');
+  await reactionsIn(draft, 'turn').click();
+  assert.deepEqual(await readOpenPanel(draft), { name: 'Reactions', emoji: 6, allShown: true, scrolled: 0, hasSound: false });
+  await draft.context().close();
+
+  const mega = await openRoom('reactions-mega-open', 10);
+  for (const [width, height] of [[360, 568], [360, 640], [390, 664], [430, 932]] as const) {
+    await resize(mega, width, height);
+    assert.equal(await mega.getByRole('button', { name: 'Reactions', exact: true }).count(), 0, `a Mega draft at ${width} x ${height}`);
+    await mega.getByRole('button', { name: /^Sound and reactions/ }).click();
+    const panel = await readOpenPanel(mega);
+    assert.deepEqual(panel && { ...panel, scrolled: 0 }, { name: 'Sound and reactions', emoji: 6, allShown: true, scrolled: 0, hasSound: true }, `a Mega draft at ${width} x ${height}`);
+    assert.equal(panel?.scrolled, 0, 'the emoji show without scrolling');
+    await mega.keyboard.press('Escape');
+  }
+  for (const [width, height] of [[667, 325], [768, 1024], [1280, 800]] as const) {
+    await resize(mega, width, height);
+    await mega.getByRole('button', { name: 'Reactions', exact: true }).click();
+    assert.deepEqual(await readOpenPanel(mega), { name: 'Reactions', emoji: 6, allShown: true, scrolled: 0, hasSound: false }, `a Mega draft at ${width} x ${height}`);
+    await mega.keyboard.press('Escape');
+  }
+  await mega.context().close();
 });

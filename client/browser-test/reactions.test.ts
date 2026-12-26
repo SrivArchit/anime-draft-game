@@ -37,7 +37,7 @@ async function openLobby(names: string[]): Promise<Page[]> {
   return pages;
 }
 
-/** The button that opens the emoji: its own on a laptop, the sound button on a phone's draft. */
+/** The button that opens the emoji: its own everywhere but a Mega draft on a phone, where it is the sound button. */
 const openers = (page: Page) => page.getByRole('button', { name: /^(Reactions|Sound and reactions)/ });
 const opener = (page: Page) => openers(page).filter({ visible: true }).first();
 /** The open panel. A closed popover isn't shown, so it is the only one visible. */
@@ -58,7 +58,8 @@ test('reactions: beside the name for about 3 seconds, a 2-second wait, Hide for 
   await button(archit, 'Start match').click();
   for (const each of [archit, rin]) await heading(each, 'Draft').waitFor();
 
-  // A phone's draft has the emoji in the sound panel. Rin sees it beside Archit's name.
+  // On a phone the draft's button ends the news line. Rin sees the emoji beside Archit's name.
+  await archit.locator('[data-region="news"]').getByRole('button', { name: 'Reactions', exact: true }).waitFor();
   await send(archit, '😂');
   const sentAt = Date.now();
   const friendsRow = rin.getByRole('region', { name: 'Archit' });

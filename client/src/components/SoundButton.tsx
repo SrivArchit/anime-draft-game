@@ -6,7 +6,7 @@ import { ReactionTray, useMyReaction } from './Reactions.tsx';
 type SoundButtonProps = {
   /** Over the page, at its top right. Every page but the draft, which has it in its status panel. */
   isFloating?: boolean;
-  /** A phone's draft has no room for the reactions button, so its emoji are in here. */
+  /** A Mega draft on a phone has no room for the reactions button, so its emoji are in here, at the top. */
   withReactions?: boolean;
 };
 

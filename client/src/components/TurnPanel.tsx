@@ -5,7 +5,8 @@ import { lastSeconds } from '../scene/moon.ts';
 import { isTaken } from './Flight.tsx';
 import { findLeaveWarning, LeaveButton } from './LeaveButton.tsx';
 import type { Character } from './CharacterCard.tsx';
-import { SoundAndReactions } from './SoundAndReactions.tsx';
+import { ReactionButton } from './Reactions.tsx';
+import { SoundButton } from './SoundButton.tsx';
 import { modeOf, picksOfBuild, teamOf } from './teams.ts';
 import { WinNotice } from './WinNotice.tsx';
 
@@ -90,26 +91,29 @@ export function TurnPanel({ state, turn, character, myId, heading }: TurnPanelPr
         <h2
           ref={heading}
           tabIndex={-1}
-          className={`m-0 leading-[1.1] ${isLong ? 'text-[15px] tablet:text-[22px] short:line-clamp-2 short:text-[15px]' : 'text-[21px] tablet:text-[28px] tablet:max-desktop:text-[clamp(21px,9cqh,36px)] short:text-[20px]'} wrap-anywhere`}
+          className={`m-0 leading-[1.1] ${isLong ? 'text-[15px] tablet:text-[22px] tablet:max-desktop:[@container(height<300px)]:line-clamp-2 tablet:max-desktop:[@container(height<300px)]:text-[17px] short:line-clamp-2 short:text-[15px]' : 'text-[21px] tablet:text-[28px] tablet:max-desktop:text-[clamp(21px,9cqh,36px)] short:text-[20px]'} wrap-anywhere`}
         >
           {isMine ? 'Your turn' : `${username} is picking`}
         </h2>
-        <p className={`mt-1 text-[14px] leading-tight tablet:text-[16px] tablet:max-desktop:mt-2 tablet:max-desktop:text-[18px] tablet:max-desktop:[@container(height<300px)]:line-clamp-2 tablet:max-desktop:[@container(height<300px)]:text-[16px] tablet:max-desktop:[@container(height<180px)]:line-clamp-1 short:mt-0.5 short:text-[14px] desktop:min-h-[2lh] max-tablet:[@media(height<720px)]:line-clamp-2 ${isLong ? 'short:line-clamp-1' : 'short:line-clamp-2'}`}>
+        <p className={`mt-1 text-[14px] leading-tight tablet:text-[16px] tablet:max-desktop:mt-2 tablet:max-desktop:text-[18px] tablet:max-desktop:[@container(height<300px)]:mt-1 tablet:max-desktop:[@container(180px<=height<300px)]:line-clamp-2 tablet:max-desktop:[@container(height<300px)]:text-[16px] tablet:max-desktop:[@container(height<180px)]:line-clamp-1 short:mt-0.5 short:text-[14px] desktop:min-h-[2lh] max-tablet:[@media(height<720px)]:line-clamp-2 ${isLong ? 'short:line-clamp-1' : 'short:line-clamp-2'}`}>
           <WinNotice state={state} />
           {describe()}
         </p>
       </div>
-      <div className="mt-1.5 flex flex-wrap items-end justify-between gap-x-4 short:mt-0.5 desktop:mt-3">
-        {/* Without a connection, the page can't know the time. A short phone has no room for the words. */}
+      <div className="mt-1.5 flex flex-wrap items-end justify-between gap-x-3 short:mt-0.5 desktop:mt-3 desktop:gap-x-4">
+        {/* Without a connection, the page can't know the time. A short phone has no room for the words. On a tablet the
+            seconds grow with the panel's height, but less in a short or narrow panel, so a long name or tip above still fits. */}
         {isConnected && (
           <p role="timer" className="text-[14px] leading-tight">
-            <span className="block font-display text-[56px] leading-none tablet:max-desktop:text-[clamp(44px,42cqh,168px)] tablet:max-desktop:[@container(height<300px)]:text-[clamp(40px,30cqh,168px)] desktop:text-[88px] max-tablet:[@media(height<720px)]:text-[44px] short:text-[44px]">{seconds}</span>{' '}
+            <span className="block font-display text-[56px] leading-none tablet:max-desktop:text-[clamp(44px,42cqh,168px)] tablet:max-desktop:[@container(width<300px)_and_(height>=400px)]:text-[clamp(44px,32cqh,168px)] tablet:max-desktop:[@container(width>=300px)_and_(300px<=height<400px)]:text-[clamp(44px,32cqh,168px)] tablet:max-desktop:[@container(width<300px)_and_(300px<=height<400px)]:text-[clamp(44px,26cqh,168px)] tablet:max-desktop:[@container(height<300px)]:text-[clamp(40px,26cqh,168px)] desktop:text-[88px] max-tablet:[@media(height<720px)]:text-[44px] short:text-[44px]">{seconds}</span>{' '}
             {turn.paused ? <PausedText username={username} /> : <span className={`max-tablet:[@media(height<720px)]:sr-only ${whenShort} short:sr-only`}>seconds left</span>}
           </p>
         )}
         <div className={`flex items-center gap-3 ${isEnding ? '[&>button]:text-text' : ''}`}>
           <LeaveButton label="Leave match" warning={findLeaveWarning(state, myId)} />
-          <SoundAndReactions />
+          {/* Below a laptop's width this panel has no room for it, so the draft puts it at the end of the news line. */}
+          <ReactionButton className="max-desktop:hidden" />
+          <SoundButton />
         </div>
       </div>
     </section>

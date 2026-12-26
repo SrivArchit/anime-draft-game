@@ -6,6 +6,7 @@ import { Friends } from '../components/Friends.tsx';
 import { Hand } from '../components/Hand.tsx';
 import { News } from '../components/News.tsx';
 import { PageHeading } from '../components/PageHeading.tsx';
+import { ReactionButton } from '../components/Reactions.tsx';
 import { TurnPanel } from '../components/TurnPanel.tsx';
 import { useRoom } from '../room/useRoom.ts';
 
@@ -43,8 +44,11 @@ export function DraftPage({ state, turn, myId }: DraftPageProps) {
           {/* The key gives every turn new buttons, without the last turn's error. */}
           <Hand key={turn.turnId} state={state} turn={turn} myId={myId} card={character} kanjiOf={kanjiOf} nextFocus={turnHeading} />
         </div>
-        <div data-region="news" className="[grid-area:news] max-desktop:self-end desktop:w-[330px] desktop:max-w-full desktop:justify-self-end">
+        {/* Below a laptop's width the reactions button ends the news line, under the turn panel. With four players
+            a phone has no room above that panel, and the panel itself is full. On a laptop it is beside Leave. */}
+        <div data-region="news" className="[grid-area:news] max-desktop:flex max-desktop:items-end max-desktop:justify-between max-desktop:gap-2 max-desktop:self-end desktop:w-[330px] desktop:max-w-full desktop:justify-self-end">
           <News state={state} myId={myId} />
+          <ReactionButton className="desktop:hidden" />
         </div>
         <div data-region="friends" className="[grid-area:friends]">
           <Friends state={state} myId={myId} kanjiOf={kanjiOf} shortOf={shortOf} />

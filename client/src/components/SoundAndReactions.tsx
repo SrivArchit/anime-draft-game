@@ -3,12 +3,14 @@ import { ReactionButton } from './Reactions.tsx';
 import { SoundButton } from './SoundButton.tsx';
 
 /**
- * The draft's buttons beside Leave. Below a laptop's width the status panel has no room
- * for a third button, so there the emoji are in the sound panel, whose button then says so.
+ * A Mega draft's buttons beside Leave. A phone's status line has no room for a third
+ * button: at 360px its text would get about 50px. So there the emoji are at the top of
+ * the sound panel, whose button then says so. The panel opens downwards from the top of
+ * the page, so all six show at once.
  */
 export function SoundAndReactions() {
-  const isNarrow = useMedia('(width < 1024px)');
-  if (isNarrow) return <SoundButton withReactions />;
+  const isPhone = useMedia('(width < 620px)');
+  if (isPhone) return <SoundButton withReactions />;
   return (
     <>
       <ReactionButton />

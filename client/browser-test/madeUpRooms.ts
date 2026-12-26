@@ -687,6 +687,7 @@ export function makeScreens(count: number): Screen[] {
     { name: 'reactions-draft-open', myId: me, state: draft(long, 8_900), then: 'open reactions' },
     { name: 'reactions-team', myId: me, state: duelDraft(long, 8_900, { selections: duelPicks(6) }, mei), reactions: [{ playerId: long, emoji: '😱' }, { playerId: kabir, emoji: '💀' }] },
     { name: 'reactions-mega', myId: me, state: megaDraft(mega, megaOrder, 6, 14_900), reactions: [{ playerId: kabir, emoji: '😭' }] },
+    { name: 'reactions-mega-open', myId: me, state: megaDraft(megaTeams, duelOrder, 8, 14_900, {}, kabir), then: 'open reactions' },
     { name: 'reactions-vote', myId: me, state: voting([kabir]), reactions: [{ playerId: kabir, emoji: '😂' }, { playerId: mei, emoji: '👏' }] },
     { name: 'reactions-clash', myId: me, state: clashing(fourDone, solo([me, kabir, long, mei]), 4, 'result'), reactions: [{ playerId: long, emoji: '💀' }, { playerId: me, emoji: '🔥' }] },
     { name: 'reactions-clash-team', myId: me, state: clashing(duelDone, teamSides, 4, 'result'), reactions: [{ playerId: mei, emoji: '😱' }] },

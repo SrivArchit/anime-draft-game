@@ -97,7 +97,7 @@ async function open(window: BrowserContext, screen: Screen): Promise<Page> {
     const button = page.getByRole('button', { name: 'See the rounds' });
     if (await button.isVisible()) await button.click();
   }
-  // On a phone's draft the emoji are in the sound panel.
+  // In a Mega draft on a phone the emoji are in the sound panel. Everywhere else they have their own button.
   if (screen.then === 'open reactions') await page.getByRole('button', { name: /^(Reactions|Sound and reactions)/ }).filter({ visible: true }).first().click();
   if (screen.then === 'lose connection') {
     isDown = true;
