@@ -8,7 +8,10 @@ Read `docs/game-rules.md` before changing game behaviour. It holds the approved 
 
 - Work in phases. Before a phase, show me the plan and the files you will touch, then wait for my approval.
 - Challenge my decisions when you see something better, but never change an approved rule silently.
-- If a rule is unclear, ask before coding it.
+- Decide small things yourself and list them at the end. Ask me only if a rule is unclear or the game itself might be wrong.
+- While building, run only the tests for what you changed. Run the full browser suite once before a merge.
+- After a visual change, make the pictures of the changed screens again in `client/browser-test/screens/`.
+- Never send, log or print ratings or weights, and never show anything from `.env`.
 - I know basic JavaScript and I am learning TypeScript. Keep to simple types and explain new syntax briefly.
 - Don't add libraries, services or future-scope features unless I ask.
 - When a design decision changes, update `docs/game-rules.md` in the same change.
@@ -38,8 +41,8 @@ Read `docs/game-rules.md` before changing game behaviour. It holds the approved 
 
 - `npm run dev` starts the server on port 4000 and the page on http://localhost:5173
 - `npm run dev:phone` starts the server and the built page on the same ports, for phones on the same Wi-Fi and, through a Cloudflare tunnel, for people far away. Restart it after a change. Never let other devices open `npm run dev`: Vite then hands out the project's files, including the sheet with the ratings
-- `npm run test:browser` plays the game in real Chrome, with files instead of Atlas. It runs 4 test files at a time, because more at once runs out of memory, and takes about 2½ minutes. Run it after every change to the page. A failed test leaves its error, window size and pictures in `client/browser-test/failures/`
-- `npm run screens` takes a picture of every page at five sizes, with 8, 9 and 10 attributes. It takes about 3 minutes. Add `-- draft` for only the pages with that word in their name, or `-- sky` for the sky without a page in front of it
+- `npm run test:browser` plays the game in real Chrome, with files instead of Atlas. It runs 4 test files at a time, because more at once runs out of memory, and takes about 3½ minutes. Run it once before a merge, and while building only the test files for what you changed, for example `cd client && node --test browser-test/rematch.test.ts`. A failed test leaves its error, window size and pictures in `client/browser-test/failures/`
+- `npm run screens` takes a picture of every page at five sizes, with 8, 9 and 10 attributes. It takes about 3 minutes. Add `-- draft` for only the pages with that word in their name, `-- mega,settings` for several words, or `-- sky` for the sky without a page in front of it
 - `npm run fonts:kanji` makes the small kanji font again. Run it after changing a kanji
 - `npm test` runs the tests with Node's built-in test runner. It may take up to 30 seconds
 - `npm run typecheck` checks all three folders
