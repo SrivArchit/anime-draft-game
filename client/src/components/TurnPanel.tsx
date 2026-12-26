@@ -42,11 +42,11 @@ function LastPick({ state, hasVote }: { state: RoomState; hasVote: boolean }) {
   );
 }
 
-/** On a phone only the word "Paused" fits. The list of friends says who is reconnecting. */
+/** On a phone only the word "Paused" fits, and on a short one it stands beside the seconds. The list of friends says who is reconnecting. */
 function PausedText({ username }: { username: string }) {
   return (
     <>
-      <span className={`max-tablet:[@media(height<720px)]:sr-only ${whenShort} short:sr-only`}>seconds left. </span>Paused<span className={`wrap-anywhere max-tablet:sr-only ${whenShort} short:sr-only`}> while {username} reconnects.</span>
+      <span className={`max-tablet:[@media(height<760px)]:sr-only ${whenShort} short:sr-only`}>seconds left. </span>Paused<span className={`wrap-anywhere max-tablet:sr-only ${whenShort} short:sr-only`}> while {username} reconnects.</span>
     </>
   );
 }
@@ -60,6 +60,8 @@ export function TurnPanel({ state, turn, character, myId, heading }: TurnPanelPr
   const username = state.players.find(({ playerId }) => playerId === turn.playerId)?.username ?? '';
   const isMine = turn.playerId === myId;
   const isLong = !isMine && username.length > 10;
+  // On a short phone the panel has room for three lines of a small heading, or two of a larger one.
+  const shortPhoneSize = isMine ? '' : username.length > 6 ? 'max-tablet:[@media(height<760px)]:text-[15px]' : 'max-tablet:[@media(height<760px)]:text-[18px]';
   // In a Team duel, your team's build.
   const myPicks = picksOfBuild(state, myId).length;
   const hasTeam = teamOf(state, myId) !== null;
@@ -85,28 +87,28 @@ export function TurnPanel({ state, turn, character, myId, heading }: TurnPanelPr
   return (
     <section
       aria-label="Turn"
-      className={`flex flex-col px-3 py-2.5 tablet:max-desktop:min-h-[92cqh] tablet:max-desktop:justify-between tablet:max-desktop:p-6 tablet:max-desktop:[@container(height<300px)]:p-3 short:min-h-0 short:px-3 short:py-2 desktop:px-5 desktop:pt-4 desktop:pb-3 ${isEnding ? 'bg-crimson' : 'bg-card'}`}
+      className={`flex flex-col px-3 py-2.5 max-tablet:[@media(height<760px)]:py-2 tablet:max-desktop:min-h-[92cqh] tablet:max-desktop:justify-between tablet:max-desktop:p-6 tablet:max-desktop:[@container(height<300px)]:p-3 short:min-h-0 short:px-3 short:py-2 desktop:px-5 desktop:pt-4 desktop:pb-3 ${isEnding ? 'bg-crimson' : 'bg-card'}`}
     >
       <div role="status">
         <h2
           ref={heading}
           tabIndex={-1}
-          className={`m-0 leading-[1.1] ${isLong ? 'text-[15px] tablet:text-[22px] tablet:max-desktop:[@container(height<300px)]:line-clamp-2 tablet:max-desktop:[@container(height<300px)]:text-[17px] short:line-clamp-2 short:text-[15px]' : 'text-[21px] tablet:text-[28px] tablet:max-desktop:text-[clamp(21px,9cqh,36px)] short:text-[20px]'} wrap-anywhere`}
+          className={`m-0 leading-[1.1] ${isLong ? 'text-[15px] tablet:text-[22px] tablet:max-desktop:[@container(height<300px)]:line-clamp-2 tablet:max-desktop:[@container(height<300px)]:text-[17px] short:line-clamp-2 short:text-[15px]' : 'text-[21px] tablet:text-[28px] tablet:max-desktop:text-[clamp(21px,9cqh,36px)] short:text-[20px]'} ${shortPhoneSize} wrap-anywhere`}
         >
           {isMine ? 'Your turn' : `${username} is picking`}
         </h2>
-        <p className={`mt-1 text-[14px] leading-tight tablet:text-[16px] tablet:max-desktop:mt-2 tablet:max-desktop:text-[18px] tablet:max-desktop:[@container(height<300px)]:mt-1 tablet:max-desktop:[@container(180px<=height<300px)]:line-clamp-2 tablet:max-desktop:[@container(height<300px)]:text-[16px] tablet:max-desktop:[@container(height<180px)]:line-clamp-1 short:mt-0.5 short:text-[14px] desktop:min-h-[2lh] max-tablet:[@media(height<720px)]:line-clamp-2 ${isLong ? 'short:line-clamp-1' : 'short:line-clamp-2'}`}>
+        <p className={`mt-1 max-tablet:[@media(height<760px)]:mt-0.5 text-[14px] leading-tight tablet:text-[16px] tablet:max-desktop:mt-2 tablet:max-desktop:text-[18px] tablet:max-desktop:[@container(height<300px)]:mt-1 tablet:max-desktop:[@container(180px<=height<300px)]:line-clamp-2 tablet:max-desktop:[@container(height<300px)]:text-[16px] tablet:max-desktop:[@container(height<180px)]:line-clamp-1 short:mt-0.5 short:text-[14px] desktop:min-h-[2lh] max-tablet:[@media(height<760px)]:line-clamp-2 ${isLong ? 'short:line-clamp-1' : 'short:line-clamp-2'}`}>
           <WinNotice state={state} />
           {describe()}
         </p>
       </div>
-      <div className="mt-1.5 flex flex-wrap items-end justify-between gap-x-3 short:mt-0.5 desktop:mt-3 desktop:gap-x-4">
+      <div className="mt-1.5 max-tablet:[@media(height<760px)]:mt-0 flex flex-wrap items-end justify-between gap-x-3 short:mt-0.5 desktop:mt-3 desktop:gap-x-4">
         {/* Without a connection, the page can't know the time. A short phone has no room for the words. On a tablet the
             seconds grow with the panel's height, but less in a short or narrow panel, so a long name or tip above still fits. */}
         {isConnected && (
-          <p role="timer" className="text-[14px] leading-tight">
-            <span className="block font-display text-[56px] leading-none tablet:max-desktop:text-[clamp(44px,42cqh,168px)] tablet:max-desktop:[@container(width<300px)_and_(height>=400px)]:text-[clamp(44px,32cqh,168px)] tablet:max-desktop:[@container(width>=300px)_and_(300px<=height<400px)]:text-[clamp(44px,32cqh,168px)] tablet:max-desktop:[@container(width<300px)_and_(300px<=height<400px)]:text-[clamp(44px,26cqh,168px)] tablet:max-desktop:[@container(height<300px)]:text-[clamp(40px,26cqh,168px)] desktop:text-[88px] max-tablet:[@media(height<720px)]:text-[44px] short:text-[44px]">{seconds}</span>{' '}
-            {turn.paused ? <PausedText username={username} /> : <span className={`max-tablet:[@media(height<720px)]:sr-only ${whenShort} short:sr-only`}>seconds left</span>}
+          <p role="timer" className={`text-[14px] leading-tight ${turn.paused ? 'max-tablet:[@media(height<760px)]:flex max-tablet:[@media(height<760px)]:items-baseline max-tablet:[@media(height<760px)]:gap-2' : ''}`}>
+            <span className="block font-display text-[56px] leading-none tablet:max-desktop:text-[clamp(44px,42cqh,168px)] tablet:max-desktop:[@container(width<300px)_and_(height>=400px)]:text-[clamp(44px,32cqh,168px)] tablet:max-desktop:[@container(width>=300px)_and_(300px<=height<400px)]:text-[clamp(44px,32cqh,168px)] tablet:max-desktop:[@container(width<300px)_and_(300px<=height<400px)]:text-[clamp(44px,26cqh,168px)] tablet:max-desktop:[@container(height<300px)]:text-[clamp(40px,26cqh,168px)] desktop:text-[88px] max-tablet:[@media(height<760px)]:text-[44px] short:text-[44px]">{seconds}</span>{' '}
+            {turn.paused ? <PausedText username={username} /> : <span className={`max-tablet:[@media(height<760px)]:sr-only ${whenShort} short:sr-only`}>seconds left</span>}
           </p>
         )}
         <div className={`flex items-center gap-3 ${isEnding ? '[&>button]:text-text' : ''}`}>

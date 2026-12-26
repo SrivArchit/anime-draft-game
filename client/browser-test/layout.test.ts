@@ -169,7 +169,8 @@ const draftScreens = makeScreens(10).filter(({ state }) => state?.status === 'in
 
 test('every draft fits its turn panel, and the reactions button touches nothing, on phones, tablets and phones held sideways', limit, async () => {
   const sizes = [
-    ...[[360, 640], [390, 664], [390, 844], [430, 932]],
+    // 759 and 760: where the panel changes between its small and its full size.
+    ...[[360, 640], [360, 720], [360, 740], [360, 759], [360, 760], [390, 664], [390, 844], [430, 932]],
     ...[620, 640, 700, 768, 820, 1023].flatMap((width) => [500, 550, 600, 650, 690, 732, 768, 800, 900, 1024].map((height) => [width, height])),
     ...[[667, 325], [740, 360], [844, 390], [915, 412], [1000, 480]],
   ] as [number, number][];
@@ -180,9 +181,9 @@ test('every draft fits its turn panel, and the reactions button touches nothing,
       await resize(page, width, height);
       const size = `${name} at ${width} x ${height}`;
       assert.deepEqual(await findTurnProblems(page), [], size);
-      // On a 360 x 640 phone with four players, a pause or a very long name already lets the
-      // panel reach the friends above it. That is older than the reactions button, so phones skip this.
-      if (width >= 620) assert.deepEqual(await findCollisions(page), [], size);
+      assert.deepEqual(await findCollisions(page), [], size);
+      // A phone never scrolls either.
+      if (width < 620) assert.equal(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight), 0, `${size} scrolls`);
     }
     await page.context().close();
   }

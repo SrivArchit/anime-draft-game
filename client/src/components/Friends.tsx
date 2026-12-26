@@ -29,9 +29,11 @@ export function Friends({ state, myId, kanjiOf, shortOf }: FriendsProps) {
         })
     : players.filter(({ playerId }) => playerId !== myId).map((player) => ({ key: player.playerId, name: player.username, builders: [player], isTeam: false }));
   const title = myTeam === null ? 'Your friends' : 'The other team';
+  // Three rows leave a short phone little room for the turn panel below them, so they sit closer there.
+  const closeRows = rows.length > 2 ? 'max-tablet:[@media(height<760px)]:[&>section]:py-0.5' : '';
 
   return (
-    <section aria-label={title} className="bg-card py-1.5 short:py-1 desktop:max-w-[460px] desktop:py-2">
+    <section aria-label={title} className={`bg-card py-1.5 short:py-1 desktop:max-w-[460px] desktop:py-2 ${closeRows}`}>
       <h2 className="sr-only">{title}</h2>
       {rows.map((row) => (
         <FriendRow key={row.key} state={state} row={row} kanjiOf={kanjiOf} shortOf={shortOf} />
