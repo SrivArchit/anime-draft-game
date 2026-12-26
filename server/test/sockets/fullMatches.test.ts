@@ -77,6 +77,10 @@ async function visitAll({ visit }: World, current: CharacterCatalogue = catalogu
         lookSeconds: 15,
       },
     ],
+    winRules: [
+      { key: 'highest-score', name: 'Highest score', description: 'The highest score wins.', notice: null },
+      { key: 'lowest-score', name: 'Lowest score', description: 'The worst build wins: the lowest score wins.', notice: 'Lowest score wins' },
+    ],
     lobbyOptions,
     reconnectSeconds: timing.graceMs / 1_000,
     rematchSeatSeconds: timing.resultsSeatMs / 1_000,

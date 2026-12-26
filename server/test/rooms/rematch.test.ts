@@ -294,6 +294,23 @@ test('a rematch shuffles the whole pool again, but never starts with the last 5 
 
 // --- Settings -------------------------------------------------------------------
 
+test('the host can change how to win for the rematch, and the finished match keeps its own', () => {
+  const { service, finishMatch, ready } = setUp();
+  const { room, as } = finishMatch('Archit', 'Rin');
+  assert.deepEqual(service.updateSettings(as('Rin'), { howToWin: 'lowest-score' }), refused('NOT_HOST'));
+  assert.deepEqual(service.updateSettings(as('Archit'), { howToWin: 'fewest-picks' }), refused('INVALID_SETTINGS'));
+  assert.deepEqual(service.updateSettings(as('Archit'), { howToWin: 'lowest-score' }), accepted);
+  assert.equal(room.rematch?.settings.howToWin, 'lowest-score');
+  assert.equal(room.settings.howToWin, 'highest-score');
+  assert.equal(room.match?.howToWin, 'highest-score');
+
+  ready(as('Archit'));
+  ready(as('Rin'));
+  service.startRematch(as('Archit'));
+  assert.equal(room.settings.howToWin, 'lowest-score');
+  assert.equal(room.match?.howToWin, 'lowest-score');
+});
+
 test('the host can change the rematch\'s anime and turn length, with the lobby\'s checks', () => {
   const { service, finishMatch, ready, announced } = setUp();
   const { room, as } = finishMatch('Archit', 'Rin');
@@ -309,13 +326,13 @@ test('the host can change the rematch\'s anime and turn length, with the lobby\'
 
   assert.deepEqual(service.updateSettings(as('Archit'), { turnSeconds: 20, animeCategories: ['bleach'] }), accepted);
   assert.deepEqual(announced, ['state']);
-  assert.deepEqual(room.rematch?.settings, { mode: 'normal', maxPlayers: 4, turnSeconds: 20, animeCategories: ['bleach'] });
+  assert.deepEqual(room.rematch?.settings, { mode: 'normal', howToWin: 'highest-score', maxPlayers: 4, turnSeconds: 20, animeCategories: ['bleach'] });
   assert.deepEqual(room.settings, oldSettings); // the finished match keeps its own
 
   ready(as('Archit'));
   ready(as('Rin'));
   service.startRematch(as('Archit'));
-  assert.deepEqual(room.settings, { mode: 'normal', maxPlayers: 4, turnSeconds: 20, animeCategories: ['bleach'] });
+  assert.deepEqual(room.settings, { mode: 'normal', howToWin: 'highest-score', maxPlayers: 4, turnSeconds: 20, animeCategories: ['bleach'] });
   assert.equal(room.match?.turn?.character?.anime, 'Bleach');
   assert.equal(room.match?.turnMs, 20_000 + timing.turnBufferMs);
 });

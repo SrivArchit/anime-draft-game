@@ -15,7 +15,7 @@ const makeLobby = (): Room => ({
   roomCode: 'K7MPQ2',
   version: 3,
   hostId: host,
-  settings: { mode: 'normal', maxPlayers: 4, turnSeconds: 10, animeCategories: ['naruto'] },
+  settings: { mode: 'normal', howToWin: 'highest-score', maxPlayers: 4, turnSeconds: 10, animeCategories: ['naruto'] },
   players: [
     { playerId: host, username: 'Archit', tokenHash: 'hash-1', graceEndsAt: null, team: null, wantsToSwitch: false },
     { playerId: guest, username: 'Rin', tokenHash: 'hash-2', graceEndsAt: null, team: null, wantsToSwitch: false },
@@ -53,7 +53,7 @@ test('the view of a lobby has its players, settings and attributes', () => {
     status: 'lobby',
     matchNumber: 1,
     hostId: host,
-    settings: { mode: 'normal', maxPlayers: 4, turnSeconds: 10, animeCategories: ['naruto'] },
+    settings: { mode: 'normal', howToWin: 'highest-score', maxPlayers: 4, turnSeconds: 10, animeCategories: ['naruto'] },
     attributes: attributes.map(({ key, name, description }) => ({ key, name, description })),
     players: [
       { playerId: host, username: 'Archit', seat: 0, team: null, wantsToSwitch: false, status: 'active', connection: 'connected', graceRemainingMs: null },

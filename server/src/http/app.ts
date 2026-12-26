@@ -11,6 +11,7 @@ import express, { type ErrorRequestHandler } from 'express';
 import { randomInt as cryptoRandomInt } from 'node:crypto';
 import { attributes, lobbyOptions, timing } from '../config/game.ts';
 import { modes } from '../domain/modes/index.ts';
+import { winRules } from '../domain/winRules/index.ts';
 import type { RandomInt } from '../domain/match.ts';
 import { errorText } from '../errorText.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
@@ -56,6 +57,7 @@ export function createApp({ catalogue, isDatabaseConnected, randomInt = cryptoRa
         minPool,
         lookSeconds: cards.from === 'open' ? cards.lookSeconds : null,
       })),
+      winRules: winRules.map(({ key, name, description, notice }) => ({ key, name, description, notice })),
       lobbyOptions,
       reconnectSeconds: timing.graceMs / 1_000,
       rematchSeatSeconds: timing.resultsSeatMs / 1_000,

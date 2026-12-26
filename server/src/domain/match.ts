@@ -3,11 +3,11 @@
 // A match holds private ratings, weights and pool totals. Never send one to a
 // client: build the public view by copying named fields.
 
-import type { ErrorCode, MatchResults, ModeKey, Team } from '@anime-draft/shared';
+import type { ErrorCode, MatchResults, ModeKey, Team, WinRuleKey } from '@anime-draft/shared';
 import type { Attribute } from '../config/game.ts';
 
 // Players see the results, so their types are defined once, in shared/.
-export type { EndReason, MatchResults, ModeKey, RankingEntry, Team, TeamResult } from '@anime-draft/shared';
+export type { EndReason, MatchResults, ModeKey, RankingEntry, Team, TeamResult, WinRuleKey } from '@anime-draft/shared';
 
 /** Returns a random whole number from 0 up to, but not including, max. */
 export type RandomInt = (max: number) => number;
@@ -70,6 +70,8 @@ export type Selection = {
 export type Match = {
   /** How this match is played. See modes/. */
   mode: ModeKey;
+  /** How this match is won. See winRules/. */
+  howToWin: WinRuleKey;
   status: 'in_progress' | 'finished' | 'abandoned';
   turnMs: number;
   attributes: Attribute[]; // weights are PRIVATE

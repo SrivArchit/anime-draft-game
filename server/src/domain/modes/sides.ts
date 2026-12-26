@@ -13,6 +13,7 @@ import {
   type TeamResult,
 } from '../match.ts';
 import { findBestAndWeakest, scoreOf, unscoredEntry } from '../scoring.ts';
+import { winRuleOf } from '../winRules/index.ts';
 import type { Starter } from './types.ts';
 
 export const teams = [1, 2] as const;
@@ -80,12 +81,13 @@ export function sidesEnd(match: Match): EndReason | null {
 }
 
 /**
- * Each team is ranked by its build's score, and equal scores are a draw. Teammates share
+ * Each team is ranked by its build's score, by the match's way of winning, and equal scores are a draw. Teammates share
  * the result. Only players still in the match win: one who forfeited has no rank, but
  * their picks count for their team. Each team's players are listed in seat order, as in
  * the lobby, whoever played first.
  */
 export function rankSides(match: Match, endReason: EndReason): MatchResults {
+  const { beats } = winRuleOf(match.howToWin);
   const scored = teams.map((team) => {
     const players = match.players.filter((player) => player.team === team); // in seat order
     const active = players.filter(isPlaying);
@@ -97,7 +99,7 @@ export function rankSides(match: Match, endReason: EndReason): MatchResults {
   const results = scored.map(({ team, players, active, score, anyone }): TeamResult => {
     const rank =
       endReason === 'completed'
-        ? 1 + scored.filter((other) => (other.score ?? 0) > (score ?? 0)).length
+        ? 1 + scored.filter((other) => beats({ score: other.score ?? 0 }, { score: score ?? 0 })).length
         : endReason === 'walkover' && active.length > 0
           ? 1
           : null;

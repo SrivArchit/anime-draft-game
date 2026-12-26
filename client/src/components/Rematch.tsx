@@ -5,7 +5,7 @@ import { useMedia } from '../scene/useMedia.ts';
 import { ActionButton } from './ActionButton.tsx';
 import { Dialog, panelHeading } from './Dialog.tsx';
 import { LeaveButton } from './LeaveButton.tsx';
-import { HostSettings, ModeChoice, modeOptions, seatsName } from './LobbySettings.tsx';
+import { HostSettings, ModeChoice, modeOptions, seatsName, WinRuleChoice } from './LobbySettings.tsx';
 import { LinkButton } from './LinkButton.tsx';
 import { Problem } from './Problem.tsx';
 import { modeOf, teams as teamNumbers, type Team } from './teams.ts';
@@ -156,6 +156,7 @@ export function NextMatchWindow({ state, myId, ref }: NextMatchWindowProps) {
       <div className="mt-5 grid gap-3">
         {/* Only when there is a mode to choose, or the host has changed it. */}
         {modeOptions(state, config).length > 1 && <ModeChoice state={state} config={config} isHost isInWindow />}
+        <WinRuleChoice state={state} config={config} isHost isInWindow />
         <HostSettings state={state} config={config} />
       </div>
       {/* The list of anime can be longer than a phone, so Done stays at the bottom. */}
@@ -311,13 +312,15 @@ function Short({ short, long }: { short: string; long: string }) {
 /**
  * "15-second turns, all anime", or with the names of up to three anime. The mode is named
  * only when the host has changed it from the one just played: "Normal, 15-second turns, …".
- * A mode with a choice of sides names them too: "1 against 1, 20-second turns, …".
+ * A mode with a choice of sides names them too: "1 against 1, 20-second turns, …". The way
+ * to win is named unless it is the usual one, the first: "Lowest score, 15-second turns, …".
  */
-function describeSettings({ mode, maxPlayers, turnSeconds, animeCategories }: RoomState['settings'], config: PublicConfig, played: string): string {
+function describeSettings({ mode, howToWin, maxPlayers, turnSeconds, animeCategories }: RoomState['settings'], config: PublicConfig, played: string): string {
   const names = config.animeCategories.filter(({ key }) => animeCategories.includes(key)).map(({ name }) => name);
   const next = modeOf(config, mode);
   const sides = next?.fillsEverySeat && next.seats.length > 1 ? seatsName(maxPlayers, true) : null;
-  const turns = [mode === played ? null : (next?.name ?? ''), sides, `${turnSeconds}-second turns`].filter(Boolean).join(', ');
+  const winRule = howToWin === config.winRules[0]?.key ? null : config.winRules.find(({ key }) => key === howToWin)?.name;
+  const turns = [mode === played ? null : (next?.name ?? ''), sides, winRule, `${turnSeconds}-second turns`].filter(Boolean).join(', ');
   if (names.length === config.animeCategories.length) return `${turns}, all anime`;
   if (names.length <= 3) return `${turns}, ${names.join(', ')}`;
   return `${turns}, ${names.slice(0, 2).join(', ')} and ${names.length - 2} more`;

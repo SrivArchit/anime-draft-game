@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { modeKeySchema } from './room.ts';
+import { modeKeySchema, winRuleKeySchema } from './room.ts';
 
 // What GET /api/config returns.
 //
@@ -43,6 +43,16 @@ export const publicConfigSchema = z.strictObject({
       minPool: z.number().int(),
       /** Mega draft: how long everyone looks at the open cards before the first turn. Null in a mode that deals its cards. */
       lookSeconds: z.number().int().nullable(),
+    }),
+  ),
+  /** Every way to win, in the order the lobby lists them. The first is the default. Any of them works in every mode. */
+  winRules: z.array(
+    z.strictObject({
+      key: winRuleKeySchema,
+      name: z.string(),
+      description: z.string(),
+      /** A short line shown on every turn, such as "Lowest score wins". Null for the usual way. */
+      notice: z.string().nullable(),
     }),
   ),
   lobbyOptions: z.strictObject({

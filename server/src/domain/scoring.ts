@@ -2,6 +2,7 @@
 // Everything here uses whole numbers, so equal scores are exactly equal.
 
 import { picksOf, type Match, type MatchPlayer, type RankingEntry } from './match.ts';
+import { winRuleOf } from './winRules/index.ts';
 
 export const unscoredEntry = (playerId: string, rank: number | null): RankingEntry => ({
   playerId,
@@ -11,14 +12,18 @@ export const unscoredEntry = (playerId: string, rank: number | null): RankingEnt
   weakestAttribute: null,
 });
 
-/** Equal scores share a rank and the next rank is skipped: 1, 1, 3. */
+/**
+ * Best first, by the match's way of winning. Equal scores share a rank and the next rank
+ * is skipped: 1, 1, 3.
+ */
 export function rankByScore(match: Match, players: MatchPlayer[]): RankingEntry[] {
+  const { beats } = winRuleOf(match.howToWin);
   const scored = players.map(({ playerId }) => ({ playerId, score: scoreOf(match, playerId) }));
-  scored.sort((a, b) => b.score - a.score); // equal scores stay in seat order
+  scored.sort((a, b) => (beats(b, a) ? 1 : beats(a, b) ? -1 : 0)); // equal scores stay in seat order
 
   return scored.map(({ playerId, score }) => ({
     playerId,
-    rank: 1 + scored.filter((other) => other.score > score).length,
+    rank: 1 + scored.filter((other) => beats(other, { score })).length,
     score,
     ...findBestAndWeakest(match, playerId),
   }));
@@ -31,7 +36,9 @@ export function scoreOf(match: Match, playerId: string): number {
 }
 
 /**
- * The picks furthest above and below the pool average, times their weight.
+ * The picks furthest above and below the pool average, times their weight. The one above
+ * raised the score most, and is the best pick, unless the lowest score wins: then the one
+ * below is, because it lowered the score most.
  *
  * (rating - total / size) * weight has decimals, so this compares
  * (rating * size - total) * weight instead. That is the same value multiplied
@@ -53,7 +60,10 @@ export function findBestAndWeakest(match: Match, playerId: string) {
     if (!weakest || value < weakest.value) weakest = { key, value };
   }
 
-  return { bestAttribute: best?.key ?? null, weakestAttribute: weakest?.key ?? null };
+  const [raisedMost, loweredMost] = [best?.key ?? null, weakest?.key ?? null];
+  return winRuleOf(match.howToWin).bestPick === 'raised-most'
+    ? { bestAttribute: raisedMost, weakestAttribute: loweredMost }
+    : { bestAttribute: loweredMost, weakestAttribute: raisedMost };
 }
 
 const ratingsByAttribute = (match: Match, playerId: string) =>

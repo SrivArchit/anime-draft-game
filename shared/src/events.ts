@@ -20,6 +20,7 @@ export const joinRoomSchema = z.strictObject({ roomCode: typedRoomCodeSchema, us
 export const updateLobbySettingsSchema = z
   .strictObject({
     mode: z.string().min(1).max(40).optional(),
+    howToWin: z.string().min(1).max(40).optional(),
     maxPlayers: z.number().int().optional(),
     turnSeconds: z.number().int().optional(),
     animeCategories: z.array(z.string().min(1).max(100)).max(500).optional(),

@@ -6,6 +6,7 @@ import { PageHeading } from '../components/PageHeading.tsx';
 import { PlayerStatus } from '../components/PlayerStatus.tsx';
 import { Problem } from '../components/Problem.tsx';
 import { useAction } from '../components/useAction.ts';
+import { WinNotice } from '../components/WinNotice.tsx';
 import { useRoom, useSecondsLeft } from '../room/useRoom.ts';
 import { lastSeconds } from '../scene/moon.ts';
 
@@ -49,7 +50,8 @@ export function VotePage({ state, vote, myId }: VotePageProps) {
         {/* One line on a laptop, so the teams keep their room. */}
         <PageHeading className="m-0 text-[26px] leading-[1.1] text-balance tablet:text-[36px] desktop:text-[40px]">Who do you think won?</PageHeading>
         <p className="mt-1.5 leading-snug">
-          {myVote === null ? 'Vote for the team you think scored highest. The scores come next.' : `Your vote: ${myVote === myId ? 'your own team' : `${nameOf(myVote)}’s team`}. You can change it until the time is up.`}
+          <WinNotice state={state} />
+          {myVote === null ? `Vote for the team you think scored ${state.settings.howToWin === 'lowest-score' ? 'lowest' : 'highest'}. The scores come next.` : `Your vote: ${myVote === myId ? 'your own team' : `${nameOf(myVote)}’s team`}. You can change it until the time is up.`}
         </p>
         <div className="mt-3 flex items-end gap-x-3 tablet:gap-x-6">
           {/* Without a connection, the page can't know the time. */}

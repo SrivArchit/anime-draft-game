@@ -150,7 +150,7 @@ test('choosing Mega draft sets 20-second turns and keeps 2 or 4 seats, and 3 sea
 
   // Back to Normal: the seats and the turn length stay, and nobody has a team.
   assert.deepEqual(service.updateSettings(as('Archit'), { mode: 'normal' }), accepted);
-  assert.deepEqual(room.settings, { mode: 'normal', maxPlayers: 4, turnSeconds: 15, animeCategories: ['naruto'] });
+  assert.deepEqual(room.settings, { mode: 'normal', howToWin: 'highest-score', maxPlayers: 4, turnSeconds: 15, animeCategories: ['naruto'] });
   assert.deepEqual(teams(room), ['Archit -', 'Rin -', 'Kabir -']);
 });
 
@@ -355,7 +355,7 @@ test('on the results page, the host can make a 2 against 2 into 1 against 1 when
 
   readyAll('Archit', 'Rin');
   assert.deepEqual(service.startRematch(as('Archit')), accepted);
-  assert.deepEqual(room.settings, { mode: 'mega-draft', maxPlayers: 2, turnSeconds: 20, animeCategories: ['naruto'] });
+  assert.deepEqual(room.settings, { mode: 'mega-draft', howToWin: 'highest-score', maxPlayers: 2, turnSeconds: 20, animeCategories: ['naruto'] });
   assert.deepEqual(room.match?.players.map(({ team }) => team), [null, null]);
 });
 
@@ -376,7 +376,7 @@ test('a Normal rematch can become a Mega draft with 2 or 4 players here, with 20
   assert.deepEqual(service.leaveRoom(as('Kabir')), accepted);
   assert.deepEqual(modes(room), ['normal', 'mega-draft']);
   assert.deepEqual(service.updateSettings(as('Archit'), { mode: 'mega-draft' }), accepted);
-  assert.deepEqual(room.rematch?.settings, { mode: 'mega-draft', maxPlayers: 2, turnSeconds: 20, animeCategories: ['naruto'] });
+  assert.deepEqual(room.rematch?.settings, { mode: 'mega-draft', howToWin: 'highest-score', maxPlayers: 2, turnSeconds: 20, animeCategories: ['naruto'] });
   assert.deepEqual(lineup(room), ['Archit -', 'Rin -']);
   readyAll('Archit', 'Rin');
   assert.deepEqual(service.startRematch(as('Archit')), accepted);

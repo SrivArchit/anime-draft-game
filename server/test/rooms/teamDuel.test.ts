@@ -460,7 +460,7 @@ test('the host can make a Team duel rematch Normal and back with all 4 here, and
   assert.deepEqual(service.updateSettings(as('Rin'), { mode: 'normal' }), refused('NOT_HOST'));
   assert.deepEqual(service.updateSettings(as('Archit'), { mode: 'normal', maxPlayers: 3 }), refused('INVALID_SETTINGS'), 'a rematch keeps its seats');
   assert.deepEqual(service.updateSettings(as('Archit'), { mode: 'normal' }), accepted);
-  assert.deepEqual(room.rematch?.settings, { mode: 'normal', maxPlayers: 4, turnSeconds: room.settings.turnSeconds, animeCategories: ['naruto'] });
+  assert.deepEqual(room.rematch?.settings, { mode: 'normal', howToWin: 'highest-score', maxPlayers: 4, turnSeconds: room.settings.turnSeconds, animeCategories: ['naruto'] });
   assert.deepEqual(lineup(room), ['Archit -', 'Rin -', 'Kabir -']);
   assert.deepEqual(modes(room), ['normal'], 'a Team duel needs all 4');
   assert.deepEqual(switchTeam('Rin'), refused('NOT_TEAM_DUEL'));

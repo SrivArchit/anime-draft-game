@@ -7,6 +7,7 @@ import { isTaken } from './Flight.tsx';
 import { findLeaveWarning, LeaveButton } from './LeaveButton.tsx';
 import { SoundButton } from './SoundButton.tsx';
 import { picksOfBuild, teamOf } from './teams.ts';
+import { WinNotice } from './WinNotice.tsx';
 
 type MegaStatusProps = {
   state: RoomState;
@@ -88,6 +89,7 @@ export function MegaStatus({ state, myId, chosen, isWide, heading }: MegaStatusP
             {title()}
           </h2>
           <p className="mt-0.5 line-clamp-2 text-[14px] leading-tight tablet:mt-1.5 tablet:text-[16px] short:line-clamp-1 short:text-[13px] desktop:mt-1 desktop:min-h-[2lh] desktop:text-[16px]">
+            <WinNotice state={state} />
             {describe()}
           </p>
         </div>

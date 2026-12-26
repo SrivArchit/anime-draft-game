@@ -103,6 +103,7 @@ test('a new room has the default settings and its creator as host', () => {
   assert.equal(room.match, null);
   assert.deepEqual(room.settings, {
     mode: 'normal',
+    howToWin: 'highest-score',
     maxPlayers: 4,
     turnSeconds: 15,
     animeCategories: ['bleach', 'naruto', 'special-mentions'],
@@ -192,8 +193,22 @@ test('the host can change some settings and keep the rest', () => {
   const { room, host } = makeRoom('Archit');
   const changes = { turnSeconds: 20, animeCategories: ['naruto', 'bleach', 'naruto'] };
   assert.deepEqual(service.updateSettings(host, changes), accepted);
-  assert.deepEqual(room.settings, { mode: 'normal', maxPlayers: 4, turnSeconds: 20, animeCategories: ['bleach', 'naruto'] });
+  assert.deepEqual(room.settings, { mode: 'normal', howToWin: 'highest-score', maxPlayers: 4, turnSeconds: 20, animeCategories: ['bleach', 'naruto'] });
   assert.deepEqual(announced, ['state 2']);
+});
+
+test('the host can choose how to win in every mode, and the match is won that way', () => {
+  const { service, makeRoom } = setUp();
+  const { room, host } = makeRoom('Archit', 'Rin');
+  assert.deepEqual(service.updateSettings(host, { howToWin: 'most-picks' }), refused('INVALID_SETTINGS'));
+  assert.deepEqual(service.updateSettings(host, { howToWin: 'lowest-score' }), accepted);
+  // A new mode keeps it.
+  for (const mode of ['team-duel', 'mega-draft', 'normal']) {
+    assert.deepEqual(service.updateSettings(host, { mode }), accepted, mode);
+    assert.equal(room.settings.howToWin, 'lowest-score', mode);
+  }
+  service.startGame(host);
+  assert.equal(room.match?.howToWin, 'lowest-score');
 });
 
 test('only the host can change settings or start', () => {

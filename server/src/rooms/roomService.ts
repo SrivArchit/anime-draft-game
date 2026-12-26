@@ -33,6 +33,7 @@ import {
 } from '../domain/connection.ts';
 import { findPlayer, type ActionResult, type Match, type RandomInt, type RuleErrorCode } from '../domain/match.ts';
 import { findMode, modeOf, rematchModes, teamSizeOf, type Mode } from '../domain/modes/index.ts';
+import { findWinRule } from '../domain/winRules/index.ts';
 import { completeTurn, openFirstTurn, startMatch, suggestAttribute as suggestToTeammate, suggestCard as suggestCardToTeammate } from '../domain/turns.ts';
 import { castBallot, isInVote, isVoteOver, shouldHoldVote, startVote, type Vote } from '../domain/vote.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
@@ -183,7 +184,9 @@ export function createRoomService(options: RoomServiceOptions) {
   /** The new settings, or null if one of them isn't an option. */
   function checkSettings(current: RoomSettings, changes: UpdateLobbySettings, playerCount: number): RoomSettings | null {
     const mode = findMode(changes.mode ?? current.mode);
-    if (!mode) return null;
+    // Any way of winning works in every mode, also for a rematch.
+    const winRule = findWinRule(changes.howToWin ?? current.howToWin);
+    if (!mode || !winRule) return null;
     const isNewMode = mode.key !== current.mode;
     // A mode keeps the seat count if it has it. Otherwise it takes the next larger one it
     // has, so 3 seats become 4 in a Mega draft, and a Team duel always has 4.
@@ -198,7 +201,7 @@ export function createRoomService(options: RoomServiceOptions) {
     const timerIsValid = lobbyOptions.turnSeconds.includes(turnSeconds);
     const categoriesAreValid = chosen.size > 0 && [...chosen].every((key) => known.includes(key));
     if (!seatsAreValid || !timerIsValid || !categoriesAreValid) return null;
-    return { mode: mode.key, maxPlayers, turnSeconds, animeCategories: known.filter((key) => chosen.has(key)) };
+    return { mode: mode.key, howToWin: winRule.key, maxPlayers, turnSeconds, animeCategories: known.filter((key) => chosen.has(key)) };
   }
 
   /**
@@ -277,8 +280,8 @@ export function createRoomService(options: RoomServiceOptions) {
     // Nobody waits to switch teams once the match starts.
     for (const player of room.players) player.wantsToSwitch = false;
     const players = room.players.map(({ playerId, team }, seat) => ({ playerId, seat, team }));
-    const { turnSeconds } = room.settings;
-    const match = startMatch({ mode: mode.key, players, attributes, pool, turnSeconds }, time, randomInt);
+    const { turnSeconds, howToWin } = room.settings;
+    const match = startMatch({ mode: mode.key, howToWin, players, attributes, pool, turnSeconds }, time, randomInt);
 
     // Someone who is reconnecting plays too, with a fresh 10 seconds to return.
     for (const player of reconnecting) {
@@ -341,9 +344,9 @@ export function createRoomService(options: RoomServiceOptions) {
 
     const time = now();
     const players = playing.map(({ playerId, team }, seat) => ({ playerId, seat, team }));
-    const { turnSeconds } = rematch.settings;
+    const { turnSeconds, howToWin } = rematch.settings;
     const { recentlyDealt } = match;
-    const next = startMatch({ mode: mode.key, players, attributes, pool, turnSeconds, recentlyDealt }, time, randomInt);
+    const next = startMatch({ mode: mode.key, howToWin, players, attributes, pool, turnSeconds, recentlyDealt }, time, randomInt);
     const isPlaying = (playerId: string) => playing.some((player) => player.playerId === playerId);
     const leftOut = room.players.filter(({ playerId }) => !isPlaying(playerId)).map(({ playerId }) => playerId);
 
@@ -770,11 +773,11 @@ export function createRoomService(options: RoomServiceOptions) {
   }
 
   function offerRematch(room: Room, match: Match, time: number): void {
-    const { mode, maxPlayers, turnSeconds, animeCategories } = room.settings;
+    const { mode, howToWin, maxPlayers, turnSeconds, animeCategories } = room.settings;
     const hostIsHere = findPlayer(match, room.hostId).connection === 'connected';
     room.rematch = {
       readyIds: [],
-      settings: { mode, maxPlayers, turnSeconds, animeCategories: [...animeCategories] },
+      settings: { mode, howToWin, maxPlayers, turnSeconds, animeCategories: [...animeCategories] },
       // Everyone still here, in this match's order and with its teams.
       lineup: room.players
         .filter(({ playerId }) => isHere(match, playerId))

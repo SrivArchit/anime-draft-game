@@ -42,7 +42,7 @@ const lobby: RoomState = {
   status: 'lobby',
   matchNumber: 1,
   hostId: host,
-  settings: { mode: 'normal', maxPlayers: 4, turnSeconds: 15, animeCategories: ['naruto', 'special-mentions'] },
+  settings: { mode: 'normal', howToWin: 'highest-score', maxPlayers: 4, turnSeconds: 15, animeCategories: ['naruto', 'special-mentions'] },
   attributes: [{ key: 'speed', name: 'Speed', description: 'How fast the character travels' }],
   players: [
     { playerId: host, username: 'Archit', seat: 0, status: 'active', connection: 'connected', graceRemainingMs: null, team: null, wantsToSwitch: false },

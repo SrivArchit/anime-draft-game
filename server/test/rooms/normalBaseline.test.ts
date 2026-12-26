@@ -57,6 +57,8 @@ function withoutNewFields(state: Json): Json {
     delete object[key];
   };
   takeOut(copy.settings, 'mode', 'normal');
+  // Highest score is the way the game was always won.
+  takeOut(copy.settings, 'howToWin', 'highest-score');
   // Open cards are only for a Mega draft.
   takeOut(copy, 'openCards', null);
   takeOut(copy, 'look', null);
@@ -73,6 +75,7 @@ function withoutNewFields(state: Json): Json {
   if (copy.results) takeOut(copy.results, 'teams', null);
   if (copy.rematch) {
     takeOut(copy.rematch.settings, 'mode', 'normal');
+    takeOut(copy.rematch.settings, 'howToWin', 'highest-score');
     takeOut(copy.rematch, 'teams', null);
     // With exactly 4 players still here, the host may also choose a Team duel, so only the first is fixed.
     if ('modes' in copy.rematch) {

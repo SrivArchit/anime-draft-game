@@ -11,6 +11,7 @@ import { Server } from 'socket.io';
 import type { RoomState } from '@anime-draft/shared';
 import { resize, startChrome, startPage } from './browser.ts';
 import { makeConfig, makeScreens, makeShowcase, roomCode } from './madeUpRooms.ts';
+import { winRules } from '../../server/src/domain/winRules/index.ts';
 
 // --- A stand-in server that shows one room ---------------------------------------
 
@@ -203,12 +204,17 @@ test('the build rows name every empty attribute with its short label, from phone
 
 // --- The lobby's modes -------------------------------------------------------------
 
-test("the modes are a list on a phone and in the Next match window, and one row in a larger lobby", limit, async () => {
+test("the modes and the ways to win are lists on a phone and in the Next match window, and one row each in a larger lobby", limit, async () => {
   // The lobby, and the results page's Next match window, where all 4 players are still here,
   // so it has three modes too. The window is narrow on every screen.
-  for (const screen of ['lobby-mega-host', 'results-team-rematch-settings']) {
+  for (const [screen, group, count] of [
+    ['lobby-mega-host', 'Mode', 3],
+    ['results-team-rematch-settings', 'Mode', 3],
+    ['lobby-mega-host', 'How to win', winRules.length],
+    ['results-team-rematch-settings', 'How to win', winRules.length],
+  ] as const) {
     const page = await openRoom(screen, 10);
-    const choices = page.getByRole('radiogroup', { name: 'Mode' }).locator('label');
+    const choices = page.getByRole('radiogroup', { name: group }).locator('label');
     const isWindow = screen.startsWith('results');
     // Opened once. It must stay open as the page crosses a laptop's width both ways, as when
     // an iPad turns: the results page moves the rematch's lines there, but not the window.
@@ -219,7 +225,7 @@ test("the modes are a list on a phone and in the Next match window, and one row 
     }
     for (const [width, height] of [[360, 640], [390, 844], [619, 900], [620, 900], [768, 1024], [1024, 768], [1528, 732], [1023, 768]] as const) {
       await resize(page, width, height);
-      const where = `${screen} at ${width} x ${height}`;
+      const where = `${group} in ${screen} at ${width} x ${height}`;
       if (isWindow) assert.equal(await page.locator('dialog[open]').count(), 1, `the Next match window closed at ${where}`);
       const boxes = await choices.evaluateAll((labels) =>
         labels.map((label) => {
@@ -230,7 +236,7 @@ test("the modes are a list on a phone and in the Next match window, and one row 
           return { left, top, width, height, bottom, lines: range.getClientRects().length };
         }),
       );
-      assert.equal(boxes.length, 3, where);
+      assert.equal(boxes.length, count, where);
       const [first] = boxes;
       const isList = width < 620 || isWindow;
       for (const [index, box] of boxes.entries()) {

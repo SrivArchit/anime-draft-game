@@ -5,6 +5,7 @@ import { PageHeading } from '../components/PageHeading.tsx';
 import { NextMatchWindow, RematchButtons, RematchStatus } from '../components/Rematch.tsx';
 import { ResultCards } from '../components/ResultCards.tsx';
 import { teamOf } from '../components/teams.ts';
+import { WinNotice } from '../components/WinNotice.tsx';
 import { useRoom } from '../room/useRoom.ts';
 import { useMedia } from '../scene/useMedia.ts';
 
@@ -45,6 +46,8 @@ export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = fa
   const vote = state.vote && !state.vote.isOpen ? state.vote : null;
   const votesFor = (id: string) => vote?.counts.find(({ playerId }) => playerId === id)?.votes ?? null;
   const verdict = vote ? verdicts[vote.verdict] : '';
+  // "Lowest score wins.", after a match played to the end. A walkover has no scores to compare.
+  const hasNotice = results.endReason === 'completed' && Boolean(config?.winRules.find(({ key }) => key === state.settings.howToWin)?.notice);
   // "Your team wins" needs the smaller size to stay on one line on a phone.
   const isLong = title.length > (results.teams ? 12 : 14);
   const readyIds = isLeftOut ? [] : (state.rematch?.readyIds ?? []);
@@ -61,7 +64,12 @@ export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = fa
           <span className="sr-only">Results: </span>
           {title}
         </PageHeading>
-        {(text !== '' || verdict !== '') && <p className="mt-1.5 leading-snug">{[text, verdict].filter(Boolean).join(' ')}</p>}
+        {(text !== '' || verdict !== '' || hasNotice) && (
+          <p className="mt-1.5 leading-snug">
+            {hasNotice && <WinNotice state={state} />}
+            {[text, verdict].filter(Boolean).join(' ')}
+          </p>
+        )}
         <ol
           className="mt-3 grid items-end gap-1.5 tablet:gap-2.5 desktop:mt-4"
           style={{ gridTemplateColumns: tiles.map(({ isWinner }) => `minmax(0, ${isWinner ? 1.4 : 1}fr)`).join(' ') }}

@@ -4,6 +4,7 @@
 import { roomStateSchema, type PublicConfig, type RoomState, type SessionEnded, type Showcase } from '@anime-draft/shared';
 import { attributes as realAttributes, lobbyOptions, timing } from '../../server/src/config/game.ts';
 import { modes } from '../../server/src/domain/modes/index.ts';
+import { winRules } from '../../server/src/domain/winRules/index.ts';
 import { findVerdict } from '../../server/src/domain/vote.ts';
 
 export type Screen = {
@@ -60,6 +61,7 @@ export function makeConfig(count: number): PublicConfig {
       minPool,
       lookSeconds: cards.from === 'open' ? cards.lookSeconds : null,
     })),
+    winRules: winRules.map(({ key, name, description, notice }) => ({ key, name, description, notice })),
     lobbyOptions,
     reconnectSeconds: timing.graceMs / 1_000,
     rematchSeatSeconds: timing.resultsSeatMs / 1_000,
@@ -144,7 +146,7 @@ export function makeScreens(count: number): Screen[] {
     status: 'lobby',
     matchNumber: 1,
     hostId: me,
-    settings: { mode: 'normal', maxPlayers: 4, turnSeconds: 15, animeCategories: config.animeCategories.map(({ key }) => key) },
+    settings: { mode: 'normal', howToWin: 'highest-score', maxPlayers: 4, turnSeconds: 15, animeCategories: config.animeCategories.map(({ key }) => key) },
     attributes,
     players,
     turn: null,
@@ -216,6 +218,14 @@ export function makeScreens(count: number): Screen[] {
     const order = [first, ...players.map(({ playerId }) => playerId).filter((id) => id !== first)];
     return ranking.map((entry, index) => ({ ...entry, playerId: order[index]! }));
   };
+  // --- How to win: Lowest score ---
+  const lowest = { ...base.settings, howToWin: 'lowest-score' as const };
+  const lowestResults: RoomState = (() => {
+    const scores = [6895, 7002, 7018, 7342];
+    const ranking = players.map(({ playerId }, index) => ({ playerId, rank: index + 1, score: scores[index] ?? 0, bestAttribute: keys[2] ?? null, weakestAttribute: keys[6] ?? null }));
+    const state = results({ ranking });
+    return { ...state, settings: lowest, rematch: state.rematch && { ...state.rematch, settings: lowest } };
+  })();
   const both = players.slice(0, 2);
   const isInBoth = ({ playerId }: { playerId: string }) => both.some((player) => player.playerId === playerId);
   const twoPlayers = results({ ranking: results().results!.ranking.filter(isInBoth) });
@@ -555,6 +565,15 @@ export function makeScreens(count: number): Screen[] {
       state: megaTeamResults({ players: otherTeamLeft }, { modes: ['mega-draft', 'normal'], teams: nextTeams.filter(({ team }) => team === 1) }),
       then: 'change the rematch',
     },
+    // --- How to win: Lowest score. The results put the lowest score first. ---
+    { name: 'lobby-lowest-host', myId: me, state: lobby({ settings: lowest }) },
+    { name: 'lobby-lowest-guest', myId: kabir, state: lobby({ settings: lowest }) },
+    { name: 'draft-lowest-your-turn', everyCount: true, myId: me, state: draft(me, 11_900, { settings: lowest }) },
+    { name: 'draft-lowest-friend', myId: me, state: draft(long, 8_900, { settings: lowest }) },
+    { name: 'draft-lowest-last-seconds', myId: me, state: draft(me, 1_900, { settings: lowest }) },
+    { name: 'mega-lowest', myId: me, state: megaDraft({ ...mega, settings: { ...megaSettings, howToWin: 'lowest-score' } }, megaOrder, 6, 14_900) },
+    { name: 'vote-lowest', myId: me, state: voting([kabir], 21_900, { settings: lowest }) },
+    { name: 'results-lowest', myId: me, state: lowestResults },
     {
       name: 'results-abandoned',
       myId: me,

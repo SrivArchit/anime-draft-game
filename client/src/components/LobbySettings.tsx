@@ -1,6 +1,6 @@
 import type { PublicConfig, RoomState } from "@anime-draft/shared";
 import { useId, type ReactNode } from "react";
-import { useRoom } from "../room/useRoom.ts";
+import { useRoom, type ActionResult } from "../room/useRoom.ts";
 import { Problem } from "./Problem.tsx";
 import { modeOf } from "./teams.ts";
 import { useAction } from "./useAction.ts";
@@ -20,12 +20,12 @@ const segment =
 const segmentInput =
   "absolute inset-0 m-0 size-full cursor-pointer scroll-mb-32 opacity-0 disabled:cursor-not-allowed";
 /**
- * How the modes look. In the lobby: one row of choices from tablets up, with the description
- * beside them, and on phones a list, one per row, so that more modes fit later. The Next match
- * window is narrow on every screen, so there they are always a list. The label "Mode" lines
- * up with the first choice, and the description goes under the list.
+ * How the modes, and the ways to win, look. In the lobby: one row of choices from tablets up,
+ * with the description beside them, and on phones a list, one per row, so that more fit later.
+ * The Next match window is narrow on every screen, so there they are always a list. The label
+ * ("Mode") lines up with the first choice, and the description goes under the list.
  */
-const modeLooks = {
+const listLooks = {
   lobby: {
     row: `${row} max-tablet:items-start`,
     label: "max-tablet:py-2.5",
@@ -64,20 +64,59 @@ type ModeChoiceProps = Props & {
  * and everyone sees the choice and what it means. A new mode on the server shows here by itself.
  * On the results page it is the next match's mode, in the host's Next match window.
  */
-export function ModeChoice({
-  state,
-  config,
-  isHost,
-  isInWindow = false,
-}: ModeChoiceProps) {
-  const { isConnected, changeSettings } = useRoom();
+export function ModeChoice({ state, config, isHost, isInWindow = false }: ModeChoiceProps) {
+  const { changeSettings } = useRoom();
+  const { rematch } = state;
+  return (
+    <ListChoice
+      label="Mode"
+      options={modeOptions(state, config)}
+      value={(rematch?.settings ?? state.settings).mode}
+      isHost={isHost}
+      isInWindow={isInWindow}
+      isAllowed={(key) => !rematch || rematch.modes.some((allowed) => allowed === key)}
+      onChoose={(mode) => changeSettings({ mode })}
+    />
+  );
+}
+
+/**
+ * How the match is won, under the mode: the list from /api/config, such as Highest score and
+ * Lowest score. It works in every mode. The host chooses, here and for a rematch, and everyone
+ * sees the choice and what it means. A new way to win on the server shows here by itself.
+ */
+export function WinRuleChoice({ state, config, isHost, isInWindow = false }: ModeChoiceProps) {
+  const { changeSettings } = useRoom();
+  return (
+    <ListChoice
+      label="How to win"
+      options={config.winRules}
+      value={(state.rematch?.settings ?? state.settings).howToWin}
+      isHost={isHost}
+      isInWindow={isInWindow}
+      isAllowed={() => true}
+      onChoose={(howToWin) => changeSettings({ howToWin })}
+    />
+  );
+}
+
+type ListChoiceProps = {
+  label: string;
+  options: { key: string; name: string; description: string }[];
+  value: string;
+  isHost: boolean;
+  isInWindow: boolean;
+  isAllowed: (key: string) => boolean;
+  onChoose: (key: string) => Promise<ActionResult>;
+};
+
+/** One of a list of named choices, each with a description. Guests see only the chosen one. */
+function ListChoice({ label, options, value, isHost, isInWindow, isAllowed, onChoose }: ListChoiceProps) {
+  const { isConnected } = useRoom();
   const { problem, run } = useAction();
   const id = useId();
-  const { rematch } = state;
-  const mode = (rematch?.settings ?? state.settings).mode;
-  const current = modeOf(config, mode);
-  const isAllowed = (key: string) => !rematch || rematch.modes.some((allowed) => allowed === key);
-  const look = isInWindow ? modeLooks.window : modeLooks.lobby;
+  const current = options.find(({ key }) => key === value);
+  const look = isInWindow ? listLooks.window : listLooks.lobby;
   return (
     <div
       role={isHost ? "radiogroup" : "group"}
@@ -85,13 +124,13 @@ export function ModeChoice({
       className={look.row}
     >
       <span id={id} className={`font-bold ${look.label}`}>
-        Mode
+        {label}
       </span>
       <div className="min-w-0">
         <div className={look.choiceAndDescription}>
           {isHost ? (
             <div className={`${look.choices} max-w-full`}>
-              {modeOptions(state, config).map(({ key, name }) => (
+              {options.map(({ key, name }) => (
                 <label
                   key={key}
                   className={`${segment} ${look.choice} min-w-0 leading-tight`}
@@ -99,11 +138,9 @@ export function ModeChoice({
                   <input
                     type="radio"
                     name={id}
-                    checked={key === mode}
+                    checked={key === value}
                     disabled={!isConnected || !isAllowed(key)}
-                    onChange={() =>
-                      void run(() => changeSettings({ mode: key }))
-                    }
+                    onChange={() => void run(() => onChoose(key))}
                     className={segmentInput}
                   />
                   {name}

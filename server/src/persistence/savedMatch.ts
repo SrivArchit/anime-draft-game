@@ -3,7 +3,7 @@
 // It holds private ratings, weights and token hashes. It is never sent to a
 // player and never logged.
 
-import { modeKeySchema, teamSchema } from '@anime-draft/shared';
+import { modeKeySchema, teamSchema, winRuleKeySchema } from '@anime-draft/shared';
 import { z } from 'zod';
 import { lobbyOptions, timing } from '../config/game.ts';
 import { buildOf, freeCards, findPlayer, hasFullProfile, unfilledAttributes, type DraftCharacter, type Match, type MatchPlayer } from '../domain/match.ts';
@@ -24,8 +24,10 @@ const numberPerAttribute = z.record(text, wholeNumber);
 const characterFields = { characterId: text, name: text, title: z.string().default(''), anime: text, imageUrl: text };
 
 // Matches saved before there were modes are Normal, and their players have no team.
+// Those saved before there were ways to win were won by the highest score.
 const settingsSchema = z.strictObject({
   mode: modeKeySchema.default('normal'),
+  howToWin: winRuleKeySchema.default('highest-score'),
   maxPlayers: positiveNumber,
   turnSeconds: positiveNumber,
   animeCategories: z.array(text),
@@ -214,6 +216,7 @@ export function buildSavedMatch(room: Room, now: number): SavedMatch {
     hostId: room.hostId,
     settings: {
       mode: settings.mode,
+      howToWin: settings.howToWin,
       maxPlayers: settings.maxPlayers,
       turnSeconds: settings.turnSeconds,
       animeCategories: [...settings.animeCategories],
@@ -281,6 +284,7 @@ export function buildSavedMatch(room: Room, now: number): SavedMatch {
       readyIds: [...rematch.readyIds],
       settings: {
         mode: rematch.settings.mode,
+        howToWin: rematch.settings.howToWin,
         maxPlayers: rematch.settings.maxPlayers,
         turnSeconds: rematch.settings.turnSeconds,
         animeCategories: [...rematch.settings.animeCategories],
@@ -322,6 +326,7 @@ export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): 
   }));
   const match: Match = {
     mode: record.settings.mode,
+    howToWin: record.settings.howToWin,
     status: record.status,
     turnMs,
     attributes: record.attributes,

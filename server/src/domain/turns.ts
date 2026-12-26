@@ -17,14 +17,18 @@ import {
   type RandomInt,
   type Team,
   type Turn,
+  type WinRuleKey,
 } from './match.ts';
 import { freshStart, layOut, newDeck } from './deck.ts';
 import { modeOf } from './modes/index.ts';
 import { finishIfOver } from './results.ts';
+import { winRuleOf } from './winRules/index.ts';
 
 export type MatchSetup = {
   /** Normal if it is missing. */
   mode?: ModeKey;
+  /** Highest score if it is missing. */
+  howToWin?: WinRuleKey;
   /** In a mode with teams, everyone has one. */
   players: { playerId: string; seat: number; team?: Team | null }[];
   attributes: Attribute[];
@@ -71,6 +75,7 @@ export function startMatch(setup: MatchSetup, now: number, randomInt: RandomInt)
 
   const match: Match = {
     mode: mode.key,
+    howToWin: winRuleOf(setup.howToWin ?? 'highest-score').key,
     status: 'in_progress',
     turnMs: setup.turnSeconds * 1_000 + timing.turnBufferMs,
     // A copy, so later edits can't change this match. The kanji stays behind.

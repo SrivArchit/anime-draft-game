@@ -110,7 +110,7 @@ stateDiagram-v2
 
 1. **Create.** The host sends a username. The server makes a 6-character room code, a player ID and a secret session token. Room codes leave out 0, O, 1, I and L, because they look alike.
 2. **Join.** Friends enter the code and a username. Each gets their own ID and token. Seats follow joining order. When someone leaves the lobby, everyone behind them moves up one seat, so there are no gaps.
-3. **Configure.** The host sets the mode, the seat count, the turn timer and the anime categories. Everyone sees each change. In a Team duel, and in a Mega draft of 2 against 2, players choose their team.
+3. **Configure.** The host sets the mode, how to win, the seat count, the turn timer and the anime categories. Everyone sees each change. In a Team duel, and in a Mega draft of 2 against 2, players choose their team.
 4. **Start.** The server checks the mode's players, which for Normal is at least two connected players, and the mode's number of eligible characters in the chosen categories: 10, or 30 for a Mega draft. Someone who is reconnecting is included, with a fresh 10 seconds to return before they forfeit. It then locks the settings and freezes a copy of the attributes and weights.
 5. **Draft.** The server deals the next character from the match's deck, shows it to everyone and starts the timer. The active player picks, or the server picks for them. In Normal, seat 0 goes first, then the next seat with an unfilled profile. A Mega draft deals nothing: 30 cards lie open, everyone looks at them for 15 seconds, and then each player chooses one on their turn. See [Mega draft](#mega-draft).
 6. **Finish.** When every remaining player has a full profile, the server calculates scores and ranks the players, but keeps them back.
@@ -271,6 +271,39 @@ The rest of the game asks the match's mode whenever these differ. Everything els
 3. Describe it here, with its column in the table above.
 
 The lobby lists it by itself, from `/api/config`, and the results page offers it for the next match by the seat rule above, from `rematchModes` in `modes/index.ts`. A mode that needs something new also adds it to the list of rules, as Mega draft added open cards.
+
+## How to win
+
+The host chooses how a match is won, in the lobby under the mode, and for a rematch in the Next match window. It is separate from the mode, and any way of winning works in every mode: a mode decides who plays, who goes next and when the match ends, and the way of winning decides who won from the finished builds. Highest score is the default. Each way's rules are in one place:
+
+- `server/src/domain/winRules/highestScore.ts`: Highest score
+- `server/src/domain/winRules/lowestScore.ts`: Lowest score
+- `server/src/domain/winRules/index.ts`: the list, in the order the lobby shows it. The first is the default.
+- `server/src/domain/winRules/types.ts`: the list of rules that every way of winning fills in
+
+| Rule | Highest score | Lowest score |
+| --- | --- | --- |
+| Name and description in the lobby | "The highest score wins." | "The worst build wins: the lowest score wins." |
+| Notice | None | "Lowest score wins." in bold at the start of the status line on every turn, in the vote and on the results |
+| Who wins | The highest score. Equal scores are a draw. | The lowest score. Equal scores are a draw. |
+| Ranks | Highest first: 1, 1, 3 | Lowest first: 1, 1, 3 |
+| Best pick | The pick that raised the score most compared with the pool | The pick that lowered the score most |
+| Weakest pick | The pick that lowered it most | The pick that raised it most |
+| The friends' vote, in a mode that has one | Yes | Yes. It asks for the team that scored lowest. |
+
+- **The score** is worked out the same way in every way of winning. Only the comparison changes.
+- **Sounds** follow the rank, so in Lowest score the lowest score hears the win sound. A walkover and an abandoned match are the same in every way of winning.
+- **Highest score stays exactly as the game was** before there were ways to win. `server/test/domain/winRules.test.ts` plays 2,400 random matches in every mode and compares their results with a copy of the old ranking code, and the Normal and Team duel baselines still send the same messages, apart from the new setting.
+- **Saved:** with the match's settings and the next match's, as `howToWin`. A match saved before there were ways to win loads as Highest score.
+- **The results page** names it in the Next match line unless it is Highest score: "Next match: Lowest score, 15-second turns, all anime".
+
+### Adding a way to win
+
+1. Write its file in `server/src/domain/winRules/`, filling in every rule of `types.ts`.
+2. Add it to the list in `winRules/index.ts`, and its key to `winRuleKeySchema` in `shared/src/room.ts`.
+3. Describe it here, with its column in the table above.
+
+The lobby lists it by itself, from `/api/config`, in the lobby and in the Next match window.
 
 ## Turns, timer and concurrency
 
@@ -575,7 +608,7 @@ The import script prints each anime with its character count. A spelling slip su
   version: 41,                       // goes up with every change
   hostId: "p_8fK2mQx1Zb",
 
-  settings: { mode: "normal", maxPlayers: 4, turnSeconds: 15, animeCategories: ["naruto", "bleach"] },   // normal | team-duel | mega-draft
+  settings: { mode: "normal", howToWin: "highest-score", maxPlayers: 4, turnSeconds: 15, animeCategories: ["naruto", "bleach"] },   // normal | team-duel | mega-draft. howToWin: highest-score | lowest-score, and highest-score when it is missing
 
   attributes: [                      // frozen when the game starts
     { key: "strength", name: "Strength", description: String, weight: 12 }   // weight is PRIVATE
@@ -631,7 +664,7 @@ The import script prints each anime with its character count. A spelling slip su
 
   rematch: {                         // only on a finished match after its vote, otherwise null
     readyIds: ["p_8fK2mQx1Zb"],      // who pressed Play again
-    settings: { mode: "team-duel", maxPlayers: 4, turnSeconds: 15, animeCategories: ["naruto"] },   // the next match's
+    settings: { mode: "team-duel", howToWin: "highest-score", maxPlayers: 4, turnSeconds: 15, animeCategories: ["naruto"] },   // the next match's
     lineup: [                        // the players still here, in the next match's order
       { playerId: "p_8fK2mQx1Zb", team: 1, wantsToSwitch: false }   // team is null without teams
     ],
@@ -720,7 +753,7 @@ After connecting, the server takes the player and room from the verified socket.
 | --- | --- | --- | --- | --- |
 | `create_room` | Anyone not in a room | `{ username }` | Name follows the username rules below | `ALREADY_IN_ROOM` |
 | `join_room` | Anyone not in a room | `{ roomCode, username }` | Room exists, is in the lobby and has a free seat. Name follows the username rules below and is not taken. | `ALREADY_IN_ROOM`, `ROOM_NOT_FOUND`, `GAME_ALREADY_STARTED`, `ROOM_FULL`, `USERNAME_TAKEN` |
-| `update_lobby_settings` | Host, in the lobby or on a finished match's results page | `{ mode?, maxPlayers?, turnSeconds?, animeCategories? }` | The mode is `normal`, `team-duel` or `mega-draft`. A Team duel always has 4 seats, and a Mega draft 2 or 4, so any other number is refused. Otherwise seats are 2, 3 or 4. Seats are never below the current player count. Timer is 10, 15 or 20. At least one known category. On the results page it changes the next match: the mode only to one in `rematch.modes`, and the seats only in a Mega draft, to the number of players still here. | `NOT_HOST`, `GAME_ALREADY_STARTED`, `INVALID_SETTINGS` |
+| `update_lobby_settings` | Host, in the lobby or on a finished match's results page | `{ mode?, howToWin?, maxPlayers?, turnSeconds?, animeCategories? }` | The mode is `normal`, `team-duel` or `mega-draft`. How to win is `highest-score` or `lowest-score`, in any mode, and changing the mode keeps it. A Team duel always has 4 seats, and a Mega draft 2 or 4, so any other number is refused. Otherwise seats are 2, 3 or 4. Seats are never below the current player count. Timer is 10, 15 or 20. At least one known category. On the results page it changes the next match: the mode only to one in `rematch.modes`, and the seats only in a Mega draft, to the number of players still here. | `NOT_HOST`, `GAME_ALREADY_STARTED`, `INVALID_SETTINGS` |
 | `switch_team` | Any player in a lobby with teams (a Team duel, or a Mega draft of 2 against 2), or on a results page whose next match has teams | `{ wants }`, `true` to switch, `false` to stop waiting | See [Team duel](#team-duel). Sending the same value twice changes nothing. On the results page, only players in the next match's lineup. | `NOT_TEAM_DUEL`, `GAME_ALREADY_STARTED`, `GAME_NOT_ACTIVE` |
 | `start_game` | Host, in the lobby | `{}` | The mode's players (at least two connected in Normal, 4 connected with 2 on each team in a Team duel, and every seat connected in a Mega draft, 2 on each team in 2 against 2) and the mode's eligible characters (10, or 30 in a Mega draft) | `NOT_HOST`, `GAME_ALREADY_STARTED`, `NOT_ENOUGH_PLAYERS`, `TEAMS_NOT_READY`, `POOL_TOO_SMALL` |
 | `select_attribute` | Active player, in a mode that deals its cards | `{ turnId, attributeKey }` | The `completeTurn` checks. A Mega draft deals no card, so it gets `CARD_NOT_OPEN`. | `GAME_NOT_ACTIVE`, `TURN_ENDED`, `NOT_YOUR_TURN`, `UNKNOWN_ATTRIBUTE`, `ATTRIBUTE_FILLED`, `CARD_NOT_OPEN` |
@@ -780,7 +813,7 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
   status: "in_progress",             // lobby | in_progress | voting | finished | abandoned
   matchNumber: 1,                    // one more for each rematch
   hostId: "p_8fK2mQx1Zb",
-  settings: { mode, maxPlayers, turnSeconds, animeCategories },   // mode: normal | team-duel | mega-draft
+  settings: { mode, howToWin, maxPlayers, turnSeconds, animeCategories },   // mode: normal | team-duel | mega-draft. howToWin: highest-score | lowest-score
   attributes: [{ key, name, description }],
 
   players: [{
@@ -830,7 +863,7 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
 
   rematch: {                         // only on a finished match's results page, otherwise null
     readyIds: [],                    // who pressed Play again, in that order
-    settings: { mode, maxPlayers, turnSeconds, animeCategories },  // the next match's
+    settings: { mode, howToWin, maxPlayers, turnSeconds, animeCategories },  // the next match's
     modes: ["team-duel", "normal"],  // the modes the host can choose now, the next match's own first
     teams: [                         // the next match's teams, each in its order of play. Null without teams.
       { playerId, team: 1, wantsToSwitch: false }
@@ -853,7 +886,7 @@ The schema also checks that a match in progress has a turn, or in a Mega draft f
 
 | Endpoint | Returns |
 | --- | --- |
-| `GET /api/config` | Attribute names, descriptions, kanji and short labels, anime categories with character counts, the modes (key, name, description, the seat counts the host can choose, whether every seat must be filled, players needed, whether it has a vote, how many characters it needs, and how long everyone looks at open cards), the allowed settings, how many seconds a lost player's seat is held during a match, how many seconds their place for a rematch is held, and how many seconds the vote lasts. No ratings or weights. |
+| `GET /api/config` | Attribute names, descriptions, kanji and short labels, anime categories with character counts, the modes (key, name, description, the seat counts the host can choose, whether every seat must be filled, players needed, whether it has a vote, how many characters it needs, and how long everyone looks at open cards), the ways to win (key, name, description, and the notice shown on every turn), the allowed settings, how many seconds a lost player's seat is held during a match, how many seconds their place for a rematch is held, and how many seconds the vote lasts. No ratings or weights. |
 | `GET /api/showcase` | 12 random characters for the cards on the landing page and in the lobby: ID, name, anime and picture. No titles, ratings or weights, and never a character marked Hidden in the sheet. With fewer characters in the game, it returns them all. `?categories=naruto,bleach` keeps only those anime, as ticked in the lobby. A list that can't be read, or names no anime, returns no characters. It never uses a match's deck: the lobby's cards say nothing about which characters a match will deal. |
 | `GET /api/health` | Server status, for the host's health check |
 
@@ -896,10 +929,10 @@ The server adds up whole numbers only, so equal profiles always produce a true d
 
 - **Weights** are whole numbers that add up to 100. The server refuses to start if they don't. Players never see them.
 - **Display:** a stored score of 7342 is shown as 73.42. Decimal weights would be unsafe: in a test, adding the same picks in a different order changed the total 42% of the time.
-- **Ranking:** the highest score wins, and exactly equal top scores are a draw. Equal scores share a rank and the next rank is skipped: 1, 1, 3. Forfeited players are listed below the ranking without a score.
+- **Ranking:** the highest score wins, and exactly equal top scores are a draw. Equal scores share a rank and the next rank is skipped: 1, 1, 3. Forfeited players are listed below the ranking without a score. In Lowest score the lowest wins, ranked the same way from the bottom up. See [How to win](#how-to-win).
 - **Walkover:** the winner is shown without a score or pick labels, because their profile may be incomplete. This applies even when it is full.
 - **Team duel:** each team's build is scored the same way, and its players share the result. See [Team duel](#team-duel).
-- **Best and weakest pick:** the highest and lowest value of (rating − pool average) × weight. Ties go to the attribute listed first. An average has decimals, so the server compares (rating × `poolSize` − `poolTotals`) × weight instead. The order is the same, and whole numbers keep ties exact. Both fields are PRIVATE, like ratings.
+- **Best and weakest pick:** the highest and lowest value of (rating − pool average) × weight, the other way round in Lowest score. Ties go to the attribute listed first. An average has decimals, so the server compares (rating × `poolSize` − `poolTotals`) × weight instead. The order is the same, and whole numbers keep ties exact. Both fields are PRIVATE, like ratings.
 
 ### This feels wrong
 

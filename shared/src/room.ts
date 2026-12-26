@@ -26,6 +26,9 @@ const maxOpenCards = 60;
 /** The ways to play. Each one's rules are in server/src/domain/modes/. */
 export const modeKeySchema = z.enum(['normal', 'team-duel', 'mega-draft']);
 
+/** How a match is won, in any mode. Each one's rules are in server/src/domain/winRules/. */
+export const winRuleKeySchema = z.enum(['highest-score', 'lowest-score']);
+
 /**
  * What the checks below need to know about a match's mode: whether it is played in two
  * teams, whether players choose from open cards, and whether it has a vote. The rules
@@ -45,6 +48,7 @@ export const teamSchema = z.union([z.literal(1), z.literal(2)]);
 
 const roomSettingsSchema = z.strictObject({
   mode: modeKeySchema,
+  howToWin: winRuleKeySchema,
   maxPlayers: positiveNumber,
   turnSeconds: positiveNumber,
   animeCategories: z.array(keySchema),
@@ -276,6 +280,7 @@ export const roomStateSchema = z
 export type RoomState = z.infer<typeof roomStateSchema>;
 export type RoomSettings = z.infer<typeof roomSettingsSchema>;
 export type ModeKey = z.infer<typeof modeKeySchema>;
+export type WinRuleKey = z.infer<typeof winRuleKeySchema>;
 export type Team = z.infer<typeof teamSchema>;
 export type TeamResult = z.infer<typeof teamResultSchema>;
 export type EndReason = z.infer<typeof endReasonSchema>;

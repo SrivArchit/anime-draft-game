@@ -7,6 +7,7 @@ import { findLeaveWarning, LeaveButton } from './LeaveButton.tsx';
 import type { Character } from './CharacterCard.tsx';
 import { SoundButton } from './SoundButton.tsx';
 import { modeOf, picksOfBuild, teamOf } from './teams.ts';
+import { WinNotice } from './WinNotice.tsx';
 
 type TurnPanelProps = {
   state: RoomState;
@@ -26,12 +27,13 @@ type TurnPanelProps = {
 const whenShort = 'tablet:max-desktop:[@container(height<300px)]:sr-only';
 
 /** The last card of the match is flying, and the vote or the results come next. */
-function LastPick({ hasVote }: { hasVote: boolean }) {
+function LastPick({ state, hasVote }: { state: RoomState; hasVote: boolean }) {
   return (
     <section aria-label="Turn" className="bg-card px-3 py-2.5 tablet:max-desktop:p-6 short:px-3 short:py-2 desktop:px-5 desktop:py-4">
       <div role="status">
         <h2 className="m-0 text-[21px] leading-[1.1] tablet:text-[28px] short:text-[20px]">Last card taken</h2>
         <p className="mt-1 text-[14px] leading-tight tablet:text-[16px] short:text-[14px]">
+          <WinNotice state={state} />
           {hasVote ? 'Now, who do you think won?' : 'The results come next.'}
         </p>
       </div>
@@ -61,7 +63,7 @@ export function TurnPanel({ state, turn, character, myId, heading }: TurnPanelPr
   const myPicks = picksOfBuild(state, myId).length;
   const hasTeam = teamOf(state, myId) !== null;
 
-  if (isTaken(state, turn)) return <LastPick hasVote={modeOf(config, state.settings.mode)?.hasVote ?? true} />;
+  if (isTaken(state, turn)) return <LastPick state={state} hasVote={modeOf(config, state.settings.mode)?.hasVote ?? true} />;
 
   // In a Team duel, a teammate's suggestion to the picker, which everyone sees.
   const { suggestion } = turn;
@@ -92,7 +94,10 @@ export function TurnPanel({ state, turn, character, myId, heading }: TurnPanelPr
         >
           {isMine ? 'Your turn' : `${username} is picking`}
         </h2>
-        <p className={`mt-1 text-[14px] leading-tight tablet:text-[16px] tablet:max-desktop:mt-2 tablet:max-desktop:text-[18px] tablet:max-desktop:[@container(height<300px)]:line-clamp-2 tablet:max-desktop:[@container(height<300px)]:text-[16px] tablet:max-desktop:[@container(height<180px)]:line-clamp-1 short:mt-0.5 short:text-[14px] desktop:min-h-[2lh] max-tablet:[@media(height<720px)]:line-clamp-2 ${isLong ? 'short:line-clamp-1' : 'short:line-clamp-2'}`}>{describe()}</p>
+        <p className={`mt-1 text-[14px] leading-tight tablet:text-[16px] tablet:max-desktop:mt-2 tablet:max-desktop:text-[18px] tablet:max-desktop:[@container(height<300px)]:line-clamp-2 tablet:max-desktop:[@container(height<300px)]:text-[16px] tablet:max-desktop:[@container(height<180px)]:line-clamp-1 short:mt-0.5 short:text-[14px] desktop:min-h-[2lh] max-tablet:[@media(height<720px)]:line-clamp-2 ${isLong ? 'short:line-clamp-1' : 'short:line-clamp-2'}`}>
+          <WinNotice state={state} />
+          {describe()}
+        </p>
       </div>
       <div className="mt-1.5 flex flex-wrap items-end justify-between gap-x-4 short:mt-0.5 desktop:mt-3">
         {/* Without a connection, the page can't know the time. A short phone has no room for the words. */}

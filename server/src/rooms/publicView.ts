@@ -74,8 +74,9 @@ function viewVote(vote: Vote, match: Match, now: number): RoomState['vote'] {
   return { isOpen: false, counts: counts.map(({ playerId, votes }) => ({ playerId, votes })), verdict };
 }
 
-const copySettings = ({ mode, maxPlayers, turnSeconds, animeCategories }: RoomSettings): RoomSettings => ({
+const copySettings = ({ mode, howToWin, maxPlayers, turnSeconds, animeCategories }: RoomSettings): RoomSettings => ({
   mode,
+  howToWin,
   maxPlayers,
   turnSeconds,
   animeCategories: [...animeCategories],

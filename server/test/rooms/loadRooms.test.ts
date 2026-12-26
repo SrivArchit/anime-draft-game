@@ -65,7 +65,7 @@ function setUp(t: TestContext) {
   }
 
   /** Plays on a server of its own, with Naruto characters only. */
-  async function playMatch(playerCount: number, picks: number, { isVoteKept = false } = {}) {
+  async function playMatch(playerCount: number, picks: number, { isVoteKept = false, howToWin = 'highest-score' } = {}) {
     const { service } = await startServer();
     const host = service.createRoom({ username: 'Player 1' });
     assert.ok(host.ok);
@@ -76,7 +76,7 @@ function setUp(t: TestContext) {
       assert.ok(guest.ok);
       sessions.push(guest.session);
     }
-    service.updateSettings(host.session, { animeCategories: ['naruto'] });
+    service.updateSettings(host.session, { animeCategories: ['naruto'], howToWin });
     assert.deepEqual(service.startGame(host.session), { ok: true });
     for (let done = 0; done < picks; done += 1) pick(service, room);
     // A match played to the end has its vote first. Everyone votes for the first seat, which ends it.
@@ -395,7 +395,7 @@ test('the ready list and the rematch settings survive a restart', async (t) => {
   assert.ok(host && rin && sora);
   assert.deepEqual(service.setRematchReady(rin, { ready: true }), { ok: true });
   assert.deepEqual(service.setRematchReady(sora, { ready: true }), { ok: true });
-  assert.deepEqual(service.updateSettings(host, { turnSeconds: 20 }), { ok: true });
+  assert.deepEqual(service.updateSettings(host, { turnSeconds: 20, howToWin: 'lowest-score' }), { ok: true });
   await nextTick();
   const before = findSaved();
   assert.ok(before);
@@ -404,7 +404,7 @@ test('the ready list and the rematch settings survive a restart', async (t) => {
   const restarted = await startServer();
   const loaded = firstOf(restarted.rooms);
   assert.deepEqual(loaded.rematch?.readyIds, [rin.playerId, sora.playerId]);
-  assert.deepEqual(loaded.rematch?.settings, { mode: 'normal', maxPlayers: 4, turnSeconds: 20, animeCategories: ['naruto'] });
+  assert.deepEqual(loaded.rematch?.settings, { mode: 'normal', howToWin: 'lowest-score', maxPlayers: 4, turnSeconds: 20, animeCategories: ['naruto'] });
   assert.deepEqual(loaded.settings, room.settings); // the finished match's own
   // Everyone gets the results page's 2 minutes to return.
   for (const player of buildRoomState(loaded, attributes, restarted.clock.now).players) {
@@ -474,6 +474,34 @@ test('a match saved before there were modes loads as Normal, with no teams', asy
   ]);
   assert.deepEqual(loaded.match?.results, room.match?.results);
   assert.equal(loaded.match?.results?.teams, null);
+});
+
+test('a match saved before there were ways to win loads as Highest score', async (t) => {
+  const { startServer, playMatch, documents } = setUp(t);
+  const { gameId, room } = await playMatch(2, 2 * attributes.length); // finished, with the rematch offered
+  const document = documents.get(gameId) as unknown as SavedMatch;
+  assert.ok(document.rematch);
+  Reflect.deleteProperty(document.settings, 'howToWin');
+  Reflect.deleteProperty(document.rematch.settings, 'howToWin');
+
+  const { rooms } = await startServer();
+  const loaded = firstOf(rooms);
+  assert.equal(loaded.settings.howToWin, 'highest-score');
+  assert.equal(loaded.rematch?.settings.howToWin, 'highest-score');
+  assert.equal(loaded.match?.howToWin, 'highest-score');
+  assert.deepEqual(loaded.match?.results, room.match?.results);
+});
+
+test('a live match keeps its way to win through a restart', async (t) => {
+  const { startServer, playMatch, documents } = setUp(t);
+  const { gameId } = await playMatch(2, 3, { howToWin: 'lowest-score' }); // three picks in
+  assert.equal((documents.get(gameId) as unknown as SavedMatch).settings.howToWin, 'lowest-score');
+
+  const { rooms } = await startServer();
+  const loaded = firstOf(rooms);
+  assert.equal(loaded.settings.howToWin, 'lowest-score');
+  assert.equal(loaded.match?.howToWin, 'lowest-score');
+  assert.equal(loaded.match?.status, 'in_progress');
 });
 
 test('a live turn saved before there were suggestions loads without one', async (t) => {
