@@ -73,12 +73,14 @@ const expectedInFirst = {
     // (60 - 50) x 20 and (70 - 50) x 10 are both 200, so strength wins as the one listed first.
     bestAttribute: 'strength',
     weakestAttribute: 'iq', // (30 - 50) x 15 = -300
+    roundsWon: null, // no Clash
   },
   rin: {
     rank: 1,
     score: 45 * 20 + 90 * 10 + 20 * 10 + 80 * 15 + 50 * 10 + 60 * 15 + 35 * 10 + 75 * 10,
     bestAttribute: 'abilities', // (80 - 50) x 15 = 450, and speed is (90 - 50) x 10 = 400
     weakestAttribute: 'durability', // (20 - 50) x 10 = -300
+    roundsWon: null, // no Clash
   },
 };
 
@@ -88,6 +90,7 @@ const expectedInSecond = {
     score: 90 * 5 + 30 * 15 + 80 * 20 + 50 * 10 + 65 * 15 + 75 * 10 + 20 * 5 + 45 * 20,
     bestAttribute: 'durability', // (80 - 50) x 20 = 600
     weakestAttribute: 'speed', // (30 - 50) x 15 = -300
+    roundsWon: null, // no Clash
   },
   rin: {
     rank: 2,
@@ -95,6 +98,7 @@ const expectedInSecond = {
     bestAttribute: 'support', // (85 - 50) x 15 = 525
     // (30 - 50) x 20 and (10 - 50) x 10 are both -400, so durability is the one listed first.
     weakestAttribute: 'durability',
+    roundsWon: null, // no Clash
   },
 };
 

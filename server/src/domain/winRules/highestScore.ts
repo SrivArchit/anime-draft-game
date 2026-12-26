@@ -9,6 +9,7 @@ export const highestScore: WinRule = {
   description: 'The highest score wins.',
   notice: null,
   hasVote: true,
+  hasClash: false,
   beats: (a, b) => a.score > b.score,
   bestPick: 'raised-most',
 };

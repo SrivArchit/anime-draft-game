@@ -99,6 +99,7 @@ const withoutTimes = (state: RoomState) => ({
   ...state,
   players: state.players.map((player) => ({ ...player, graceRemainingMs: player.graceRemainingMs === null ? null : 0 })),
   turn: state.turn && { ...state.turn, remainingMs: 0 },
+  clash: state.clash && { ...state.clash, remainingMs: 0 },
 });
 
 /**

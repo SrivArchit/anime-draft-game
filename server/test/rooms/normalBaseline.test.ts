@@ -73,6 +73,12 @@ function withoutNewFields(state: Json): Json {
     takeOut(copy.turn, 'suggestedCard', null);
   }
   if (copy.results) takeOut(copy.results, 'teams', null);
+  // A Clash comes only with its own way to win.
+  takeOut(copy, 'clash', null);
+  if (copy.results) {
+    takeOut(copy.results, 'rounds', null);
+    for (const entry of copy.results.ranking as Json[]) takeOut(entry, 'roundsWon', null);
+  }
   if (copy.rematch) {
     takeOut(copy.rematch.settings, 'mode', 'normal');
     takeOut(copy.rematch.settings, 'howToWin', 'highest-score');

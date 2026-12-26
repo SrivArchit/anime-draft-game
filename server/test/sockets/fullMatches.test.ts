@@ -37,7 +37,14 @@ async function visitAll({ visit }: World, current: CharacterCatalogue = catalogu
   const [health, config, showcase] = pages.map(({ body }) => body);
   assert.deepEqual(JSON.parse(health ?? ''), { status: 'ok', database: 'connected', characters: current.characters.length });
   assert.deepEqual(JSON.parse(config ?? ''), {
-    attributes: realAttributes.map(({ key, name, description, kanji, short }) => ({ key, name, description, kanji, short })),
+    attributes: realAttributes.map(({ key, name, description, kanji, short }) => ({
+      key,
+      name,
+      description,
+      kanji,
+      short,
+      clashNote: key === 'trashBin' ? 'The more useless character wins this round.' : null,
+    })),
     animeCategories: current.categories,
     modes: [
       {
@@ -79,7 +86,22 @@ async function visitAll({ visit }: World, current: CharacterCatalogue = catalogu
     ],
     winRules: [
       { key: 'highest-score', name: 'Highest score', description: 'The highest score wins.', notice: null },
+      {
+        key: 'clash',
+        name: 'Clash',
+        description: 'After the last pick, the attributes fight one by one. Most rounds won wins.',
+        notice: 'Clash after the last pick',
+      },
       { key: 'lowest-score', name: 'Lowest score', description: 'The worst build wins: the lowest score wins.', notice: 'Lowest score wins' },
+    ],
+    // Only the names: the gaps that decide them stay on the server.
+    clashLabels: [
+      { key: 'neg', name: 'Neg diff', phrase: 'Not even close' },
+      { key: 'low', name: 'Low diff', phrase: 'Easy win' },
+      { key: 'mid', name: 'Mid diff', phrase: 'Solid win' },
+      { key: 'high', name: 'High diff', phrase: 'Tough fight' },
+      { key: 'extreme', name: 'Extreme diff', phrase: 'Close call' },
+      { key: 'even', name: 'Dead even', phrase: 'No point' },
     ],
     lobbyOptions,
     reconnectSeconds: timing.graceMs / 1_000,
@@ -342,7 +364,7 @@ function checkSavedNumbers(world: World, table: Table, results: object | null): 
     assert.deepEqual([rating, ratingVersion], [original?.ratings[attributeKey], original?.ratingVersion]);
     assert.ok(rating > 100);
   }
-  const asSaved = { endReason: saved.endReason, winnerIds: saved.winnerIds, ranking: saved.results, teams: saved.teamResults };
+  const asSaved = { endReason: saved.endReason, winnerIds: saved.winnerIds, ranking: saved.results, teams: saved.teamResults, rounds: saved.clashRounds };
   assert.deepEqual(asSaved, results);
   // Above this, a normal number can't hold every whole number exactly.
   for (const { score } of saved.results) assert.ok(Number.isSafeInteger(score));
@@ -380,6 +402,7 @@ socketTest('match D: the host clicks nine anime in a second, and a Leave halfway
     winnerIds: [winner],
     ranking: [withoutScore(winner, 1), withoutScore(loser, null)],
     teams: null,
+    rounds: null,
   });
   await checkPicks(table);
   checkMessages(table);

@@ -5,19 +5,21 @@
 
 import type { RoomSettings, RoomState } from '@anime-draft/shared';
 import { timing, type Attribute } from '../config/game.ts';
+import { clashSides, countRoundsWon, type Clash } from '../domain/clash.ts';
 import { unfilledAttributes, type DraftCharacter, type Match, type MatchPlayer, type Turn } from '../domain/match.ts';
 import { modeOf, rematchModes } from '../domain/modes/index.ts';
 import { countVotes, type Vote } from '../domain/vote.ts';
 import type { Rematch, Room } from './room.ts';
 
 export function buildRoomState(room: Room, lobbyAttributes: Attribute[], now: number): RoomState {
-  const { match, settings, rematch, vote } = room;
-  // Until the vote is over, nobody gets a score, a rank, the winner or a best or weakest pick.
+  const { match, settings, rematch, vote, clash } = room;
+  // Until the vote or the Clash is over, nobody gets a score, a rank, the winner or a best or weakest pick.
   const isVoting = vote !== null && vote.endedAt === null;
+  const isClashing = clash !== null && clash.endedAt === null;
   return {
     version: room.version,
     roomCode: room.roomCode,
-    status: isVoting ? 'voting' : (match?.status ?? 'lobby'),
+    status: isVoting ? 'voting' : isClashing ? 'clash' : (match?.status ?? 'lobby'),
     matchNumber: room.matchNumber,
     hostId: room.hostId,
     settings: copySettings(settings),
@@ -47,9 +49,35 @@ export function buildRoomState(room: Room, lobbyAttributes: Attribute[], now: nu
       },
       source,
     })),
-    results: match?.results && !isVoting ? viewResults(match.results) : null,
+    results: match?.results && !isVoting && !isClashing ? viewResults(match.results) : null,
     rematch: rematch && viewRematch(rematch),
     vote: match && vote ? viewVote(vote, match, now) : null,
+    clash: match && clash && isClashing ? viewClash(clash, match, now) : null,
+  };
+}
+
+/**
+ * The Clash's round on show, and the rounds before it. A round's winner and label only once
+ * its look is over, and never a later round: their order is chosen so that the result stays
+ * open, so even the next attribute would say too much.
+ */
+function viewClash(clash: Clash, match: Match, now: number): RoomState['clash'] {
+  const rounds = match.results?.rounds;
+  const current = rounds?.[clash.round];
+  if (!rounds || !current) throw new Error('A Clash needs its rounds.');
+  const shown = rounds.slice(0, clash.phase === 'result' ? clash.round + 1 : clash.round);
+  const copyRound = ({ attributeKey, wonBy, label }: (typeof rounds)[number]) => ({ attributeKey, wonBy: [...wonBy], label });
+  return {
+    round: clash.round + 1,
+    roundCount: rounds.length,
+    phase: clash.phase,
+    remainingMs: Math.max(0, clash.phaseEndsAt - now),
+    attributeKey: current.attributeKey,
+    wonBy: clash.phase === 'result' ? [...current.wonBy] : null,
+    label: clash.phase === 'result' ? current.label : null,
+    past: rounds.slice(0, clash.round).map(copyRound),
+    points: clashSides(match).map(({ playerIds, builderId }) => ({ playerIds: [...playerIds], points: countRoundsWon(shown, builderId) })),
+    skippedIds: [...clash.skippedIds],
   };
 }
 
@@ -137,23 +165,26 @@ function viewLook(match: Match, now: number): RoomState['look'] {
   return { remainingMs: Math.max(0, match.lookEndsAt - now), starterId: starter.playerId };
 }
 
-const viewResults = ({ endReason, winnerIds, ranking, teams }: NonNullable<Match['results']>): RoomState['results'] => ({
+const viewResults = ({ endReason, winnerIds, ranking, teams, rounds }: NonNullable<Match['results']>): RoomState['results'] => ({
   endReason,
   winnerIds: [...winnerIds],
-  ranking: ranking.map(({ playerId, rank, score, bestAttribute, weakestAttribute }) => ({
+  ranking: ranking.map(({ playerId, rank, score, bestAttribute, weakestAttribute, roundsWon }) => ({
     playerId,
     rank,
     score,
     bestAttribute,
     weakestAttribute,
+    roundsWon,
   })),
   teams:
-    teams?.map(({ team, playerIds, rank, score, bestAttribute, weakestAttribute }) => ({
+    teams?.map(({ team, playerIds, rank, score, bestAttribute, weakestAttribute, roundsWon }) => ({
       team,
       playerIds: [...playerIds],
       rank,
       score,
       bestAttribute,
       weakestAttribute,
+      roundsWon,
     })) ?? null,
+  rounds: rounds?.map(({ attributeKey, wonBy, label }) => ({ attributeKey, wonBy: [...wonBy], label })) ?? null,
 });

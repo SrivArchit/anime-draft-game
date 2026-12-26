@@ -4,8 +4,8 @@
 
 import type { WinRuleKey } from '../match.ts';
 
-/** What a way of winning compares between two builds. */
-export type Standing = { score: number };
+/** What a way of winning compares between two builds. roundsWon is null without a Clash. */
+export type Standing = { score: number; roundsWon: number | null };
 
 export type WinRule = {
   key: WinRuleKey;
@@ -16,6 +16,8 @@ export type WinRule = {
   notice: string | null;
   /** Whether a mode that has the friends' vote holds it with this way of winning. */
   hasVote: boolean;
+  /** Whether the attributes are fought one by one after the last pick. See domain/clash.ts. */
+  hasClash: boolean;
   /** Whether a beats b. Equal standings beat neither, so they share a rank. */
   beats: (a: Standing, b: Standing) => boolean;
   /**

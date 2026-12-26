@@ -2,6 +2,7 @@ import { ConnectionStatus } from './components/ConnectionStatus.tsx';
 import { OtherRoom } from './components/OtherRoom.tsx';
 import { SoundButton } from './components/SoundButton.tsx';
 import { useShownRoom } from './components/useShownRoom.ts';
+import { ClashPage } from './pages/ClashPage.tsx';
 import { DraftPage } from './pages/DraftPage.tsx';
 import { LobbyPage } from './pages/LobbyPage.tsx';
 import { MegaDraftPage } from './pages/MegaDraftPage.tsx';
@@ -51,6 +52,7 @@ function CurrentPage({ state, hasJustEnded }: ReturnType<typeof useShownRoom>) {
   if (state.status === 'in_progress' && state.openCards) return <MegaDraftPage state={state} myId={session.playerId} />;
   if (state.turn) return <DraftPage state={state} turn={state.turn} myId={session.playerId} />;
   if (state.vote?.isOpen) return <VotePage state={state} vote={state.vote} myId={session.playerId} />;
+  if (state.clash) return <ClashPage state={state} clash={state.clash} myId={session.playerId} />;
   if (!state.results) return null; // the server always sends them with a match that is over
   return <ResultsPage state={state} results={state.results} myId={session.playerId} hasJustEnded={hasJustEnded} />;
 }

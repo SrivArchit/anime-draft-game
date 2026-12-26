@@ -1,7 +1,8 @@
 // Scores, and the best and weakest pick of a build. Every mode scores the same way.
 // Everything here uses whole numbers, so equal scores are exactly equal.
 
-import { picksOf, type Match, type MatchPlayer, type RankingEntry } from './match.ts';
+import { countRoundsWon, fightRounds } from './clash.ts';
+import { picksOf, type ClashRound, type Match, type MatchPlayer, type RankingEntry } from './match.ts';
 import { winRuleOf } from './winRules/index.ts';
 
 export const unscoredEntry = (playerId: string, rank: number | null): RankingEntry => ({
@@ -10,22 +11,27 @@ export const unscoredEntry = (playerId: string, rank: number | null): RankingEnt
   score: null,
   bestAttribute: null,
   weakestAttribute: null,
+  roundsWon: null,
 });
 
-/**
- * Best first, by the match's way of winning. Equal scores share a rank and the next rank
- * is skipped: 1, 1, 3.
- */
-export function rankByScore(match: Match, players: MatchPlayer[]): RankingEntry[] {
-  const { beats } = winRuleOf(match.howToWin);
-  const scored = players.map(({ playerId }) => ({ playerId, score: scoreOf(match, playerId) }));
-  scored.sort((a, b) => (beats(b, a) ? 1 : beats(a, b) ? -1 : 0)); // equal scores stay in seat order
+/** A Clash's rounds, in the order of the attributes, or null when the way to win has none. Only for a match played to the end. */
+export const clashRoundsOf = (match: Match): ClashRound[] | null => (winRuleOf(match.howToWin).hasClash ? fightRounds(match) : null);
 
-  return scored.map(({ playerId, score }) => ({
-    playerId,
-    rank: 1 + scored.filter((other) => beats(other, { score })).length,
-    score,
-    ...findBestAndWeakest(match, playerId),
+/**
+ * Best first, by the match's way of winning: by score, or after a Clash by rounds won and
+ * then score. Equal standings share a rank and the next rank is skipped: 1, 1, 3.
+ */
+export function rankByScore(match: Match, players: MatchPlayer[], rounds: ClashRound[] | null): RankingEntry[] {
+  const { beats } = winRuleOf(match.howToWin);
+  const scored = players.map(({ playerId }) => ({ playerId, score: scoreOf(match, playerId), roundsWon: rounds && countRoundsWon(rounds, playerId) }));
+  scored.sort((a, b) => (beats(b, a) ? 1 : beats(a, b) ? -1 : 0)); // equal standings stay in seat order
+
+  return scored.map((standing) => ({
+    playerId: standing.playerId,
+    rank: 1 + scored.filter((other) => beats(other, standing)).length,
+    score: standing.score,
+    ...findBestAndWeakest(match, standing.playerId),
+    roundsWon: standing.roundsWon,
   }));
 }
 

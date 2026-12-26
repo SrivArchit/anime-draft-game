@@ -1,8 +1,8 @@
 // Rooms for the screenshots, one for each thing a page can show. The names are the
 // longest that can happen, and every room has to pass the server's own check.
 
-import { roomStateSchema, type PublicConfig, type RoomState, type SessionEnded, type Showcase } from '@anime-draft/shared';
-import { attributes as realAttributes, lobbyOptions, timing } from '../../server/src/config/game.ts';
+import { roomStateSchema, type ClashLabelKey, type ClashRound, type PublicConfig, type RoomState, type SessionEnded, type Showcase } from '@anime-draft/shared';
+import { clashLabels, attributes as realAttributes, lobbyOptions, timing } from '../../server/src/config/game.ts';
 import { modes } from '../../server/src/domain/modes/index.ts';
 import { winRules } from '../../server/src/domain/winRules/index.ts';
 import { findVerdict } from '../../server/src/domain/vote.ts';
@@ -28,7 +28,8 @@ export type Screen = {
     | 'choose a player'
     | 'change the rematch'
     | 'flag a card'
-    | 'open a card';
+    | 'open a card'
+    | 'see the rounds';
 };
 
 export const roomCode = 'K7MPQ2';
@@ -40,7 +41,7 @@ const usernames = ['Archit', 'Kabir', 'WWWWWWWWWWWWWWWW', 'Mei'];
 
 /** The first `count` of the real attributes. */
 export function makeConfig(count: number): PublicConfig {
-  const real = realAttributes.map(({ key, name, description, kanji, short }) => ({ key, name, description, kanji, short }));
+  const real = realAttributes.map(({ key, name, description, kanji, short, clashNote }) => ({ key, name, description, kanji, short, clashNote: clashNote ?? null }));
   const anime = [
     ...['Naruto', 'One Piece', 'Bleach', 'Attack on Titan', 'Hunter x Hunter', 'Dragon Ball', 'Jujutsu Kaisen'],
     ...['Demon Slayer', 'Solo Leveling', 'Fullmetal Alchemist', 'My Hero Academia', 'One Punch Man', 'Special Mentions'],
@@ -62,6 +63,7 @@ export function makeConfig(count: number): PublicConfig {
       lookSeconds: cards.from === 'open' ? cards.lookSeconds : null,
     })),
     winRules: winRules.map(({ key, name, description, notice }) => ({ key, name, description, notice })),
+    clashLabels: clashLabels.map(({ key, name, phrase }) => ({ key, name, phrase })),
     lobbyOptions,
     reconnectSeconds: timing.graceMs / 1_000,
     rematchSeatSeconds: timing.resultsSeatMs / 1_000,
@@ -156,6 +158,7 @@ export function makeScreens(count: number): Screen[] {
     results: null,
     rematch: null,
     vote: null,
+    clash: null,
   };
 
   const lobby = (changes: Partial<RoomState> = {}): RoomState => ({ ...base, players: players.slice(0, 3), ...changes });
@@ -184,8 +187,9 @@ export function makeScreens(count: number): Screen[] {
       score: [7342, 7018, 7002, 6895][index] ?? 0,
       bestAttribute: keys[6] ?? null,
       weakestAttribute: keys[2] ?? null,
+      roundsWon: null,
     }));
-    const state = { endReason: 'completed' as const, winnerIds: [me], ranking, teams: null, ...changes };
+    const state = { endReason: 'completed' as const, winnerIds: [me], ranking, teams: null, rounds: null, ...changes };
     const isAbandoned = state.endReason === 'abandoned';
     // Only a match played to the end has a vote.
     const counts = players.map(({ playerId }, index) => ({ playerId, votes: [2, 1, 1, 0][index] ?? 0 }));
@@ -222,7 +226,7 @@ export function makeScreens(count: number): Screen[] {
   const lowest = { ...base.settings, howToWin: 'lowest-score' as const };
   const lowestResults: RoomState = (() => {
     const scores = [6895, 7002, 7018, 7342];
-    const ranking = players.map(({ playerId }, index) => ({ playerId, rank: index + 1, score: scores[index] ?? 0, bestAttribute: keys[2] ?? null, weakestAttribute: keys[6] ?? null }));
+    const ranking = players.map(({ playerId }, index) => ({ playerId, rank: index + 1, score: scores[index] ?? 0, bestAttribute: keys[2] ?? null, weakestAttribute: keys[6] ?? null, roundsWon: null }));
     const state = results({ ranking });
     return { ...state, settings: lowest, rematch: state.rematch && { ...state.rematch, settings: lowest } };
   })();
@@ -237,7 +241,7 @@ export function makeScreens(count: number): Screen[] {
       return { isOpen: false, counts, verdict: findVerdict(counts, [me]) };
     })(),
   });
-  const noScore = { score: null, bestAttribute: null, weakestAttribute: null };
+  const noScore = { score: null, bestAttribute: null, weakestAttribute: null, roundsWon: null };
   const lost = (id: string, changes: Partial<RoomState['players'][number]>) =>
     players.map((player) => (player.playerId === id ? { ...player, ...changes } : player));
   const [kabir = '', long = '', mei = ''] = friends;
@@ -293,11 +297,11 @@ export function makeScreens(count: number): Screen[] {
     next: Partial<NonNullable<RoomState['rematch']>> = {},
   ): RoomState {
     const teams = [
-      { team: 1 as const, playerIds: [me, kabir], rank: 1, score: 7342, bestAttribute: keys[6] ?? null, weakestAttribute: keys[2] ?? null },
-      { team: 2 as const, playerIds: [long, mei], rank: 2, score: 7018, bestAttribute: keys[1] ?? null, weakestAttribute: keys[4] ?? null },
+      { team: 1 as const, playerIds: [me, kabir], rank: 1, score: 7342, bestAttribute: keys[6] ?? null, weakestAttribute: keys[2] ?? null, roundsWon: null },
+      { team: 2 as const, playerIds: [long, mei], rank: 2, score: 7018, bestAttribute: keys[1] ?? null, weakestAttribute: keys[4] ?? null, roundsWon: null },
     ];
     const ranking = teams.flatMap(({ playerIds, team, ...entry }) => playerIds.map((playerId) => ({ playerId, ...entry })));
-    const results = { endReason: 'completed' as const, winnerIds: [me, kabir], ranking, teams, ...changes };
+    const results = { endReason: 'completed' as const, winnerIds: [me, kabir], ranking, teams, rounds: null, ...changes };
     return {
       ...duel,
       status: 'finished',
@@ -364,10 +368,11 @@ export function makeScreens(count: number): Screen[] {
       endReason: 'completed',
       winnerIds: [me],
       ranking: [
-        { playerId: me, rank: 1, score: 7342, bestAttribute: keys[6] ?? null, weakestAttribute: keys[2] ?? null },
-        { playerId: kabir, rank: 2, score: 7018, bestAttribute: keys[1] ?? null, weakestAttribute: keys[4] ?? null },
+        { playerId: me, rank: 1, score: 7342, bestAttribute: keys[6] ?? null, weakestAttribute: keys[2] ?? null, roundsWon: null },
+        { playerId: kabir, rank: 2, score: 7018, bestAttribute: keys[1] ?? null, weakestAttribute: keys[4] ?? null, roundsWon: null },
       ],
       teams: null,
+      rounds: null,
     },
     rematch: { readyIds: [kabir], settings: megaSettings, modes: ['mega-draft', 'normal'], teams: null },
   };
@@ -386,6 +391,80 @@ export function makeScreens(count: number): Screen[] {
   }
   /** The other team has left the results page, so a rematch can only be 1 against 1. */
   const otherTeamLeft = teamPlayers.map((player) => (player.team === 2 ? { ...player, connection: 'offline' as const } : player));
+
+  // --- How to win: Clash -------------------------------------------------------------
+  const clashSettings = { ...base.settings, howToWin: 'clash' as const };
+  /** The order the rounds are fought in, not the order of the attributes, so that a picture shows the difference. */
+  const clashOrder = [...keys].reverse();
+  const labelCycle: ClashLabelKey[] = ['mid', 'neg', 'even', 'low', 'extreme', 'high', 'neg', 'mid', 'low', 'extreme'];
+  /** Every round: the sides win in turn, except where the label is Dead even. */
+  const fought = (sides: string[][]): ClashRound[] =>
+    clashOrder.map((attributeKey, index) => {
+      const label = labelCycle[index % labelCycle.length]!;
+      return { attributeKey, wonBy: label === 'even' ? [] : [...sides[index % sides.length]!], label };
+    });
+  const pointsOf = (rounds: ClashRound[], playerIds: string[]) => rounds.filter(({ wonBy }) => wonBy.includes(playerIds[0]!)).length;
+  /** The Clash of this finished room, at this round (from 1). */
+  function clashing(room: RoomState, sides: string[][], round: number, phase: 'look' | 'result', skippedIds: string[] = []): RoomState {
+    const rounds = fought(sides);
+    const current = rounds[round - 1]!;
+    const shown = rounds.slice(0, phase === 'result' ? round : round - 1);
+    return {
+      ...room,
+      status: 'clash',
+      settings: { ...room.settings, howToWin: 'clash' },
+      turn: null,
+      results: null,
+      rematch: null,
+      vote: null,
+      clash: {
+        round,
+        roundCount: rounds.length,
+        phase,
+        remainingMs: phase === 'look' ? 1_400 : 1_600,
+        attributeKey: current.attributeKey,
+        wonBy: phase === 'result' ? current.wonBy : null,
+        label: phase === 'result' ? current.label : null,
+        past: rounds.slice(0, round - 1),
+        points: sides.map((playerIds) => ({ playerIds, points: pointsOf(shown, playerIds) })),
+        skippedIds,
+      },
+    };
+  }
+  /** The results after that Clash: most rounds won first, then the higher score. */
+  function clashResults(room: RoomState, sides: string[][], scores: number[]): RoomState {
+    const rounds = fought(sides);
+    const standings = sides.map((playerIds, index) => ({ playerIds, roundsWon: pointsOf(rounds, playerIds), score: scores[index] ?? 0 }));
+    const beats = (a: (typeof standings)[number], b: (typeof standings)[number]) => a.roundsWon > b.roundsWon || (a.roundsWon === b.roundsWon && a.score > b.score);
+    const ranked = standings
+      .map((side, index) => ({ ...side, rank: 1 + standings.filter((other) => beats(other, side)).length, bestAttribute: keys[(index + 6) % count] ?? null, weakestAttribute: keys[(index + 2) % count] ?? null }))
+      .sort((a, b) => a.rank - b.rank);
+    const isTeams = room.players.some(({ team }) => team !== null);
+    const ranking = ranked.flatMap(({ playerIds, rank, score, roundsWon, bestAttribute, weakestAttribute }) =>
+      playerIds.map((playerId) => ({ playerId, rank, score, roundsWon, bestAttribute, weakestAttribute })),
+    );
+    const teams = isTeams ? ranked.map(({ playerIds, rank, score, roundsWon, bestAttribute, weakestAttribute }) => ({ team: room.players.find(({ playerId }) => playerId === playerIds[0])?.team ?? 1, playerIds, rank, score, roundsWon, bestAttribute, weakestAttribute })) : null;
+    const settings = { ...room.settings, howToWin: 'clash' as const };
+    return {
+      ...room,
+      status: 'finished',
+      settings,
+      turn: null,
+      clash: null,
+      vote: null,
+      results: { endReason: 'completed', winnerIds: ranking.filter(({ rank }) => rank === 1).map(({ playerId }) => playerId), ranking, teams: teams as NonNullable<RoomState['results']>['teams'], rounds },
+      rematch: { readyIds: [], settings, modes: isTeams ? ['team-duel', 'normal'] : ['normal'], teams: isTeams ? nextTeams : null },
+    };
+  }
+  const solo = (ids: string[]) => ids.map((id) => [id]);
+  const fourDone: RoomState = { ...base, status: 'finished', settings: clashSettings, selections: picks(count) };
+  const twoDone: RoomState = { ...fourDone, players: both, selections: picks(count).filter(isInBoth) };
+  const duelDone: RoomState = { ...duel, status: 'finished', settings: { ...duelSettings, howToWin: 'clash' }, selections: duelPicks(2 * count) };
+  const teamSides = [
+    [me, kabir],
+    [long, mei],
+  ];
+  const trashRound = clashOrder.indexOf('trashBin') + 1;
 
   const screens: Screen[] = [
     { name: 'landing', everyCount: true },
@@ -565,6 +644,22 @@ export function makeScreens(count: number): Screen[] {
       state: megaTeamResults({ players: otherTeamLeft }, { modes: ['mega-draft', 'normal'], teams: nextTeams.filter(({ team }) => team === 1) }),
       then: 'change the rematch',
     },
+    // --- How to win: Clash. Rounds 2, 3 and 5 are a Neg diff, Dead even and an Extreme diff. ---
+    { name: 'lobby-clash-host', myId: me, state: lobby({ settings: clashSettings }) },
+    { name: 'draft-clash-your-turn', myId: me, state: draft(me, 11_900, { settings: clashSettings }) },
+    { name: 'clash-look', everyCount: true, myId: me, state: clashing(fourDone, solo([me, kabir, long, mei]), 4, 'look') },
+    { name: 'clash-two-look', myId: me, state: clashing(twoDone, solo([me, kabir]), 1, 'look') },
+    { name: 'clash-neg', everyCount: true, myId: me, state: clashing(twoDone, solo([me, kabir]), 2, 'result') },
+    { name: 'clash-even', myId: me, state: clashing(twoDone, solo([me, kabir]), 3, 'result') },
+    { name: 'clash-extreme', myId: me, state: clashing(fourDone, solo([me, kabir, long, mei]), 5, 'result') },
+    { name: 'clash-trash-bin', myId: me, state: clashing(twoDone, solo([me, kabir]), trashRound, 'look') },
+    { name: 'clash-skipped', myId: me, state: clashing(fourDone, solo([me, kabir, long, mei]), 6, 'result', [me, long]) },
+    { name: 'clash-team', myId: me, state: clashing(duelDone, teamSides, 4, 'result') },
+    { name: 'clash-last-round', myId: kabir, state: clashing(twoDone, solo([me, kabir]), count, 'result') },
+    { name: 'results-clash', everyCount: true, myId: me, state: clashResults(fourDone, solo([me, kabir, long, mei]), [7342, 7018, 7002, 6895]) },
+    { name: 'results-clash-two', myId: kabir, state: clashResults(twoDone, solo([me, kabir]), [6895, 7342]) },
+    { name: 'results-clash-team', myId: me, state: clashResults(duelDone, teamSides, [7018, 7342]) },
+    { name: 'results-clash-rounds', myId: me, state: clashResults(fourDone, solo([me, kabir, long, mei]), [7342, 7018, 7002, 6895]), then: 'see the rounds' },
     // --- How to win: Lowest score. The results put the lowest score first. ---
     { name: 'lobby-lowest-host', myId: me, state: lobby({ settings: lowest }) },
     { name: 'lobby-lowest-guest', myId: kabir, state: lobby({ settings: lowest }) },

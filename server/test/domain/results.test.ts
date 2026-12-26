@@ -96,6 +96,7 @@ test('forfeited players come last, with no rank or score', () => {
     score: null,
     bestAttribute: null,
     weakestAttribute: null,
+    roundsWon: null,
   });
 });
 
@@ -104,7 +105,7 @@ test('a walkover winner has no score or pick labels, even with a full profile', 
   for (const key of ['strength', 'strength', 'speed', 'speed', 'iq']) pick(match, key); // a is full
   leaveMatch(match, 'b', startTime, first);
 
-  const nothing = { score: null, bestAttribute: null, weakestAttribute: null };
+  const nothing = { score: null, bestAttribute: null, weakestAttribute: null, roundsWon: null };
   assert.deepEqual(match.results, {
     endReason: 'walkover',
     winnerIds: ['a'],
@@ -113,6 +114,7 @@ test('a walkover winner has no score or pick labels, even with a full profile', 
       { playerId: 'b', rank: null, ...nothing },
     ],
     teams: null,
+    rounds: null,
   });
 });
 

@@ -13,7 +13,12 @@ export type Attribute = {
  * The kanji is only decoration, and the short label stands in for the name where it can't
  * fit, such as above the vote's pictures on a phone. Matches don't use or save either.
  */
-export type ConfiguredAttribute = Attribute & { kanji: string; short: string };
+export type ConfiguredAttribute = Attribute & {
+  kanji: string;
+  short: string;
+  /** Said during this attribute's Clash round, where the highest rating wins it. */
+  clashNote?: string;
+};
 
 // The weights are equal until the real ratings are filled in.
 // If this repository becomes public, move the final weights out of this file.
@@ -29,7 +34,7 @@ export const attributes: ConfiguredAttribute[] = [
   { key: 'combatSkills', name: 'Combat Skills', kanji: '武', short: 'CMB', weight: 10, description: 'Fighting technique' },
   { key: 'abilities', name: 'Abilities', kanji: '技', short: 'ABL', weight: 10, description: 'Special techniques' },
   { key: 'support', name: 'Support', kanji: '援', short: 'SUP', weight: 10, description: 'Healing and teamwork' },
-  { key: 'trashBin', name: 'Trash Bin', kanji: '敗', short: 'TRB', weight: 10, description: 'How often they lose' },
+  { key: 'trashBin', name: 'Trash Bin', kanji: '敗', short: 'TRB', weight: 10, description: 'How often they lose', clashNote: 'The more useless character wins this round.' },
   { key: 'iq', name: 'IQ', kanji: '知', short: 'IQ', weight: 10, description: 'Knowledge and planning' },
   { key: 'battleIq', name: 'Battle IQ', kanji: '戦', short: 'BIQ', weight: 10, description: 'Tactics in a fight' },
   { key: 'aura', name: 'Aura', kanji: '気', short: 'AUR', weight: 10, description: 'Charisma and presence' },
@@ -44,6 +49,26 @@ export const lobbyOptions = {
 
 /** What a new lobby starts with. It also starts with every anime category. */
 export const lobbyDefaults = { mode: 'normal', howToWin: 'highest-score', maxPlayers: 4, turnSeconds: 15 } as const;
+
+/**
+ * The Clash after the last pick: each round shows the attribute and the sides' characters
+ * for lookMs, then the winner, the label and the points for resultMs.
+ */
+export const clashTiming = { lookMs: 2_000, resultMs: 2_000 };
+
+/**
+ * How close a Clash round was: the gap between the winner's rating and the next best one.
+ * A round gets the first label whose `from` the gap reaches. Players see only the name and
+ * the phrase, never the gap. 0 means the best rating was shared, so nobody gets the point.
+ */
+export const clashLabels = [
+  { key: 'neg', from: 35, name: 'Neg diff', phrase: 'Not even close' },
+  { key: 'low', from: 20, name: 'Low diff', phrase: 'Easy win' },
+  { key: 'mid', from: 10, name: 'Mid diff', phrase: 'Solid win' },
+  { key: 'high', from: 4, name: 'High diff', phrase: 'Tough fight' },
+  { key: 'extreme', from: 1, name: 'Extreme diff', phrase: 'Close call' },
+  { key: 'even', from: 0, name: 'Dead even', phrase: 'No point' },
+] as const;
 
 /** How long a room stays open when nothing happens in it. */
 export const roomTimes = {

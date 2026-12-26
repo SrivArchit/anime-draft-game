@@ -41,6 +41,8 @@ export const errorCodeSchema = z.enum([
   // The friends' vote, after the last pick
   'VOTE_CLOSED',
   'UNKNOWN_PLAYER',
+  // Skip pressed when no Clash is running, or by someone not in it
+  'CLASH_OVER',
 ]);
 
 export type ErrorCode = z.infer<typeof errorCodeSchema>;

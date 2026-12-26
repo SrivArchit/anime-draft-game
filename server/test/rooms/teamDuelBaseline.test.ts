@@ -51,7 +51,12 @@ function makeSeededRandom(): RandomInt {
 /** What the new fields must be in a Team duel. Each is checked, then taken out. */
 type Json = Record<string, unknown>;
 function withoutNewFields(state: Json): Json {
-  const copy = structuredClone(state) as Json & { settings: Json; turn: Json | null; rematch: (Json & { settings: Json }) | null };
+  const copy = structuredClone(state) as Json & {
+    settings: Json;
+    turn: Json | null;
+    results: (Json & { ranking: Json[]; teams: Json[] | null }) | null;
+    rematch: (Json & { settings: Json }) | null;
+  };
   const takeOut = (object: Json, key: string, expected: unknown) => {
     if (!(key in object)) return;
     assert.deepEqual(object[key], expected, `${key} in a Team duel`);
@@ -63,6 +68,12 @@ function withoutNewFields(state: Json): Json {
   // Highest score is the way the game was always won.
   takeOut(copy.settings, 'howToWin', 'highest-score');
   if (copy.rematch) takeOut(copy.rematch.settings, 'howToWin', 'highest-score');
+  // A Clash comes only with its own way to win.
+  takeOut(copy, 'clash', null);
+  if (copy.results) {
+    takeOut(copy.results, 'rounds', null);
+    for (const entry of [...copy.results.ranking, ...(copy.results.teams ?? [])]) takeOut(entry, 'roundsWon', null);
+  }
   // New modes join the list the host can choose from, so only the first is fixed.
   if (copy.rematch && 'modes' in copy.rematch) {
     const [first] = copy.rematch.modes as string[];

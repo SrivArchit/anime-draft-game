@@ -23,7 +23,8 @@ socketTest('a player flags picks on any team, changes one, and takes one back. T
   assert.deepEqual(await host.client.ask('flag_pick', { turnId: hers.turnId, direction: 'worse' }), done);
   assert.deepEqual(await host.client.ask('flag_pick', { turnId: mine.turnId, direction: 'better' }), done);
   assert.deepEqual(await rin.client.ask('flag_pick', { turnId: hers.turnId, direction: 'better' }), done);
-  const pickOf = ({ turnId, attributeKey, character }: typeof mine) => ({ characterId: character.characterId, attributeKey, gameId, turnId });
+  // Without a Clash, a flag has nothing about one.
+  const pickOf = ({ turnId, attributeKey, character }: typeof mine) => ({ characterId: character.characterId, attributeKey, gameId, turnId, clash: null });
   assert.deepEqual(savedFlags(world), [
     { ...pickOf(hers), direction: 'worse', seat: 0 },
     { ...pickOf(mine), direction: 'better', seat: 0 },

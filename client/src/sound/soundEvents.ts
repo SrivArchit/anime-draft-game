@@ -53,8 +53,24 @@ export function eventsIn(state: RoomState, myId: string): SoundEvent[] {
     if (state.turn.character) events.push({ key: `${match}:card:${state.turn.turnId}`, sound: 'card-reveal' });
     if (state.turn.playerId === myId) events.push({ key: `${match}:your-turn:${state.turn.turnId}`, sound: 'your-turn' });
   }
+  events.push(...clashEvents(state, myId));
   const ending = resultSound(state, myId);
   if (ending) events.push({ key: `${match}:result`, sound: ending });
+  return events;
+}
+
+/**
+ * The Clash's round on show. Each round's characters come in with a card's sound. Its point
+ * is a pick: yours, or someone else's. A round nobody wins is silent, and a Neg diff adds
+ * the sound of time running out. Only the round on show, so a missed one never plays late.
+ */
+function clashEvents({ clash, matchNumber }: RoomState, myId: string): SoundEvent[] {
+  if (!clash) return [];
+  const round = `match-${matchNumber}:clash:${clash.round}`;
+  const events: SoundEvent[] = [{ key: `${round}:look`, sound: 'card-reveal' }];
+  if (!clash.wonBy || clash.wonBy.length === 0) return events;
+  events.push({ key: `${round}:point`, sound: clash.wonBy.includes(myId) ? 'pick' : 'friend-pick' });
+  if (clash.label === 'neg') events.push({ key: `${round}:neg`, sound: 'time-up' });
   return events;
 }
 
@@ -89,7 +105,7 @@ export function tickEvent(state: RoomState | null, myId: string, seconds: number
   return { key: `match-${state.matchNumber}:tick:${turn.turnId}:${seconds}`, sound: 'timer-tick' };
 }
 
-/** How loud the theme is on each page, before the player's own Music volume. The vote is still part of the match. */
+/** How loud the theme is on each page, before the player's own Music volume. The vote and the Clash are still part of the match. */
 export function musicLevelFor(state: RoomState | null): number {
-  return state?.status === 'in_progress' || state?.status === 'voting' ? 0.28 : 0.4;
+  return state?.status === 'in_progress' || state?.status === 'voting' || state?.status === 'clash' ? 0.28 : 0.4;
 }

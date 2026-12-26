@@ -1,11 +1,22 @@
 import type { ComponentProps } from 'react';
 
+type LinkButtonProps = ComponentProps<'button'> & {
+  /**
+   * Inside a line of text. The line stays as tall as its text, and the button still takes a
+   * 44px tap: an invisible area above and below it, which takes no room.
+   */
+  isInline?: boolean;
+};
+
 /** A quieter button that looks like a link. It takes everything that a normal <button> takes. */
-export function LinkButton(props: ComponentProps<'button'>) {
+export function LinkButton({ isInline = false, ...props }: LinkButtonProps) {
+  const height = isInline
+    ? "relative after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 after:content-['']"
+    : 'min-h-8 max-tablet:min-h-11 pointer-coarse:min-h-11';
   return (
     <button
       {...props}
-      className="m-0 min-h-8 cursor-pointer border-0 bg-transparent p-0 font-bold text-highlight underline decoration-2 underline-offset-4 not-disabled:hover:text-text disabled:cursor-not-allowed max-tablet:min-h-11 pointer-coarse:min-h-11 max-tablet:text-[min(15px,3.75vw)]"
+      className={`m-0 cursor-pointer border-0 bg-transparent p-0 font-bold text-highlight underline decoration-2 underline-offset-4 not-disabled:hover:text-text disabled:cursor-not-allowed max-tablet:text-[min(15px,3.75vw)] ${height}`}
     />
   );
 }

@@ -83,6 +83,9 @@ export const flagPickSchema = z.strictObject({
 /** "Who do you think won?" after the last pick. A second vote replaces the first. */
 export const castVoteSchema = z.strictObject({ choiceId: playerIdSchema });
 
+/** During a Clash: go straight to the results, once every connected player has pressed it. */
+export const skipClashSchema = emptySchema;
+
 export const leaveRoomSchema = emptySchema;
 export const requestSyncSchema = emptySchema;
 
@@ -185,6 +188,7 @@ export type ClientToServerEvents = {
   start_rematch: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
   flag_pick: (payload: FlagPick, reply: (result: EmptyReply) => void) => void;
   cast_vote: (payload: CastVote, reply: (result: EmptyReply) => void) => void;
+  skip_clash: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
   leave_room: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
   request_sync: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
 };

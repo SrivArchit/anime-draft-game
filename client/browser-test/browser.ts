@@ -380,8 +380,13 @@ export function checkNoPrivateKeys(received: string[], fewest = 100): void {
       assert.equal(state.results, null, 'LEAK CHECK: results while the vote is open');
       walk(state, resultKeys);
     }
+    // The Clash shows its rounds one at a time, and the results only once it is over.
+    for (const state of states.filter(({ status }) => status === 'clash')) {
+      assert.equal(state.results, null, 'LEAK CHECK: results during the Clash');
+      walk(state, [...resultKeys, 'roundsWon', 'rounds']);
+    }
   }
-  assert.deepEqual([...found], [], 'LEAK CHECK: the browser got a private key, or a result while the vote was open');
+  assert.deepEqual([...found], [], 'LEAK CHECK: the browser got a private key, or a result while the vote or the Clash was open');
 }
 
 export async function noSidewaysScroll(page: Page): Promise<void> {

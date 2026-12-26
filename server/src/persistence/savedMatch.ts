@@ -3,7 +3,7 @@
 // It holds private ratings, weights and token hashes. It is never sent to a
 // player and never logged.
 
-import { modeKeySchema, teamSchema, winRuleKeySchema } from '@anime-draft/shared';
+import { clashLabelKeySchema, modeKeySchema, teamSchema, winRuleKeySchema } from '@anime-draft/shared';
 import { z } from 'zod';
 import { lobbyOptions, timing } from '../config/game.ts';
 import { buildOf, freeCards, findPlayer, hasFullProfile, unfilledAttributes, type DraftCharacter, type Match, type MatchPlayer } from '../domain/match.ts';
@@ -109,6 +109,8 @@ const savedMatchFields = z.strictObject({
       score: wholeNumber.nullable(),
       bestAttribute: text.nullable(),
       weakestAttribute: text.nullable(),
+      // Clash rounds won. Null without a Clash, and in matches saved before there was one.
+      roundsWon: wholeNumber.nullable().default(null),
     }),
   ),
   // Each team's result, best first. Null in a mode without teams.
@@ -121,8 +123,14 @@ const savedMatchFields = z.strictObject({
         score: wholeNumber.nullable(),
         bestAttribute: text.nullable(),
         weakestAttribute: text.nullable(),
+        roundsWon: wholeNumber.nullable().default(null),
       }),
     )
+    .nullable()
+    .default(null),
+  // The Clash rounds, in the order they are fought. Null without a Clash.
+  clashRounds: z
+    .array(z.strictObject({ attributeKey: text, wonBy: z.array(text), label: clashLabelKeySchema }))
     .nullable()
     .default(null),
 
@@ -157,6 +165,18 @@ const savedMatchFields = z.strictObject({
     })
     .nullable()
     .default(null),
+
+  // The Clash while it runs, so that a restart carries on at the same round.
+  clash: z
+    .strictObject({
+      round: wholeNumber,
+      phase: z.enum(['look', 'result']),
+      phaseEndsAt: z.date(),
+      skippedIds: z.array(text),
+      endedAt: z.date().nullable(),
+    })
+    .nullable()
+    .default(null),
 });
 
 export type SavedMatch = z.infer<typeof savedMatchFields>;
@@ -181,7 +201,13 @@ export const savedMatchSchema = savedMatchFields
   .refine(({ status, vote, rematch }) => vote === null || (status === 'finished' && (vote.endedAt !== null || rematch === null)), {
     message: 'only a finished match can have a vote, and the rematch comes after it',
     path: ['vote'],
-  });
+  })
+  .refine(
+    ({ status, clash, clashRounds, rematch }) =>
+      clash === null ||
+      (status === 'finished' && clashRounds !== null && clash.round < clashRounds.length && (clash.endedAt !== null || rematch === null)),
+    { message: 'only a finished match with rounds can have a Clash, and the rematch comes after it', path: ['clash'] },
+  );
 
 /** A problem with a saved match. Its message never holds a value from the match, so it is safe to log. */
 export class SavedMatchError extends Error {
@@ -203,7 +229,7 @@ export const findExpiry = (endedAt: number): Date => new Date(endedAt + keepForM
 
 /** Copies everything that a restarted server needs. Connections and countdowns start again, so they aren't saved. */
 export function buildSavedMatch(room: Room, now: number): SavedMatch {
-  const { match, settings, gameId, matchStartedAt, matchEndedAt, rematch, vote } = room;
+  const { match, settings, gameId, matchStartedAt, matchEndedAt, rematch, vote, clash } = room;
   if (!match || gameId === null || matchStartedAt === null) throw new SavedMatchError('This room has no match to save.');
 
   const record: SavedMatch = {
@@ -260,22 +286,26 @@ export function buildSavedMatch(room: Room, now: number): SavedMatch {
       pickedAt: new Date(selection.pickedAt),
     })),
     winnerIds: [...(match.results?.winnerIds ?? [])],
-    results: (match.results?.ranking ?? []).map(({ playerId, rank, score, bestAttribute, weakestAttribute }) => ({
+    results: (match.results?.ranking ?? []).map(({ playerId, rank, score, bestAttribute, weakestAttribute, roundsWon }) => ({
       playerId,
       rank,
       score,
       bestAttribute,
       weakestAttribute,
+      roundsWon,
     })),
     teamResults:
-      match.results?.teams?.map(({ team, playerIds, rank, score, bestAttribute, weakestAttribute }) => ({
+      match.results?.teams?.map(({ team, playerIds, rank, score, bestAttribute, weakestAttribute, roundsWon }) => ({
         team,
         playerIds: [...playerIds],
         rank,
         score,
         bestAttribute,
         weakestAttribute,
+        roundsWon,
       })) ?? null,
+    clashRounds:
+      match.results?.rounds?.map(({ attributeKey, wonBy, label }) => ({ attributeKey, wonBy: [...wonBy], label })) ?? null,
     startedAt: new Date(matchStartedAt),
     updatedAt: new Date(now),
     completedAt: toDate(matchEndedAt),
@@ -296,6 +326,13 @@ export function buildSavedMatch(room: Room, now: number): SavedMatch {
       endsAt: new Date(vote.endsAt),
       ballots: vote.ballots.map(({ voterId, choiceId }) => ({ voterId, choiceId })),
       endedAt: toDate(vote.endedAt),
+    },
+    clash: clash && {
+      round: clash.round,
+      phase: clash.phase,
+      phaseEndsAt: new Date(clash.phaseEndsAt),
+      skippedIds: [...clash.skippedIds],
+      endedAt: toDate(clash.endedAt),
     },
   };
 
@@ -368,6 +405,7 @@ export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): 
       winnerIds: record.winnerIds,
       ranking: record.results,
       teams: record.teamResults,
+      rounds: record.clashRounds,
     },
   };
 
@@ -403,6 +441,7 @@ export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): 
     lobbyActiveAt: record.startedAt.getTime(),
     matchEndedAt,
     vote: restoreVote(record),
+    clash: restoreClash(record),
     rematch: restoreRematch(record, matchEndedAt),
   };
 }
@@ -430,6 +469,19 @@ function restoreVote({ vote, players }: SavedMatch): Room['vote'] {
   };
 }
 
+/** The service starts the round on show again from its look. Only players still in the match can have skipped. */
+function restoreClash({ clash, players }: SavedMatch): Room['clash'] {
+  if (!clash) return null;
+  const isActive = (playerId: string) => players.some((player) => player.playerId === playerId && player.status === 'active');
+  return {
+    round: clash.round,
+    phase: clash.phase,
+    phaseEndsAt: clash.phaseEndsAt.getTime(),
+    skippedIds: clash.skippedIds.filter(isActive),
+    endedAt: clash.endedAt?.getTime() ?? null,
+  };
+}
+
 /** Today's characters in the match's categories. An ended match draws no more characters, so it needs none. */
 function findPool({ status, settings, attributes }: SavedMatch, catalogue: CharacterCatalogue): DraftCharacter[] {
   if (status !== 'in_progress') return [];
@@ -445,11 +497,11 @@ function findPool({ status, settings, attributes }: SavedMatch, catalogue: Chara
 
 /**
  * A finished match saved before rematches existed gets an empty one, as if it had just ended.
- * Not while its vote is open. One saved before there was a lineup gets this match's players
+ * Not while its vote or Clash is open. One saved before there was a lineup gets this match's players
  * in order, with their teams. Only players still in the ranking can be ready or in the lineup.
  */
-function restoreRematch({ status, rematch, settings, players, vote }: SavedMatch, endedAt: number | null): Room['rematch'] {
-  if (status !== 'finished' || endedAt === null || vote?.endedAt === null) return null;
+function restoreRematch({ status, rematch, settings, players, vote, clash }: SavedMatch, endedAt: number | null): Room['rematch'] {
+  if (status !== 'finished' || endedAt === null || vote?.endedAt === null || clash?.endedAt === null) return null;
   const nextSettings = rematch?.settings ?? settings;
   const hasTeams = modeOf(nextSettings.mode).hasTeams(nextSettings.maxPlayers);
   const canPlay = (playerId: string) => players.some((player) => player.playerId === playerId && player.status === 'active');

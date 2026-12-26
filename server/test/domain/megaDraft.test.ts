@@ -365,7 +365,7 @@ test('2 against 2: a player who forfeits keeps their picks, and their teammate t
   const team1 = match.results?.teams?.find(({ team }) => team === 1);
   assert.deepEqual(team1?.playerIds, ['a', 'b'], 'a is still shown with their team');
   assert.ok(match.selections.some(({ playerId }) => playerId === 'a'), 'a’s pick counts');
-  assert.deepEqual(match.results?.ranking.at(-1), { playerId: 'a', rank: null, score: null, bestAttribute: null, weakestAttribute: null });
+  assert.deepEqual(match.results?.ranking.at(-1), { playerId: 'a', rank: null, score: null, bestAttribute: null, weakestAttribute: null, roundsWon: null });
 });
 
 test('2 against 2: when a whole team forfeits, the other wins by walkover, with no scores', () => {
@@ -408,7 +408,7 @@ test('a Mega draft needs exactly 2 or 4 connected players, never 3', () => {
 test('the page’s idea of each mode agrees with the server’s rule list', () => {
   for (const mode of modes) {
     for (const seats of mode.seats) {
-      const shape = shapeOf({ mode: mode.key, maxPlayers: seats });
+      const shape = shapeOf({ mode: mode.key, maxPlayers: seats, howToWin: 'highest-score' });
       assert.equal(shape.hasTeams, mode.hasTeams(seats), `${mode.key} with ${seats}: teams`);
       assert.equal(shape.hasOpenCards, mode.cards.from === 'open', `${mode.key}: open cards`);
       assert.equal(shape.hasVote, mode.hasVote, `${mode.key}: vote`);

@@ -9,7 +9,7 @@ import {
 } from '@anime-draft/shared';
 import express, { type ErrorRequestHandler } from 'express';
 import { randomInt as cryptoRandomInt } from 'node:crypto';
-import { attributes, lobbyOptions, timing } from '../config/game.ts';
+import { attributes, clashLabels, lobbyOptions, timing } from '../config/game.ts';
 import { modes } from '../domain/modes/index.ts';
 import { winRules } from '../domain/winRules/index.ts';
 import type { RandomInt } from '../domain/match.ts';
@@ -43,7 +43,14 @@ export function createApp({ catalogue, isDatabaseConnected, randomInt = cryptoRa
   app.get('/api/config', (_request, response) => {
     const config: PublicConfig = {
       // Copy fields by name. Spreading the whole attribute would leak its weight.
-      attributes: attributes.map(({ key, name, description, kanji, short }) => ({ key, name, description, kanji, short })),
+      attributes: attributes.map(({ key, name, description, kanji, short, clashNote }) => ({
+        key,
+        name,
+        description,
+        kanji,
+        short,
+        clashNote: clashNote ?? null,
+      })),
       animeCategories: catalogue.categories,
       modes: modes.map(({ key, name, description, seats, fillsEverySeat, players, hasVote, minPool, cards }) => ({
         key,
@@ -58,6 +65,8 @@ export function createApp({ catalogue, isDatabaseConnected, randomInt = cryptoRa
         lookSeconds: cards.from === 'open' ? cards.lookSeconds : null,
       })),
       winRules: winRules.map(({ key, name, description, notice }) => ({ key, name, description, notice })),
+      // Only the names. The gaps that decide a label stay on the server.
+      clashLabels: clashLabels.map(({ key, name, phrase }) => ({ key, name, phrase })),
       lobbyOptions,
       reconnectSeconds: timing.graceMs / 1_000,
       rematchSeatSeconds: timing.resultsSeatMs / 1_000,

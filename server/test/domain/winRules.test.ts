@@ -1,12 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { leaveMatch } from '../../src/domain/connection.ts';
-import type { Match, ModeKey, RandomInt, TeamResult, WinRuleKey } from '../../src/domain/match.ts';
+import type { Match, MatchResults, ModeKey, RandomInt, TeamResult, WinRuleKey } from '../../src/domain/match.ts';
 import { completeTurn, openFirstTurn, startMatch } from '../../src/domain/turns.ts';
 import { shouldHoldVote } from '../../src/domain/vote.ts';
 import { attributes, makeCharacter, startTime } from './helpers.ts';
 import { seededRandom } from './simulateMatch.ts';
-import { todaysResults } from './todaysResults.ts';
+import { todaysResults, type MatchResults as OldResults } from './todaysResults.ts';
+
+/** Checks that results without a Clash count no rounds, and takes those fields out, as the old results had none. */
+function withoutClash({ rounds, ranking, teams, ...rest }: MatchResults): OldResults {
+  assert.equal(rounds, null);
+  return {
+    ...rest,
+    ranking: ranking.map(({ roundsWon, ...entry }) => (assert.equal(roundsWon, null), entry)),
+    teams: teams?.map(({ roundsWon, ...team }) => (assert.equal(roundsWon, null), team)) ?? null,
+  };
+}
 
 const shapes: { mode: ModeKey; seats: number }[] = [
   { mode: 'normal', seats: 2 },
@@ -52,7 +62,7 @@ test('Highest score gives exactly the results the game gave before there were wa
     for (let seed = 1; seed <= 400; seed += 1) {
       const match = playRandomMatch(seed, shape, 'highest-score');
       assert.ok(match.results, `${shape.mode} ${seed}`);
-      assert.deepEqual(match.results, todaysResults(match, match.results.endReason), `${shape.mode} with ${shape.seats}, seed ${seed}`);
+      assert.deepEqual(withoutClash(match.results), todaysResults(match, match.results.endReason), `${shape.mode} with ${shape.seats}, seed ${seed}`);
       seen.add(match.results.endReason);
       if (match.results.winnerIds.length > 1 && !match.results.teams) seen.add('draw');
       if (match.results.teams?.every(({ rank }) => rank === 1)) seen.add('team draw');

@@ -23,8 +23,9 @@ export function useShownRoom(): { state: RoomState | null; hasJustEnded: boolean
   if (seen.state !== state) {
     setSeen({ state, stateAt });
     if (seen.state?.turn) setLastTurn(isStill ? null : findLastTurn(seen, state));
-    // The cards are dealt if this page saw the results arrive: during the match, or after the vote.
-    if (seen.state?.status === 'in_progress' || seen.state?.status === 'voting') setHasJustEnded(state?.results != null);
+    // The cards are dealt if this page saw the results arrive: during the match, or after the vote or the Clash.
+    const wasWaiting = seen.state?.status === 'in_progress' || seen.state?.status === 'voting' || seen.state?.status === 'clash';
+    if (wasWaiting) setHasJustEnded(state?.results != null);
   }
 
   useEffect(() => {
@@ -44,5 +45,5 @@ function findLastTurn(seen: Seen, state: RoomState | null): RoomState | null {
   if (!state || !turn || state.selections.at(-1)?.turnId !== turn.turnId) return null;
   const passedMs = turn.paused ? 0 : performance.now() - seen.stateAt;
   const remainingMs = Math.max(0, Math.round(turn.remainingMs - passedMs));
-  return { ...state, status: 'in_progress', results: null, rematch: null, vote: null, turn: { ...turn, remainingMs, paused: true } };
+  return { ...state, status: 'in_progress', results: null, rematch: null, vote: null, clash: null, turn: { ...turn, remainingMs, paused: true } };
 }

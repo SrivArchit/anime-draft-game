@@ -666,7 +666,7 @@ function checkResults(sim: Simulation): void {
     check(match.poolTotals[key] === total, 'the pool totals are right', `${key} is wrong`);
   }
 
-  const unscored = { score: null, bestAttribute: null, weakestAttribute: null };
+  const unscored = { score: null, bestAttribute: null, weakestAttribute: null, roundsWon: null };
   const left = sim.players.filter(({ forfeited }) => !forfeited);
   const gone = sim.players
     .filter(({ forfeited }) => forfeited)
@@ -681,6 +681,7 @@ function checkResults(sim: Simulation): void {
     winnerIds: ranking.filter(({ rank }) => rank === 1).map(({ playerId }) => playerId),
     ranking: [...ranking, ...gone],
     teams: null,
+    rounds: null,
   };
   // Compared first by itself, so that a wrong score is named as one.
   const scores = (results: MatchResults | null) =>
@@ -715,6 +716,7 @@ function rankPlayers(sim: Simulation, left: PlayerRecord[]): MatchResults['ranki
       score,
       bestAttribute: sim.attributes[leads.indexOf(most)]?.key ?? null, // indexOf finds the first one listed
       weakestAttribute: sim.attributes[leads.indexOf(least)]?.key ?? null,
+      roundsWon: null,
     };
   });
 

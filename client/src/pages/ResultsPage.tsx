@@ -1,6 +1,9 @@
 import type { RoomState } from '@anime-draft/shared';
 import { useRef, useState } from 'react';
+import { ClashRounds } from '../components/ClashRounds.tsx';
+import { Dialog, panelHeading } from '../components/Dialog.tsx';
 import { FlagDialog } from '../components/FlagDialog.tsx';
+import { LinkButton } from '../components/LinkButton.tsx';
 import { PageHeading } from '../components/PageHeading.tsx';
 import { NextMatchWindow, RematchButtons, RematchStatus } from '../components/Rematch.tsx';
 import { ResultCards } from '../components/ResultCards.tsx';
@@ -36,24 +39,39 @@ export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = fa
   const [flagging, setFlagging] = useState<RoomState['selections'][number] | null>(null);
   const flagDialog = useRef<HTMLDialogElement>(null);
   const nextMatch = useRef<HTMLDialogElement>(null);
+  const roundsWindow = useRef<HTMLDialogElement>(null);
 
   const tileOf = (playerId: string) => tiles.find(({ builderIds }) => builderIds.includes(playerId));
   const teamName = (id: string) => (results.teams ? (tileOf(id) === mine ? 'your team' : (tileOf(id)?.label ?? '')) : id === myId ? 'your team' : `${nameOf(id)}’s team`);
   const kanjiOf = (key: string) => config?.attributes.find((attribute) => attribute.key === key)?.kanji ?? '';
   const shown = tiles.find(({ key }) => key === shownKey);
-  const { title, text } = results.teams ? describeTeamEnd(results, tiles, mine) : describeEnd(results, results.winnerIds.map(nameOf));
+  const ending = results.teams ? describeTeamEnd(results, tiles, mine) : describeEnd(results, results.winnerIds.map(nameOf));
+  const { title } = ending;
+  // After a Clash, the line says how it was won, also in a draw. A walkover has no Clash.
+  const text = results.rounds ? describeClash(tiles) : ending.text;
+  const sideOf = (id: string) => (results.teams ? (tileOf(id) === mine ? 'Your team' : (tileOf(id)?.label ?? '')) : nameOf(id));
   // A match played to the end had a vote before these results.
   const vote = state.vote && !state.vote.isOpen ? state.vote : null;
   const votesFor = (id: string) => vote?.counts.find(({ playerId }) => playerId === id)?.votes ?? null;
   const verdict = vote ? verdicts[vote.verdict] : '';
   // "Lowest score wins.", after a match played to the end. A walkover has no scores to compare.
-  const hasNotice = results.endReason === 'completed' && Boolean(config?.winRules.find(({ key }) => key === state.settings.howToWin)?.notice);
-  // "Your team wins" needs the smaller size to stay on one line on a phone.
-  const isLong = title.length > (results.teams ? 12 : 14);
+  // After a Clash, the rounds already said how this match was won.
+  const hasNotice = results.endReason === 'completed' && !results.rounds && Boolean(config?.winRules.find(({ key }) => key === state.settings.howToWin)?.notice);
+  // "Your team wins" needs the smaller size to stay on one line on a phone. Every team's title
+  // uses it, so "Team 2 wins" looks the same, and stays on one line on a laptop.
+  const isLong = title.length > (results.teams ? 10 : 14);
   const readyIds = isLeftOut ? [] : (state.rematch?.readyIds ?? []);
   const rematch = { state, myId, nameOf, isLeftOut, nextMatch };
   // On a desktop the rematch sits beside its buttons, so the cards keep their height.
   const isDesktop = useMedia('(min-width: 1024px)');
+  const chooseToFlag = isLeftOut
+    ? undefined
+    : (pick: RoomState['selections'][number]) => {
+        roundsWindow.current?.close();
+        setFlagging(pick);
+        flagDialog.current?.showModal();
+      };
+  const rounds = results.rounds && <ClashRounds state={state} rounds={results.rounds} sideOf={sideOf} flags={choices?.flags} onChoose={chooseToFlag} />;
 
   return (
     <div
@@ -68,13 +86,22 @@ export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = fa
           <p className="mt-1.5 leading-snug">
             {hasNotice && <WinNotice state={state} />}
             {[text, verdict].filter(Boolean).join(' ')}
+            {/* A laptop shows the rounds beside the cards. */}
+            {results.rounds && !isDesktop && (
+              <>
+                {' '}
+                <LinkButton type="button" isInline onClick={() => roundsWindow.current?.showModal()}>
+                  See the rounds
+                </LinkButton>
+              </>
+            )}
           </p>
         )}
         <ol
           className="mt-3 grid items-end gap-1.5 tablet:gap-2.5 desktop:mt-4"
           style={{ gridTemplateColumns: tiles.map(({ isWinner }) => `minmax(0, ${isWinner ? 1.4 : 1}fr)`).join(' ') }}
         >
-          {tiles.map(({ key, label, members, isWinner, rank, score }) => (
+          {tiles.map(({ key, label, members, isWinner, rank, score, roundsWon }) => (
             <li key={key} className="@container">
               <button
                 type="button"
@@ -87,10 +114,25 @@ export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = fa
                 }}
                 className={`${tile} ${isWinner ? 'py-2.5 tablet:py-4' : 'py-1.5 tablet:py-2'} ${key === shownKey ? 'border-purple bg-purple text-bg' : 'border-text bg-transparent text-text hover:border-highlight hover:text-highlight'}`}
               >
-                <span className={`block font-display leading-[1.1] whitespace-nowrap ${isWinner ? 'text-[clamp(13px,20cqw,44px)]' : 'text-[clamp(13px,20cqw,30px)]'}`}>
-                  {describeScore(score, rank)}
-                  {score !== null && <span className="sr-only"> points</span>}
-                </span>
+                {roundsWon === null ? (
+                  <span className={`block font-display leading-[1.1] whitespace-nowrap ${isWinner ? 'text-[clamp(13px,20cqw,44px)]' : 'text-[clamp(13px,20cqw,30px)]'}`}>
+                    {describeScore(score, rank)}
+                    {score !== null && <span className="sr-only"> points</span>}
+                  </span>
+                ) : (
+                  // After a Clash, the rounds won are the big number, and the score is smaller beside it.
+                  <span className="flex min-w-0 items-baseline gap-x-1.5">
+                    <span data-rounds className={`block font-display leading-[1.1] whitespace-nowrap ${isWinner ? 'text-[clamp(13px,20cqw,44px)]' : 'text-[clamp(13px,20cqw,30px)]'}`}>
+                      {roundsWon}
+                      <span className="sr-only"> {roundsWon === 1 ? 'round' : 'rounds'} won,</span>
+                    </span>
+                    <span data-score className="min-w-0 truncate text-[13px] leading-tight tablet:text-[14px]">
+                      {describeScore(score, rank)}
+                      {/* A narrow button has room only for the number. */}
+                      {score !== null && <span className="[@container(width<120px)]:sr-only"> points</span>}
+                    </span>
+                  </span>
+                )}
                 <span className="block truncate text-[14px] leading-tight font-bold tablet:text-[17px]" title={label}>
                   {/* First, so that a long name can't push it out of sight. */}
                   {!members && readyIds.includes(key) && <ReadyTick />}
@@ -133,7 +175,9 @@ export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = fa
         </div>
         {!isDesktop && <RematchStatus {...rematch} />}
       </div>
-      <div className="row-start-3 desktop:row-start-2 desktop:mx-[-14px] desktop:pb-4">
+      <div
+        className={`row-start-3 desktop:row-start-2 desktop:mx-[-14px] desktop:pb-4 ${results.rounds ? 'desktop:grid desktop:grid-cols-[minmax(0,1fr)_clamp(280px,24vw,360px)] desktop:gap-6' : ''}`}
+      >
         <ResultCards
           key={shownKey}
           state={state}
@@ -145,16 +189,33 @@ export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = fa
           isDealt={hasJustEnded && !hasChosen}
           flags={choices?.flags}
           // A player the rematch left behind is no longer in the room, so they can't flag.
-          onChoose={
-            isLeftOut
-              ? undefined
-              : (pick) => {
-                  setFlagging(pick);
-                  flagDialog.current?.showModal();
-                }
-          }
+          onChoose={chooseToFlag}
         />
+        {rounds && isDesktop && (
+          // contain:size, so that a long list never makes the page taller: the cards decide the height.
+          <aside aria-labelledby="rounds-title" className="punched flex min-h-0 flex-col bg-card px-4 pt-7 pb-2 [contain:size]">
+            <h2 id="rounds-title" className="m-0 text-[20px] leading-[1.1]">
+              The rounds
+            </h2>
+            {/* The page never scrolls. With 10 rounds on a low window, the list does. */}
+            <div className="mt-2 min-h-0 flex-1 overflow-y-auto">{rounds}</div>
+          </aside>
+        )}
       </div>
+      {rounds && !isDesktop && (
+        <Dialog ref={roundsWindow} labelledBy="rounds-window-title">
+          <h2 id="rounds-window-title" className={panelHeading}>
+            The rounds
+          </h2>
+          <p className="mt-1 text-[14px] text-text-2">In the order they were fought. Tap a face if it feels wrong.</p>
+          <div className="mt-3">{rounds}</div>
+          <div className="mt-4">
+            <LinkButton type="button" onClick={() => roundsWindow.current?.close()}>
+              Close
+            </LinkButton>
+          </div>
+        </Dialog>
+      )}
       {/* Drawn once, so that moving the rematch's lines at a laptop's width doesn't close it. */}
       {!isLeftOut && <NextMatchWindow ref={nextMatch} state={state} myId={myId} />}
       <FlagDialog
@@ -191,6 +252,8 @@ type Tile = {
   builderIds: string[];
   rank: number | null;
   score: number | null;
+  /** After a Clash. Null otherwise. */
+  roundsWon: number | null;
   bestAttribute: string | null;
   weakestAttribute: string | null;
   isWinner: boolean;
@@ -230,6 +293,22 @@ function describeTeamEnd({ endReason }: Results, tiles: Tile[], mine: Tile | und
   const [winner] = winners;
   const title = winner === mine ? 'Your team wins' : `${winner?.label ?? ''} wins`;
   return { title, text: endReason === 'walkover' ? 'The other team left, so there are no scores.' : '' };
+}
+
+/**
+ * How a Clash was won: "4 rounds to 3.", or by the score when the rounds were equal. In a
+ * Normal match the forfeited players have no rounds, so they don't count.
+ */
+function describeClash(tiles: Tile[]): string {
+  const counted = tiles.filter(({ roundsWon }) => roundsWon !== null);
+  const winners = counted.filter(({ isWinner }) => isWinner);
+  const most = Math.max(...counted.map(({ roundsWon }) => roundsWon ?? 0));
+  const leaders = counted.filter(({ roundsWon }) => roundsWon === most);
+  if (winners.length > 1) return 'Same rounds won, and the same score.';
+  if (leaders.length > 1) return 'Equal rounds won, so the higher score wins.';
+  const rounds = (count: number) => `${count} ${count === 1 ? 'round' : 'rounds'}`;
+  if (counted.length === 2) return `${rounds(most)} to ${counted.find(({ roundsWon }) => roundsWon !== most)?.roundsWon ?? 0}.`;
+  return `Most rounds won: ${rounds(most)}.`;
 }
 
 /** Whether most votes went to a winner. In a draw, a vote for any winner is right. */

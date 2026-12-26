@@ -12,7 +12,8 @@ import {
   type Team,
   type TeamResult,
 } from '../match.ts';
-import { findBestAndWeakest, scoreOf, unscoredEntry } from '../scoring.ts';
+import { countRoundsWon } from '../clash.ts';
+import { clashRoundsOf, findBestAndWeakest, scoreOf, unscoredEntry } from '../scoring.ts';
 import { winRuleOf } from '../winRules/index.ts';
 import type { Starter } from './types.ts';
 
@@ -88,23 +89,27 @@ export function sidesEnd(match: Match): EndReason | null {
  */
 export function rankSides(match: Match, endReason: EndReason): MatchResults {
   const { beats } = winRuleOf(match.howToWin);
+  // A Clash only after a match played to the end.
+  const rounds = endReason === 'completed' ? clashRoundsOf(match) : null;
   const scored = teams.map((team) => {
     const players = match.players.filter((player) => player.team === team); // in seat order
     const active = players.filter(isPlaying);
     const [anyone] = players;
     const score = endReason === 'completed' && anyone ? scoreOf(match, anyone.playerId) : null;
-    return { team, players, active, score, anyone };
+    const roundsWon = rounds && anyone ? countRoundsWon(rounds, anyone.playerId) : null;
+    return { team, players, active, score, roundsWon, anyone };
   });
+  const standingOf = ({ score, roundsWon }: { score: number | null; roundsWon: number | null }) => ({ score: score ?? 0, roundsWon });
 
-  const results = scored.map(({ team, players, active, score, anyone }): TeamResult => {
+  const results = scored.map(({ team, players, active, score, roundsWon, anyone }): TeamResult => {
     const rank =
       endReason === 'completed'
-        ? 1 + scored.filter((other) => beats({ score: other.score ?? 0 }, { score: score ?? 0 })).length
+        ? 1 + scored.filter((other) => beats(standingOf(other), standingOf({ score, roundsWon }))).length
         : endReason === 'walkover' && active.length > 0
           ? 1
           : null;
     const marks = score !== null && anyone ? findBestAndWeakest(match, anyone.playerId) : { bestAttribute: null, weakestAttribute: null };
-    return { team, playerIds: players.map(({ playerId }) => playerId), rank, score, ...marks };
+    return { team, playerIds: players.map(({ playerId }) => playerId), rank, score, ...marks, roundsWon };
   });
   // Best first. Teams with the same rank keep their order.
   results.sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity));
@@ -117,6 +122,7 @@ export function rankSides(match: Match, endReason: EndReason): MatchResults {
       score: result.score,
       bestAttribute: result.bestAttribute,
       weakestAttribute: result.weakestAttribute,
+      roundsWon: result.roundsWon,
     })),
   );
   const forfeited = match.players.filter(({ status }) => status === 'forfeited');
@@ -126,6 +132,7 @@ export function rankSides(match: Match, endReason: EndReason): MatchResults {
     winnerIds: results.filter(({ rank }) => rank === 1).flatMap((result) => activeOf(result).map(({ playerId }) => playerId)),
     ranking: [...ranking, ...forfeited.map(({ playerId }) => unscoredEntry(playerId, null))],
     teams: results,
+    rounds,
   };
 }
 

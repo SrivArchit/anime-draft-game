@@ -4,7 +4,7 @@
 
 import { lobbyOptions } from '../../config/game.ts';
 import { hasFullProfile, type EndReason, type Match, type MatchPlayer, type MatchResults } from '../match.ts';
-import { rankByScore, unscoredEntry } from '../scoring.ts';
+import { clashRoundsOf, rankByScore, unscoredEntry } from '../scoring.ts';
 import type { Mode } from './types.ts';
 
 export const normal: Mode = {
@@ -57,13 +57,16 @@ function buildResults(match: Match, endReason: EndReason): MatchResults {
   const left = match.players.filter(({ status }) => status === 'active');
   const forfeited = match.players.filter(({ status }) => status === 'forfeited');
 
+  // A Clash only after a match played to the end.
+  const rounds = endReason === 'completed' ? clashRoundsOf(match) : null;
   const ranked =
-    endReason === 'completed' ? rankByScore(match, left) : left.map(({ playerId }) => unscoredEntry(playerId, 1));
+    endReason === 'completed' ? rankByScore(match, left, rounds) : left.map(({ playerId }) => unscoredEntry(playerId, 1));
 
   return {
     endReason,
     winnerIds: ranked.filter(({ rank }) => rank === 1).map(({ playerId }) => playerId),
     ranking: [...ranked, ...forfeited.map(({ playerId }) => unscoredEntry(playerId, null))],
     teams: null,
+    rounds,
   };
 }

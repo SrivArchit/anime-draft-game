@@ -3,6 +3,7 @@
 // A flag holds no name and no rating. It never changes a rating by itself:
 // `npm run flags` lists them, and a person decides.
 
+import type { ClashLabelKey } from '@anime-draft/shared';
 import mongoose from 'mongoose';
 
 export type FlagDirection = 'better' | 'worse';
@@ -18,6 +19,11 @@ export type Flag = {
   turnId: number;
   /** The seat of the player who flagged it, which says who without a name. */
   seat: number;
+  /**
+   * After a Clash: the characters this pick was up against in its round, and how close it
+   * was. Null in every other way to win, and missing from flags saved before there was one.
+   */
+  clash: { againstIds: string[]; label: ClashLabelKey } | null;
   flaggedAt: Date;
 };
 
@@ -44,9 +50,14 @@ export function createMongoFlagStore(flags: FlagsCollection = findFlags()): Flag
   const filterOf = ({ gameId, turnId, seat }: FlagKey) => ({ gameId, turnId, seat });
   return {
     async save(flag) {
-      const { characterId, attributeKey, direction, flaggedAt } = flag;
+      const { characterId, attributeKey, direction, flaggedAt, clash } = flag;
+      const copiedClash = clash && { againstIds: [...clash.againstIds], label: clash.label };
       // upsert adds the flag if this player has none on the pick yet.
-      await flags.updateOne(filterOf(flag), { $set: { ...filterOf(flag), characterId, attributeKey, direction, flaggedAt } }, { upsert: true });
+      await flags.updateOne(
+        filterOf(flag),
+        { $set: { ...filterOf(flag), characterId, attributeKey, direction, flaggedAt, clash: copiedClash } },
+        { upsert: true },
+      );
     },
     async remove(key) {
       await flags.deleteOne(filterOf(key));

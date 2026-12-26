@@ -3,6 +3,7 @@
 // in docs/game-rules.md. The lobby lists it by itself, from /api/config.
 
 import type { WinRuleKey } from '../match.ts';
+import { clash } from './clash.ts';
 import { highestScore } from './highestScore.ts';
 import { lowestScore } from './lowestScore.ts';
 import type { WinRule } from './types.ts';
@@ -10,7 +11,7 @@ import type { WinRule } from './types.ts';
 export type { Standing, WinRule } from './types.ts';
 
 /** In the order the lobby lists them. The first is the default. */
-export const winRules: WinRule[] = [highestScore, lowestScore];
+export const winRules: WinRule[] = [highestScore, clash, lowestScore];
 
 export function winRuleOf(key: WinRuleKey): WinRule {
   const rule = winRules.find((candidate) => candidate.key === key);

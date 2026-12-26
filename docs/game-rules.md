@@ -91,7 +91,7 @@ The game rules are plain functions with no sockets, database or clock inside the
 
 ## Game lifecycle
 
-A room has five states, and only the server moves it between them.
+A room has six states, and only the server moves it between them.
 
 ```mermaid
 stateDiagram-v2
@@ -99,8 +99,10 @@ stateDiagram-v2
   lobby --> in_progress: host starts
   lobby --> closed: empty, or idle 30 min
   in_progress --> voting: all profiles full, 2 or more players left, in a mode with a vote
-  in_progress --> finished: one player or team left, or all full in a mode without a vote
+  in_progress --> clash: all profiles full, 2 or more sides left, won by a Clash
+  in_progress --> finished: one player or team left, or all full with no vote or Clash
   voting --> finished: everyone who hasn't left voted, or 30 seconds
+  clash --> finished: the last round, or everyone here pressed Skip
   in_progress --> abandoned: nobody left
   finished --> in_progress: host starts a rematch
   finished --> closed: 10 minutes after the last change
@@ -114,9 +116,9 @@ stateDiagram-v2
 4. **Start.** The server checks the mode's players, which for Normal is at least two connected players, and the mode's number of eligible characters in the chosen categories: 10, or 30 for a Mega draft. Someone who is reconnecting is included, with a fresh 10 seconds to return before they forfeit. It then locks the settings and freezes a copy of the attributes and weights.
 5. **Draft.** The server deals the next character from the match's deck, shows it to everyone and starts the timer. The active player picks, or the server picks for them. In Normal, seat 0 goes first, then the next seat with an unfilled profile. A Mega draft deals nothing: 30 cards lie open, everyone looks at them for 15 seconds, and then each player chooses one on their turn. See [Mega draft](#mega-draft).
 6. **Finish.** When every remaining player has a full profile, the server calculates scores and ranks the players, but keeps them back.
-7. **Vote.** Everyone guesses who won, for up to 30 seconds, and then the results are shown. A walkover skips this, and so do a Team duel and a Mega draft. See [Friends' vote](#friends-vote).
+7. **Vote or Clash.** Everyone guesses who won, for up to 30 seconds, and then the results are shown. A walkover skips this, and so do a Team duel and a Mega draft. See [Friends' vote](#friends-vote). A match won by a Clash has no vote: its attributes fight one round at a time instead, and then the results are shown. See [Clash](#clash).
 8. **Rematch.** After a finished match, players can press Play again, and the host can start a new match in the same room. See [Rematch](#rematch).
-9. **Close.** The room stays open for 10 minutes so players can refresh the results and get ready for a rematch. The 10 minutes count from the last of these: the match ending, the vote ending, a Play again, an undo, or a change to the next match. A lobby closes at once when it is empty, or after 30 minutes with no join, leave or settings change. The server checks once a minute, so closing can come up to a minute late. The saved match stays in MongoDB for 30 days.
+9. **Close.** The room stays open for 10 minutes so players can refresh the results and get ready for a rematch. The 10 minutes count from the last of these: the match ending, the vote or the Clash ending, a Play again, an undo, or a change to the next match. A lobby closes at once when it is empty, or after 30 minutes with no join, leave or settings change. The server checks once a minute, so closing can come up to a minute late. The saved match stays in MongoDB for 30 days.
 
 ### The deck
 
@@ -277,25 +279,56 @@ The lobby lists it by itself, from `/api/config`, and the results page offers it
 The host chooses how a match is won, in the lobby under the mode, and for a rematch in the Next match window. It is separate from the mode, and any way of winning works in every mode: a mode decides who plays, who goes next and when the match ends, and the way of winning decides who won from the finished builds. Highest score is the default. Each way's rules are in one place:
 
 - `server/src/domain/winRules/highestScore.ts`: Highest score
+- `server/src/domain/winRules/clash.ts`: Clash. Its rounds are in `server/src/domain/clash.ts`.
 - `server/src/domain/winRules/lowestScore.ts`: Lowest score
 - `server/src/domain/winRules/index.ts`: the list, in the order the lobby shows it. The first is the default.
 - `server/src/domain/winRules/types.ts`: the list of rules that every way of winning fills in
 
-| Rule | Highest score | Lowest score |
-| --- | --- | --- |
-| Name and description in the lobby | "The highest score wins." | "The worst build wins: the lowest score wins." |
-| Notice | None | "Lowest score wins." in bold at the start of the status line on every turn, in the vote and on the results |
-| Who wins | The highest score. Equal scores are a draw. | The lowest score. Equal scores are a draw. |
-| Ranks | Highest first: 1, 1, 3 | Lowest first: 1, 1, 3 |
-| Best pick | The pick that raised the score most compared with the pool | The pick that lowered the score most |
-| Weakest pick | The pick that lowered it most | The pick that raised it most |
-| The friends' vote, in a mode that has one | Yes | Yes. It asks for the team that scored lowest. |
+| Rule | Highest score | Clash | Lowest score |
+| --- | --- | --- | --- |
+| Name and description in the lobby | "The highest score wins." | "After the last pick, the attributes fight one by one. Most rounds won wins." | "The worst build wins: the lowest score wins." |
+| Notice | None | "Clash after the last pick." in bold at the start of the status line on every turn. Not on the results, because the Clash has just shown it | "Lowest score wins." in bold at the start of the status line on every turn, in the vote and on the results |
+| Who wins | The highest score. Equal scores are a draw. | Most rounds won. Equal rounds go to the higher score, and equal scores too are a draw. | The lowest score. Equal scores are a draw. |
+| Ranks | Highest first: 1, 1, 3 | Most rounds first, then the higher score: 1, 1, 3 | Lowest first: 1, 1, 3 |
+| Best pick | The pick that raised the score most compared with the pool | As in Highest score | The pick that lowered the score most |
+| Weakest pick | The pick that lowered it most | As in Highest score | The pick that raised it most |
+| The friends' vote, in a mode that has one | Yes | No. The Clash shows who won. | Yes. It asks for the team that scored lowest. |
 
 - **The score** is worked out the same way in every way of winning. Only the comparison changes.
 - **Sounds** follow the rank, so in Lowest score the lowest score hears the win sound. A walkover and an abandoned match are the same in every way of winning.
 - **Highest score stays exactly as the game was** before there were ways to win. `server/test/domain/winRules.test.ts` plays 2,400 random matches in every mode and compares their results with a copy of the old ranking code, and the Normal and Team duel baselines still send the same messages, apart from the new setting.
 - **Saved:** with the match's settings and the next match's, as `howToWin`. A match saved before there were ways to win loads as Highest score.
 - **The results page** names it in the Next match line unless it is Highest score: "Next match: Lowest score, 15-second turns, all anime".
+
+### Clash
+
+After the last pick of a match played to the end, the attributes fight one by one before the results.
+
+- **Rounds:** one per attribute, so 8 to 10. Each round shows every side's character for that attribute for 2 seconds, then who got the point, how close it was and the points so far for 2 more. The times are `clashTiming` in `server/src/config/game.ts`.
+- **Sides:** every player still in the match, or in a Team duel and a Mega draft of 2 against 2 every team with a player still in it. A team's picks all count, also those of a player who forfeited. In Normal, a forfeited player doesn't take part.
+- **Who gets the point:** the side whose character has the highest rating for that attribute. With 3 or 4 sides the best of them all gets it. When the best rating is shared, nobody does. In Trash Bin a high rating means the character loses often, so the more useless character wins the round, and the page says so: "The more useless character wins this round."
+- **How close it was:** a label from the gap between the best rating and the next best. The gaps stay on the server, and only the label is sent.
+
+  | Gap | Label | Phrase |
+  | --- | --- | --- |
+  | 35 or more | Neg diff | Not even close |
+  | 20 to 34 | Low diff | Easy win |
+  | 10 to 19 | Mid diff | Solid win |
+  | 4 to 9 | High diff | Tough fight |
+  | 1 to 3 | Extreme diff | Close call |
+  | 0 | Dead even | No point |
+
+- **Who wins the match:** most rounds won. Equal rounds go to the higher score, and an equal score too is a draw. The score and the best and weakest pick are worked out as in Highest score.
+- **The order of the rounds:** the server chooses it at the end of the match, so that the result stays open as long as possible. Only who got each point matters: it tries every distinct order of those outcomes and finds the round after which one side leads and nobody can catch up or draw level. Equal rounds are decided by the score, which nobody sees yet, so they count as open. Among the orders decided latest it chooses one at random, then shuffles the rounds with the same outcome into their places. A fixed pattern would let players guess what comes next. With 10 rounds and 4 sides that is at most 113,400 orders, a few milliseconds.
+- **Skip:** any player still in the match can press it, and can't undo it. Everyone sees "2 of 3 want to skip." Once every connected player still in the match has pressed it, the results open at once. Someone away doesn't hold it up.
+- **Leaving:** the match is over, so nobody can forfeit during a Clash. Who leaves or drops keeps their result and still takes part, and the 2-minute seat hold of the results page starts here, as in the vote.
+- **A walkover has no Clash**, and neither does an abandoned match.
+- **Reload:** the page gets the round on show, with its time left.
+- **Server restart:** the round on show starts again from its look, with the points so far and who pressed Skip. Everyone gets the 2 minutes of the results page to return.
+- **Nothing early:** `room_state` has only the rounds already fought and the round on show, whose winner and label come only after its look. Never a later round, and not even the next attribute, because the order says something. The results, the scores and the rounds won come only once it is over. The leak tests check every message for this, and play the same match twice with ratings that give every round the same winner and label but different gaps: everything before the results must be the same.
+- **Saved:** the rounds in the order they are fought, as `clashRounds`, each side's `roundsWon` in the results, and the Clash while it runs, as `clash`. A match saved before there was a Clash has none of them, and reads as having no rounds.
+- **Sounds:** the card sound at each look. When a side gets the point, you hear the pick sound if it is yours, and the friend's pick sound if not. A round nobody wins is silent, and a Neg diff adds the time-up sound. The win, lose and tie sounds come with the results, as always. The theme stays at its match level.
+- **Flags:** a flag on a pick after a Clash also saves what it was up against and the label of its round. See [flags](#flags).
 
 ### Adding a way to win
 
@@ -651,10 +684,20 @@ The import script prints each anime with its character count. A spelling slip su
   }],
 
   winnerIds: [],                     // two or more means a draw, except with teams, where teammates win together
-  results: [{ playerId: String, score: 7342, rank: 1, bestAttribute: "speed", weakestAttribute: "support" }],
+  results: [{ playerId: String, score: 7342, rank: 1, bestAttribute: "speed", weakestAttribute: "support", roundsWon: null }],   // roundsWon only after a Clash
   teamResults: [{                    // with teams, each team best first. Otherwise null.
-    team: 1, playerIds: [String], score: 7342, rank: 1, bestAttribute: "speed", weakestAttribute: "support"
+    team: 1, playerIds: [String], score: 7342, rank: 1, bestAttribute: "speed", weakestAttribute: "support", roundsWon: null
   }],
+  clashRounds: [                     // only with a Clash, in the order they are fought. Otherwise null.
+    { attributeKey: "speed", wonBy: ["p_8fK2mQx1Zb"], label: "neg" }   // wonBy is empty when the best rating was shared
+  ],
+  clash: {                           // only with a Clash, otherwise null
+    round: 3,                        // the round on show, from 0
+    phase: "look",                   // look | result
+    phaseEndsAt: Date,
+    skippedIds: ["p_8fK2mQx1Zb"],    // who pressed Skip
+    endedAt: null                    // when it ended. Until then, there is no rematch.
+  },
 
   vote: {                            // only on a match played to the end, otherwise null
     endsAt: Date,                    // 30 seconds after the last pick
@@ -684,6 +727,7 @@ Older documents lack some fields, and read as follows:
 
 - **Saved before rematches:** no `matchNumber` or `rematch`. They read as `matchNumber: 1`, and a finished one as a results page that nobody has pressed Play again on.
 - **Saved before the vote:** no `vote`, which reads as null.
+- **Saved before the Clash:** no `clash`, `clashRounds` or `roundsWon`, which read as null.
 - **Saved before modes:** no `mode`, `team` or `teamResults`. They read as Normal, with no teams.
 - **Saved before Mega draft:** no `openCards`, `lookEndsAt`, `order` or `suggestedCard`. They read as no open cards, no look, the order their mode gives their seats, and no suggested card. A test loads saved Normal and Team duel matches of that age.
 - **A rematch saved before there was a `lineup`:** it gets the finished match's players who are still in the ranking, in seat order with their teams.
@@ -714,6 +758,10 @@ The turn holds the whole character, not only its ID. A Mega draft's open cards a
   gameId: "g_5tYk2mQx1Zb8fKaP",      // the match
   turnId: 14,                        // the pick within the match
   seat: 0,                           // the seat of the player who flagged it
+  clash: {                           // after a Clash, otherwise null. Missing from flags saved before there was one.
+    againstIds: ["40"],              // the characters it was up against in its round
+    label: "neg"                     // how close the round was
+  },
   flaggedAt: Date
 }
 ```
@@ -753,7 +801,7 @@ After connecting, the server takes the player and room from the verified socket.
 | --- | --- | --- | --- | --- |
 | `create_room` | Anyone not in a room | `{ username }` | Name follows the username rules below | `ALREADY_IN_ROOM` |
 | `join_room` | Anyone not in a room | `{ roomCode, username }` | Room exists, is in the lobby and has a free seat. Name follows the username rules below and is not taken. | `ALREADY_IN_ROOM`, `ROOM_NOT_FOUND`, `GAME_ALREADY_STARTED`, `ROOM_FULL`, `USERNAME_TAKEN` |
-| `update_lobby_settings` | Host, in the lobby or on a finished match's results page | `{ mode?, howToWin?, maxPlayers?, turnSeconds?, animeCategories? }` | The mode is `normal`, `team-duel` or `mega-draft`. How to win is `highest-score` or `lowest-score`, in any mode, and changing the mode keeps it. A Team duel always has 4 seats, and a Mega draft 2 or 4, so any other number is refused. Otherwise seats are 2, 3 or 4. Seats are never below the current player count. Timer is 10, 15 or 20. At least one known category. On the results page it changes the next match: the mode only to one in `rematch.modes`, and the seats only in a Mega draft, to the number of players still here. | `NOT_HOST`, `GAME_ALREADY_STARTED`, `INVALID_SETTINGS` |
+| `update_lobby_settings` | Host, in the lobby or on a finished match's results page | `{ mode?, howToWin?, maxPlayers?, turnSeconds?, animeCategories? }` | The mode is `normal`, `team-duel` or `mega-draft`. How to win is `highest-score`, `clash` or `lowest-score`, in any mode, and changing the mode keeps it. A Team duel always has 4 seats, and a Mega draft 2 or 4, so any other number is refused. Otherwise seats are 2, 3 or 4. Seats are never below the current player count. Timer is 10, 15 or 20. At least one known category. On the results page it changes the next match: the mode only to one in `rematch.modes`, and the seats only in a Mega draft, to the number of players still here. | `NOT_HOST`, `GAME_ALREADY_STARTED`, `INVALID_SETTINGS` |
 | `switch_team` | Any player in a lobby with teams (a Team duel, or a Mega draft of 2 against 2), or on a results page whose next match has teams | `{ wants }`, `true` to switch, `false` to stop waiting | See [Team duel](#team-duel). Sending the same value twice changes nothing. On the results page, only players in the next match's lineup. | `NOT_TEAM_DUEL`, `GAME_ALREADY_STARTED`, `GAME_NOT_ACTIVE` |
 | `start_game` | Host, in the lobby | `{}` | The mode's players (at least two connected in Normal, 4 connected with 2 on each team in a Team duel, and every seat connected in a Mega draft, 2 on each team in 2 against 2) and the mode's eligible characters (10, or 30 in a Mega draft) | `NOT_HOST`, `GAME_ALREADY_STARTED`, `NOT_ENOUGH_PLAYERS`, `TEAMS_NOT_READY`, `POOL_TOO_SMALL` |
 | `select_attribute` | Active player, in a mode that deals its cards | `{ turnId, attributeKey }` | The `completeTurn` checks. A Mega draft deals no card, so it gets `CARD_NOT_OPEN`. | `GAME_NOT_ACTIVE`, `TURN_ENDED`, `NOT_YOUR_TURN`, `UNKNOWN_ATTRIBUTE`, `ATTRIBUTE_FILLED`, `CARD_NOT_OPEN` |
@@ -764,6 +812,7 @@ After connecting, the server takes the player and room from the verified socket.
 | `start_rematch` | Host, on a finished match's results page | `{}` | The host is ready, the mode's players are ready and connected (at least two in Normal, all 4 in a Team duel, every seat in a Mega draft), and the mode's eligible characters (10, or 30 in a Mega draft) | `GAME_ALREADY_STARTED`, `GAME_NOT_ACTIVE`, `NOT_HOST`, `NOT_READY`, `NOT_ENOUGH_PLAYERS`, `TEAMS_NOT_READY`, `POOL_TOO_SMALL` |
 | `flag_pick` | Any player in the room, while a finished match's results are shown | `{ turnId, direction }`, where `direction` is `better`, `worse`, or `null` to take the flag back | The player is in this match, and the pick was made in it | `NOT_ON_RESULTS`, `UNKNOWN_PICK`, `NOT_SAVED` |
 | `cast_vote` | Any player who hasn't forfeited, while the vote is open | `{ choiceId }`, the `playerId` of the team they think won | The vote is open and its time isn't up, and the choice is a player who hasn't forfeited. The same vote twice changes nothing. | `VOTE_CLOSED`, `UNKNOWN_PLAYER` |
+| `skip_clash` | Any player still in the match, while the Clash runs | `{}` | The Clash is running. It can't be undone, and pressing it twice changes nothing. Once every connected player still in the match has pressed it, the results open. | `CLASH_OVER` |
 | `leave_room` | Any player | `{}` | Player is in a room | None |
 | `request_sync` | Any player | `{}` | Player is in a room | None |
 
@@ -810,10 +859,10 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
 {
   version: 41,
   roomCode: "K7MPQ2",
-  status: "in_progress",             // lobby | in_progress | voting | finished | abandoned
+  status: "in_progress",             // lobby | in_progress | voting | clash | finished | abandoned
   matchNumber: 1,                    // one more for each rematch
   hostId: "p_8fK2mQx1Zb",
-  settings: { mode, howToWin, maxPlayers, turnSeconds, animeCategories },   // mode: normal | team-duel | mega-draft. howToWin: highest-score | lowest-score
+  settings: { mode, howToWin, maxPlayers, turnSeconds, animeCategories },   // mode: normal | team-duel | mega-draft. howToWin: highest-score | clash | lowest-score
   attributes: [{ key, name, description }],
 
   players: [{
@@ -846,11 +895,23 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
     source                           // manual | auto
   }],
 
-  results: {                         // null until the match ends, and during the vote
+  results: {                         // null until the match ends, and during the vote and the Clash
     endReason,                       // completed | walkover | abandoned
     winnerIds: [],                   // two or more means a draw, except with teams, where teammates win together
-    ranking: [{ playerId, rank, score, bestAttribute, weakestAttribute }],   // with teams, each player has their team's
-    teams: [{ team, playerIds, rank, score, bestAttribute, weakestAttribute }]   // with teams, best first. Otherwise null.
+    ranking: [{ playerId, rank, score, bestAttribute, weakestAttribute, roundsWon }],   // with teams, each player has their team's. roundsWon only after a Clash.
+    teams: [{ team, playerIds, rank, score, bestAttribute, weakestAttribute, roundsWon }],   // with teams, best first. Otherwise null.
+    rounds: [{ attributeKey, wonBy: [], label }]   // after a Clash, in the order they were fought. Otherwise null.
+  },
+
+  clash: {                           // only while the Clash runs, otherwise null
+    round: 3, roundCount: 10,        // the round on show, from 1
+    phase: "look",                   // look: the characters. result: who got the point and the label.
+    remainingMs,                     // of this phase
+    attributeKey: "speed",
+    wonBy: null, label: null,        // only in the result phase. wonBy is empty when nobody got the point.
+    past: [{ attributeKey, wonBy, label }],   // the rounds before this one, never a later one
+    points: [{ playerIds: [], points: 2 }],   // each side's points so far, this round's too once it shows
+    skippedIds: []                   // who pressed Skip
   },
 
   vote: {                            // null if the match has no vote
@@ -942,7 +1003,8 @@ On the results page, a player can flag any pick on any team as "Should be better
 - **Checked by the server:** the player is in the room and in this match, the match has finished and its results are shown, and a pick with that `turnId` was made in it. Anything else is refused, and nothing is saved.
 - **Saved before the reply:** the reply is `{ ok: true, data: {} }` once MongoDB has the flag, or `NOT_SAVED` if it couldn't be written. It never holds a rating, a score or anything about one. Nobody else in the room hears about a flag, and `room_state` doesn't change.
 - **The page remembers its own flags** in `sessionStorage`, for the match on screen, so a refresh shows them again. `room_state` goes to everyone, so it can't say what one player chose.
-- **Never changes a rating by itself.** `npm run flags` writes `server/data/flags.csv`, which git ignores: one row per character and attribute, with Id, name, attribute, how many said better and worse, and from how many matches, most-flagged first. It reads only the flags and the characters' Ids and names, so no rating is read, written or printed. A person reads the file and decides whether to change the sheet.
+- **After a Clash** a flag also saves the characters the pick was up against in its round and the round's label. Flags from the results list of rounds and from the cards are the same.
+- **Never changes a rating by itself.** `npm run flags` writes `server/data/flags.csv`, which git ignores: one row per character and attribute, with Id, name, attribute, how many said better and worse, and from how many matches, most-flagged first. Flags from a Clash get rows of their own for each set of opponents and label, with two more columns: "Up against", their names joined by " & ", and "Clash label", such as "Neg diff". Both are empty for other flags. It reads only the flags and the characters' Ids and names, so no rating is read, written or printed. A person reads the file and decides whether to change the sheet.
 - **Requests** count towards the limit of 10 events per second.
 
 ### Universal rating scale

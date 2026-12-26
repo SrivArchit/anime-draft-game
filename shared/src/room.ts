@@ -22,24 +22,35 @@ const maxVoteMs = 120_000;
 const maxLookMs = 60_000;
 /** A Mega draft lays out 30 cards. */
 const maxOpenCards = 60;
+/** Each half of a Clash round lasts 2 seconds. A little room here too. */
+const maxClashPhaseMs = 10_000;
 
 /** The ways to play. Each one's rules are in server/src/domain/modes/. */
 export const modeKeySchema = z.enum(['normal', 'team-duel', 'mega-draft']);
 
 /** How a match is won, in any mode. Each one's rules are in server/src/domain/winRules/. */
-export const winRuleKeySchema = z.enum(['highest-score', 'lowest-score']);
+export const winRuleKeySchema = z.enum(['highest-score', 'clash', 'lowest-score']);
 
 /**
- * What the checks below need to know about a match's mode: whether it is played in two
- * teams, whether players choose from open cards, and whether it has a vote. The rules
- * themselves are in the server's mode files, and a test there checks that the two agree.
- * A Mega draft has teams only as 2 against 2.
+ * How close a Clash round was, from the gap between the winner's rating and the next best
+ * one: neg (35 or more), low, mid, high, extreme (1 to 3) and even (0, nobody gets the point).
+ * The gap itself never leaves the server. The limits are in server/src/config/game.ts.
  */
-export function shapeOf({ mode, maxPlayers }: { mode: ModeKey; maxPlayers: number }) {
+export const clashLabelKeySchema = z.enum(['neg', 'low', 'mid', 'high', 'extreme', 'even']);
+
+/**
+ * What the checks below need to know about a match's mode and way to win: whether it is
+ * played in two teams, whether players choose from open cards, whether it has a vote, and
+ * whether it has a Clash. The rules themselves are in the server's mode and way-to-win files,
+ * and a test there checks that the two agree. A Mega draft has teams only as 2 against 2.
+ * A Clash has no vote, because it shows who won.
+ */
+export function shapeOf({ mode, maxPlayers, howToWin }: { mode: ModeKey; maxPlayers: number; howToWin: WinRuleKey }) {
   return {
     hasTeams: mode === 'team-duel' || (mode === 'mega-draft' && maxPlayers === 4),
     hasOpenCards: mode === 'mega-draft',
-    hasVote: mode === 'normal',
+    hasVote: mode === 'normal' && howToWin !== 'clash',
+    hasClash: howToWin === 'clash',
   };
 }
 
@@ -142,7 +153,53 @@ const rankingEntrySchema = z.strictObject({
   score: wholeNumber.nullable(),
   bestAttribute: keySchema.nullable(),
   weakestAttribute: keySchema.nullable(),
+  /** After a Clash: how many rounds this player, or their team, won. Null in every other way to win. */
+  roundsWon: wholeNumber.nullable(),
 });
+
+/**
+ * One round of a Clash: the attribute fought over, the players of the side that won it, and
+ * how close it was. Never the ratings or the gap.
+ */
+const clashRoundSchema = z.strictObject({
+  attributeKey: keySchema,
+  /** The players of the side that got the point, a team's both. Empty when the best rating was shared. */
+  wonBy: z.array(playerIdSchema),
+  label: clashLabelKeySchema,
+});
+
+/**
+ * The Clash after the last pick, one round at a time. Each round first shows the attribute,
+ * and everyone looks at the sides' characters for it. Then it shows who got the point, how
+ * close it was, and the points so far. Only the rounds fought so far are here, never a later
+ * one, and the results wait until it is over.
+ */
+const clashSchema = z
+  .strictObject({
+    /** The round on show, from 1. */
+    round: positiveNumber,
+    roundCount: positiveNumber,
+    phase: z.enum(['look', 'result']),
+    remainingMs: wholeNumber.max(maxClashPhaseMs),
+    attributeKey: keySchema,
+    /** Null while everyone looks. Empty when nobody got the point. */
+    wonBy: z.array(playerIdSchema).nullable(),
+    label: clashLabelKeySchema.nullable(),
+    /** The rounds before this one, in the order they were fought. */
+    past: z.array(clashRoundSchema),
+    /** Each side's points so far, this round's too once it shows. A side is a player, or a team's players. */
+    points: z.array(z.strictObject({ playerIds: z.array(playerIdSchema).min(1), points: wholeNumber })),
+    /** Who pressed Skip. When every connected player in the match has, the results open. */
+    skippedIds: z.array(playerIdSchema),
+  })
+  .refine(({ phase, wonBy, label }) => (phase === 'look') === (wonBy === null) && (wonBy === null) === (label === null), {
+    message: 'the winner and the label show only after the look',
+    path: ['wonBy'],
+  })
+  .refine(({ round, roundCount, past }) => round <= roundCount && past.length === round - 1, {
+    message: 'only the rounds before this one are past',
+    path: ['past'],
+  });
 
 /** While the results are shown: who pressed Play again, and the settings for the next match. */
 const rematchSchema = z
@@ -193,6 +250,8 @@ const teamResultSchema = z.strictObject({
   score: wholeNumber.nullable(),
   bestAttribute: keySchema.nullable(),
   weakestAttribute: keySchema.nullable(),
+  /** After a Clash: how many rounds the team won. Null in every other way to win. */
+  roundsWon: wholeNumber.nullable(),
 });
 
 const matchResultsSchema = z.strictObject({
@@ -202,14 +261,16 @@ const matchResultsSchema = z.strictObject({
   ranking: z.array(rankingEntrySchema),
   /** Each team, best first. Null in a mode without teams. */
   teams: z.array(teamResultSchema).nullable(),
+  /** After a Clash, every round in the order it was fought. Null otherwise, and after a walkover. */
+  rounds: z.array(clashRoundSchema).nullable(),
 });
 
 export const roomStateSchema = z
   .strictObject({
     version: wholeNumber,
     roomCode: roomCodeSchema,
-    /** voting: every pick is made, and the results wait for the vote. */
-    status: z.enum(['lobby', 'in_progress', 'voting', 'finished', 'abandoned']),
+    /** voting: every pick is made, and the results wait for the vote. clash: they wait for the Clash. */
+    status: z.enum(['lobby', 'in_progress', 'voting', 'clash', 'finished', 'abandoned']),
     /** 1 for the room's first match, 2 for its first rematch, and so on. */
     matchNumber: positiveNumber,
     hostId: playerIdSchema,
@@ -230,6 +291,8 @@ export const roomStateSchema = z
     rematch: rematchSchema.nullable(),
     /** Null if the match had no vote: before it ends, after a walkover, or after everyone left. */
     vote: voteSchema.nullable(),
+    /** Only while the Clash runs. Its rounds are in the results afterwards. */
+    clash: clashSchema.nullable(),
   })
   .refine(({ status, turn, look }) => (turn !== null || look !== null) === (status === 'in_progress') && (turn === null || look === null), {
     message: 'a match in progress has a turn, or in a Mega draft first the look at the cards, never both',
@@ -263,6 +326,10 @@ export const roomStateSchema = z
     message: 'only a mode with teams has team results, and only a mode with a vote has one',
     path: ['results'],
   })
+  .refine(({ settings, status, results, clash }) => (clash !== null) === (status === 'clash') && (clash === null || shapeOf(settings).hasClash) && (results?.rounds == null || shapeOf(settings).hasClash), {
+    message: 'only a Clash has rounds, and its stage shows only while it runs',
+    path: ['clash'],
+  })
   .refine(
     ({ settings, status, turn, openCards, look }) => {
       const { hasOpenCards } = shapeOf(settings);
@@ -281,6 +348,9 @@ export type RoomState = z.infer<typeof roomStateSchema>;
 export type RoomSettings = z.infer<typeof roomSettingsSchema>;
 export type ModeKey = z.infer<typeof modeKeySchema>;
 export type WinRuleKey = z.infer<typeof winRuleKeySchema>;
+export type ClashLabelKey = z.infer<typeof clashLabelKeySchema>;
+export type ClashRound = z.infer<typeof clashRoundSchema>;
+export type ClashState = z.infer<typeof clashSchema>;
 export type Team = z.infer<typeof teamSchema>;
 export type TeamResult = z.infer<typeof teamResultSchema>;
 export type EndReason = z.infer<typeof endReasonSchema>;

@@ -260,6 +260,7 @@ export function socketTest(name: string, run: (world: World) => Promise<void>, t
       checkForLeaks(records, pages, saved, realNumbers ? [] : privateNumbersOf(numbers.catalogue));
       checkNoUpcomingCharacters(records, numbers.catalogue, saved);
       checkVoteKeepsResultsBack(records);
+      checkClashShowsOneRoundAtATime(records, saved);
       assert.deepEqual(errors, [], 'the server logged errors that the test did not expect');
     } finally {
       for (const { client } of records) await client.disconnect();
@@ -345,6 +346,38 @@ function checkVoteKeepsResultsBack(records: ClientRecord[]): void {
       assert.equal(results, null, 'LEAK CHECK: results while the vote is open');
       const text = JSON.stringify(rest);
       for (const name of resultNames) assert.ok(!text.includes(`"${name}":`), `LEAK CHECK: "${name}" while the vote is open`);
+    }
+  }
+}
+
+/**
+ * While the Clash runs, nobody may learn the results, and never a round before it is
+ * fought: only the rounds before the one on show, exactly as the server fought them, and
+ * that round's winner and label only once its look is over. The points count only those.
+ */
+function checkClashShowsOneRoundAtATime(records: ClientRecord[], saved: SavedMatch[]): void {
+  const resultNames = ['results', 'score', 'rank', 'winnerIds', 'bestAttribute', 'weakestAttribute', 'roundsWon', 'rounds', 'counts', 'verdict'];
+  const savedRounds = new Map(saved.map(({ roomCode, matchNumber, clashRounds }) => [`${roomCode}:${matchNumber}`, clashRounds]));
+  for (const { client } of records) {
+    for (const { event, payload } of client.messages) {
+      const state = event === null ? (payload as Reply | undefined)?.data?.state : event === 'room_state' ? (payload as RoomState) : undefined;
+      if (state?.status !== 'clash') continue;
+      const { results, clash, ...rest } = state;
+      assert.equal(results, null, 'LEAK CHECK: results during the Clash');
+      const text = JSON.stringify(rest);
+      for (const name of resultNames) assert.ok(!text.includes(`"${name}":`), `LEAK CHECK: "${name}" during the Clash`);
+      const rounds = savedRounds.get(`${state.roomCode}:${state.matchNumber}`);
+      assert.ok(clash && rounds, 'a Clash needs its saved rounds');
+      const current = rounds[clash.round - 1];
+      assert.ok(current);
+      assert.deepEqual(clash.past, rounds.slice(0, clash.round - 1), 'LEAK CHECK: the past rounds are not the ones fought');
+      assert.equal(clash.attributeKey, current.attributeKey);
+      const isShown = clash.phase === 'result';
+      assert.deepEqual([clash.wonBy, clash.label], isShown ? [current.wonBy, current.label] : [null, null], 'LEAK CHECK: a round’s result before its look is over');
+      const shown = rounds.slice(0, isShown ? clash.round : clash.round - 1);
+      for (const { playerIds, points } of clash.points) {
+        assert.equal(points, shown.filter(({ wonBy }) => wonBy.includes(playerIds[0] ?? '')).length, 'LEAK CHECK: points from a round not yet shown');
+      }
     }
   }
 }

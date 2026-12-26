@@ -185,7 +185,7 @@ test('a player who forfeits keeps their picks, and their teammate takes all of t
       [2, ['c', 'd'], 1, 5000],
     ],
   );
-  assert.deepEqual(results?.ranking.at(-1), { playerId: 'b', rank: null, score: null, bestAttribute: null, weakestAttribute: null });
+  assert.deepEqual(results?.ranking.at(-1), { playerId: 'b', rank: null, score: null, bestAttribute: null, weakestAttribute: null, roundsWon: null });
 });
 
 test('a player who forfeits on their own turn hands it to their teammate, with a new card', () => {
@@ -220,7 +220,7 @@ test('if both players of a team forfeit, the other team wins by walkover, with n
   assert.equal(match.status, 'in_progress', 'b still plays for Team 1');
   leaveMatch(match, 'b', startTime, first);
 
-  const nothing = { score: null, bestAttribute: null, weakestAttribute: null };
+  const nothing = { score: null, bestAttribute: null, weakestAttribute: null, roundsWon: null };
   assert.equal(match.status, 'finished');
   assert.deepEqual(match.results, {
     endReason: 'walkover',
@@ -235,6 +235,7 @@ test('if both players of a team forfeit, the other team wins by walkover, with n
       { team: 2, playerIds: ['c', 'd'], rank: 1, ...nothing },
       { team: 1, playerIds: ['a', 'b'], rank: null, ...nothing },
     ],
+    rounds: null,
   });
 });
 

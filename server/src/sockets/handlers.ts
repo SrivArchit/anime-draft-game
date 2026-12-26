@@ -3,6 +3,7 @@
 
 import {
   castVoteSchema,
+  skipClashSchema,
   createRoomSchema,
   emptyReplySchema,
   flagPickSchema,
@@ -104,6 +105,7 @@ export function registerHandlers(options: HandlerOptions): void {
   listen(options, 'start_rematch', startRematchSchema, () => asMember((member) => rooms.startRematch(member)));
   listen(options, 'flag_pick', flagPickSchema, flagPick);
   listen(options, 'cast_vote', castVoteSchema, (payload) => asMember((member) => rooms.castVote(member, payload)));
+  listen(options, 'skip_clash', skipClashSchema, () => asMember((member) => rooms.skipClash(member)));
   listen(options, 'leave_room', leaveRoomSchema, () => asMember(leave));
   listen(options, 'request_sync', requestSyncSchema, () =>
     asMember(({ roomCode }) => {

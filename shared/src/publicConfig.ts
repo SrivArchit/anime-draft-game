@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { modeKeySchema, winRuleKeySchema } from './room.ts';
+import { clashLabelKeySchema, modeKeySchema, winRuleKeySchema } from './room.ts';
 
 // What GET /api/config returns.
 //
@@ -15,6 +15,8 @@ export const publicConfigSchema = z.strictObject({
       kanji: z.string().regex(/^\p{Script=Han}$/u),
       /** 2 or 3 capital letters, such as STR, where the name can't fit. */
       short: z.string().regex(/^[A-Z]{2,3}$/),
+      /** Said during this attribute's Clash round, such as for Trash Bin, where the more useless character wins. Null for most. */
+      clashNote: z.string().nullable(),
     }),
   ),
   animeCategories: z.array(
@@ -55,6 +57,8 @@ export const publicConfigSchema = z.strictObject({
       notice: z.string().nullable(),
     }),
   ),
+  /** How close a Clash round was, in order from the widest gap. Only names: the limits stay on the server. */
+  clashLabels: z.array(z.strictObject({ key: clashLabelKeySchema, name: z.string(), phrase: z.string() })),
   lobbyOptions: z.strictObject({
     maxPlayers: z.array(z.number().int()),
     turnSeconds: z.array(z.number().int()),

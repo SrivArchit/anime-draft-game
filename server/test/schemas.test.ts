@@ -53,6 +53,7 @@ const lobby: RoomState = {
   results: null,
   rematch: null,
   vote: null,
+  clash: null,
   openCards: null,
   look: null,
 };
@@ -82,10 +83,11 @@ const finished: RoomState = {
     endReason: 'completed',
     winnerIds: [host],
     ranking: [
-      { playerId: host, rank: 1, score: 7342, bestAttribute: 'speed', weakestAttribute: 'speed' },
-      { playerId: guest, rank: null, score: null, bestAttribute: null, weakestAttribute: null },
+      { playerId: host, rank: 1, score: 7342, bestAttribute: 'speed', weakestAttribute: 'speed', roundsWon: null },
+      { playerId: guest, rank: null, score: null, bestAttribute: null, weakestAttribute: null, roundsWon: null },
     ],
     teams: null,
+    rounds: null,
   },
 };
 
@@ -104,7 +106,7 @@ const afterVote: RoomState = {
 const abandoned: RoomState = {
   ...finished,
   status: 'abandoned',
-  results: { endReason: 'abandoned', winnerIds: [], ranking: [], teams: null },
+  results: { endReason: 'abandoned', winnerIds: [], ranking: [], teams: null, rounds: null },
 };
 
 type Checkable = { safeParse: (value: unknown) => { success: boolean } };
@@ -327,7 +329,7 @@ test('internal codes are not public error codes', () => {
     rejects(roomReplySchema, { ok: false, error: { code, message: 'No.' } });
   }
   accepts(emptyReplySchema, { ok: false, error: { code: 'TURN_ENDED', message: 'That turn is already over.' } });
-  assert.equal(errorCodeSchema.options.length, 28);
+  assert.equal(errorCodeSchema.options.length, 29);
 });
 
 test('a flag names a pick by its turn, says which way, and holds nothing else', () => {

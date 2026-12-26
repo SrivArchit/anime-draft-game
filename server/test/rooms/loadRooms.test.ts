@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { setImmediate as nextTick } from 'node:timers/promises';
-import { attributes, roomTimes, timing } from '../../src/config/game.ts';
+import { attributes, clashTiming, roomTimes, timing } from '../../src/config/game.ts';
 import { unfilledAttributes, type DraftCharacter } from '../../src/domain/match.ts';
 import { buildCatalogue, type CharacterCatalogue } from '../../src/persistence/characterCatalogue.ts';
 import { createMongoMatchStore } from '../../src/persistence/matchStore.ts';
@@ -66,7 +66,7 @@ function setUp(t: TestContext) {
 
   /** Plays on a server of its own, with Naruto characters only. */
   async function playMatch(playerCount: number, picks: number, { isVoteKept = false, howToWin = 'highest-score' } = {}) {
-    const { service } = await startServer();
+    const { service, clock } = await startServer();
     const host = service.createRoom({ username: 'Player 1' });
     assert.ok(host.ok);
     const { room } = host;
@@ -88,7 +88,7 @@ function setUp(t: TestContext) {
     assert.ok(room.gameId);
     const findSaved = () => find(room.gameId ?? '');
     assert.equal(findSaved()?.version, room.version);
-    return { service, room, sessions, gameId: room.gameId, findSaved };
+    return { service, room, sessions, gameId: room.gameId, findSaved, clock };
   }
   return { time, logs, store, documents, startServer, playMatch };
 }
@@ -490,6 +490,57 @@ test('a match saved before there were ways to win loads as Highest score', async
   assert.equal(loaded.rematch?.settings.howToWin, 'highest-score');
   assert.equal(loaded.match?.howToWin, 'highest-score');
   assert.deepEqual(loaded.match?.results, room.match?.results);
+});
+
+test('a match saved before there was a Clash loads with no rounds, and none won', async (t) => {
+  const { startServer, playMatch, documents } = setUp(t);
+  const { gameId, room } = await playMatch(2, 2 * attributes.length);
+  const document = documents.get(gameId) as unknown as SavedMatch;
+  for (const key of ['clash', 'clashRounds'] as const) Reflect.deleteProperty(document, key);
+  for (const entry of document.results) Reflect.deleteProperty(entry, 'roundsWon');
+
+  const { rooms } = await startServer();
+  const loaded = firstOf(rooms);
+  assert.equal(loaded.clash, null);
+  assert.equal(loaded.match?.results?.rounds, null);
+  assert.ok(loaded.match?.results?.ranking.every(({ roundsWon }) => roundsWon === null));
+  assert.deepEqual(loaded.match?.results, room.match?.results);
+  assert.notEqual(loaded.rematch, null);
+});
+
+test('a Clash survives a restart: the same round starts again from its look, with its points and Skips', async (t) => {
+  const { startServer, playMatch, time } = setUp(t);
+  const { room, sessions, clock, service } = await playMatch(2, 2 * attributes.length, { howToWin: 'clash' });
+  const [host, rin] = sessions;
+  assert.ok(host && rin && room.clash && room.match?.results?.rounds);
+  const rounds = structuredClone(room.match.results.rounds);
+  assert.equal(room.vote, null, 'no vote with a Clash');
+  // To the second round's result, where Rin presses Skip.
+  clock.advance(clashTiming.lookMs + clashTiming.resultMs + clashTiming.lookMs);
+  assert.deepEqual([room.clash.round, room.clash.phase], [1, 'result']);
+  assert.deepEqual(service.skipClash(rin), { ok: true });
+  await nextTick();
+
+  time.now += 20_000;
+  const restarted = await startServer();
+  const loaded = firstOf(restarted.rooms);
+  assert.deepEqual(loaded.clash, { round: 1, phase: 'look', phaseEndsAt: time.now + clashTiming.lookMs, skippedIds: [rin.playerId], endedAt: null });
+  assert.deepEqual(loaded.match?.results?.rounds, rounds, 'the rounds keep their order');
+  assert.equal(loaded.rematch, null, 'the rematch comes after the Clash');
+  const view = buildRoomState(loaded, attributes, restarted.clock.now);
+  assert.deepEqual([view.status, view.results], ['clash', null]);
+  assert.deepEqual([view.clash?.round, view.clash?.phase, view.clash?.past], [2, 'look', rounds.slice(0, 1)]);
+  for (const player of view.players) assert.deepEqual([player.connection, player.graceRemainingMs], ['reconnecting', timing.resultsSeatMs]);
+
+  // The host comes back and watches to the end: the second round again, and the rest.
+  assert.ok(restarted.service.reconnect(host).ok);
+  restarted.clock.advance((rounds.length - 1) * (clashTiming.lookMs + clashTiming.resultMs) - clashTiming.resultMs);
+  assert.equal(loaded.clash?.endedAt, null, 'the last result is still on show');
+  restarted.clock.advance(clashTiming.resultMs);
+  assert.equal(loaded.clash?.endedAt, restarted.clock.now);
+  const after = buildRoomState(loaded, attributes, restarted.clock.now);
+  assert.deepEqual([after.status, after.clash, after.results?.rounds], ['finished', null, rounds]);
+  assert.notEqual(after.rematch, null);
 });
 
 test('a live match keeps its way to win through a restart', async (t) => {

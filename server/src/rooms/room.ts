@@ -1,4 +1,5 @@
 import type { RoomSettings, Team } from '@anime-draft/shared';
+import type { Clash } from '../domain/clash.ts';
 import type { Match } from '../domain/match.ts';
 import type { Vote } from '../domain/vote.ts';
 
@@ -74,6 +75,11 @@ export type Room = {
    * wait. It stays, closed, while the results are shown. Null if the match had none.
    */
   vote: Vote | null;
-  /** Only while the results of a finished match are shown. Not while the vote is open. */
+  /**
+   * The Clash after a match played to the end, when the way to win has one. While it runs,
+   * the results wait. It stays, ended, while the results are shown. Null if the match had none.
+   */
+  clash: Clash | null;
+  /** Only while the results of a finished match are shown. Not while the vote or the Clash is open. */
   rematch: Rematch | null;
 };

@@ -31,6 +31,17 @@ import {
   reconnectPlayer,
   resumeAfterRestart,
 } from '../domain/connection.ts';
+import {
+  advanceClash,
+  findClashOpponents,
+  isClashSkipped,
+  isInClash,
+  restartRound,
+  shouldHoldClash,
+  skipClash as recordSkip,
+  startClash,
+  type Clash,
+} from '../domain/clash.ts';
 import { findPlayer, type ActionResult, type Match, type RandomInt, type RuleErrorCode } from '../domain/match.ts';
 import { findMode, modeOf, rematchModes, teamSizeOf, type Mode } from '../domain/modes/index.ts';
 import { findWinRule } from '../domain/winRules/index.ts';
@@ -86,6 +97,7 @@ type Deadline =
   | { at: number; kind: 'countdown'; playerId: string }
   | { at: number; kind: 'host' }
   | { at: number; kind: 'vote' }
+  | { at: number; kind: 'clash' }
   | { at: number; kind: 'look' };
 
 const maxRoomCodeTries = 100;
@@ -119,6 +131,7 @@ export function createRoomService(options: RoomServiceOptions) {
       lobbyActiveAt: now(),
       matchEndedAt: null,
       vote: null,
+      clash: null,
       rematch: null,
     };
     rooms.set(roomCode, room);
@@ -360,6 +373,7 @@ export function createRoomService(options: RoomServiceOptions) {
     room.matchStartedAt = time;
     room.matchEndedAt = null;
     room.vote = null;
+    room.clash = null;
     room.rematch = null;
     // First, so that they don't get the new match's state.
     if (leftOut.length > 0) events.leftOut(room, leftOut);
@@ -376,13 +390,26 @@ export function createRoomService(options: RoomServiceOptions) {
     const room = findRoomOf(member);
     if (!room) return refuse('NOT_IN_ROOM');
     const { match, gameId } = room;
-    if (!match || match.status !== 'finished' || gameId === null || isVoteOpen(room)) return refuse('NOT_ON_RESULTS');
+    if (!match || match.status !== 'finished' || gameId === null || isVoteOpen(room) || isClashOpen(room)) return refuse('NOT_ON_RESULTS');
     const player = findPlayer(match, member.playerId);
     if (player.status !== 'active') return refuse('NOT_ON_RESULTS');
     const pick = match.selections.find((selection) => selection.turnId === turnId);
     if (!pick) return refuse('UNKNOWN_PICK');
     const { character, attributeKey } = pick;
-    return { ok: true, pick: { characterId: character.characterId, attributeKey, gameId, turnId, seat: player.seat } };
+    // After a Clash, the flag also says what the pick was up against, for the flag list.
+    const clash = room.clash ? findClashOpponents(match, pick.playerId, attributeKey) : null;
+    return { ok: true, pick: { characterId: character.characterId, attributeKey, gameId, turnId, seat: player.seat, clash } };
+  }
+
+  /** Skip in the Clash. It can't be undone. Once every connected player in it has pressed it, the results open. */
+  function skipClash(member: Member): RoomResult {
+    const room = findRoomOf(member);
+    if (!room) return refuse('NOT_IN_ROOM');
+    const { match, clash } = room;
+    if (!match || !clash || clash.endedAt !== null || !isInClash(match, member.playerId)) return refuse('CLASH_OVER');
+    // Pressing it again changes nothing. Otherwise this may be the last Skip, which ends it.
+    if (recordSkip(clash, member.playerId)) announceChange(room);
+    return done;
   }
 
   /**
@@ -564,7 +591,9 @@ export function createRoomService(options: RoomServiceOptions) {
             ? expireCountdown(room, deadline.playerId, time)
             : deadline.kind === 'vote'
               ? expireVote(room, time)
-              : deadline.kind === 'look'
+              : deadline.kind === 'clash'
+                ? expireClashPhase(room, time)
+                : deadline.kind === 'look'
                 ? expireLook(room, time)
                 : expireHostAway(room, time);
       if (hasChanged) return; // announcing the change has set the next timer
@@ -618,6 +647,16 @@ export function createRoomService(options: RoomServiceOptions) {
     const { vote } = room;
     if (!vote || vote.endedAt !== null || time < vote.endsAt) return false;
     announceChange(room); // which ends the vote
+    return true;
+  }
+
+  /** A Clash phase is over: the round's result shows, the next round starts, or the results open. Returns false if it was too early. */
+  function expireClashPhase(room: Room, time: number): boolean {
+    const { match, clash } = room;
+    const roundCount = match?.results?.rounds?.length;
+    if (!match || !clash || clash.endedAt !== null || roundCount === undefined || time < clash.phaseEndsAt) return false;
+    if (advanceClash(clash, roundCount, time)) endClash(room, match, clash);
+    announceChange(room);
     return true;
   }
 
@@ -695,6 +734,8 @@ export function createRoomService(options: RoomServiceOptions) {
         if (rematch) rematch.hostMovesAt = now() + timing.graceMs;
         // An open vote gets its full time again, as a turn does.
         if (room.vote && room.vote.endedAt === null) room.vote.endsAt = now() + timing.voteMs;
+        // A Clash starts the round on show again, with the points so far.
+        if (room.clash && room.clash.endedAt === null) restartRound(room.clash, now());
       }
       room.version += 1;
       setTimer(room);
@@ -748,6 +789,9 @@ export function createRoomService(options: RoomServiceOptions) {
     // Any change may end the vote: the last vote, the time, or the last one who hadn't voted going away.
     const { vote } = room;
     if (match && vote && vote.endedAt === null && isVoteOver(vote, match, now())) endVote(room, match, vote);
+    // And the Clash: everyone pressed Skip, or the last who hadn't went away.
+    const { clash } = room;
+    if (match && clash && clash.endedAt === null && isClashSkipped(clash, match)) endClash(room, match, clash);
     room.version += 1;
     setTimer(room);
     if (room.match) saver.save(room); // runs on its own, so nobody waits for it
@@ -755,14 +799,23 @@ export function createRoomService(options: RoomServiceOptions) {
   }
 
   /**
-   * A match played to the end goes to the friends' vote first. After that, or straight after
-   * a walkover, the results page offers a rematch. An abandoned match has nobody left to play.
+   * A match played to the end goes to the friends' vote or the Clash first, by its way to win.
+   * After that, or straight after a walkover, the results page offers a rematch. An abandoned
+   * match has nobody left to play.
    */
   function endMatch(room: Room, match: Match): void {
     const time = now();
     room.matchEndedAt = time;
     if (shouldHoldVote(match)) room.vote = startVote(time, timing.voteMs);
+    else if (shouldHoldClash(match)) room.clash = startClash(match, time, randomInt);
     else if (match.status === 'finished') offerRematch(room, match, time);
+  }
+
+  /** The results are shown now, with the rematch. */
+  function endClash(room: Room, match: Match, clash: Clash): void {
+    const time = now();
+    clash.endedAt = time;
+    offerRematch(room, match, time);
   }
 
   /** The results are shown now, with the rematch. */
@@ -836,6 +889,7 @@ export function createRoomService(options: RoomServiceOptions) {
     startRematch,
     findPickToFlag,
     castVote,
+    skipClash,
     selectAttribute,
     suggestAttribute,
     takeCard,
@@ -959,8 +1013,11 @@ const findNextLobbyHost = ({ players }: Room): RoomPlayer | undefined =>
 /** While it is open, the results wait for the vote. */
 const isVoteOpen = ({ vote }: Room): boolean => vote !== null && vote.endedAt === null;
 
+/** And for the Clash. */
+const isClashOpen = ({ clash }: Room): boolean => clash !== null && clash.endedAt === null;
+
 /** Returns null when the room is waiting for nothing. */
-function findNextDeadline({ match, players, rematch, hostId, vote }: Room): Deadline | null {
+function findNextDeadline({ match, players, rematch, hostId, vote, clash }: Room): Deadline | null {
   const deadlines: Deadline[] = [];
   // The turn comes first, so it wins a tie. Its auto-pick may fill the profile
   // of someone whose countdown ends at the same moment, and save their place.
@@ -976,6 +1033,7 @@ function findNextDeadline({ match, players, rematch, hostId, vote }: Room): Dead
   );
   if (rematch && rematch.hostMovesAt !== null && someoneCanHost) deadlines.push({ at: rematch.hostMovesAt, kind: 'host' });
   if (vote && vote.endedAt === null) deadlines.push({ at: vote.endsAt, kind: 'vote' });
+  if (clash && clash.endedAt === null) deadlines.push({ at: clash.phaseEndsAt, kind: 'clash' });
   if (match?.status === 'in_progress' && match.lookEndsAt !== null) deadlines.push({ at: match.lookEndsAt, kind: 'look' });
   const earliest = Math.min(...deadlines.map(({ at }) => at));
   return deadlines.find(({ at }) => at === earliest) ?? null;

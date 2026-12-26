@@ -112,10 +112,14 @@ export function RematchStatus({ state, myId, nameOf, isLeftOut, nextMatch }: Rem
       {rematch && !isLeftOut && canChange && config && (
         <p className="m-0 flex flex-wrap items-center gap-x-2">
           <span>
-            <strong>Next match:</strong> {describeSettings(rematch.settings, config, state.settings.mode)}
+            {/* "Next:" on a phone, so Change still fits beside a longer line. A screen reader hears all of it. */}
+            <strong>
+              Next<span className="max-tablet:sr-only"> match</span>:
+            </strong>{' '}
+            {describeSettings(rematch.settings, config, state.settings.mode)}
           </span>
           {isHost && (
-            <LinkButton type="button" onClick={() => nextMatch.current?.showModal()}>
+            <LinkButton type="button" isInline onClick={() => nextMatch.current?.showModal()}>
               Change
             </LinkButton>
           )}

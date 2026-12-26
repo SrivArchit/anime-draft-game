@@ -2,7 +2,12 @@
 // winRules.test.ts can check that Highest score still gives exactly the same results.
 // Don't change it to follow the game: it is the record of what Highest score must do.
 
-import { isTeamMatch, picksOf, type EndReason, type Match, type MatchPlayer, type MatchResults, type RankingEntry, type TeamResult } from '../../src/domain/match.ts';
+import { isTeamMatch, picksOf, type EndReason, type Match, type MatchPlayer, type MatchResults as NewResults, type RankingEntry as NewEntry, type TeamResult as NewTeamResult } from '../../src/domain/match.ts';
+
+// The results as they were then, before Clash rounds were counted.
+type RankingEntry = Omit<NewEntry, 'roundsWon'>;
+type TeamResult = Omit<NewTeamResult, 'roundsWon'>;
+export type MatchResults = Omit<NewResults, 'ranking' | 'teams' | 'rounds'> & { ranking: RankingEntry[]; teams: TeamResult[] | null };
 
 const unscoredEntry = (playerId: string, rank: number | null): RankingEntry => ({ playerId, rank, score: null, bestAttribute: null, weakestAttribute: null });
 

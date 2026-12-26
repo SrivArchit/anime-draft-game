@@ -310,6 +310,8 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     },
     flagPick,
     castVote,
+    /** In the Clash: go to the results. It can't be undone, and the results open once everyone here has. */
+    skipClash: () => request('skip_clash'),
     leave,
     makeNewRoom,
     /** From "session ended", or from results that a rematch left behind, to the start page. */

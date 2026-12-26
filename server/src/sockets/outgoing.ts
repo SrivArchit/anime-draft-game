@@ -68,5 +68,6 @@ export const errorMessages: Record<ErrorCode, string> = {
   UNKNOWN_PICK: 'There is no such pick in this match.',
   NOT_SAVED: 'That wasn’t saved. Try again.',
   VOTE_CLOSED: 'The vote is over.',
+  CLASH_OVER: 'The Clash is over.',
   UNKNOWN_PLAYER: 'That player isn’t in the vote.',
 };

@@ -118,3 +118,105 @@ test('Lowest score: the lobby, every turn, the vote and the results say so, the 
 
   checkNoPrivateKeys(received, 60);
 });
+
+/** Plays every pick of the match, checking that each turn says a Clash comes after the last one. */
+async function playToTheClash(pages: Page[]): Promise<void> {
+  for (let picks = 0; picks < attributes.length * pages.length; picks += 1) {
+    if (picks % pages.length === 0) assert.equal(await notice(pages[0]!).textContent(), 'Clash after the last pick.', `turn ${picks + 1}`);
+    await pick(pages);
+  }
+}
+
+const roundLine = (page: Page) => page.getByText(/^Clash · Round \d+ of \d+$/);
+const roundOn = async (page: Page) => Number(/Round (\d+)/.exec((await roundLine(page).textContent()) ?? '')?.[1]);
+
+test('Clash with 2 players: the rounds come one at a time, a reload keeps the round, Skip opens the results, and a round’s face can be flagged', limit, async () => {
+  received.length = 0;
+  const pages = await openLobby(['Archit', 'Rin']);
+  const [archit, rin] = pages as [Page, Page];
+  const panel = (page: Page) => page.locator('[data-lobby-panel]');
+  await archit.getByRole('radio', { name: 'Clash' }).click();
+  for (const page of pages) await sees(panel(page), 'After the last pick, the attributes fight one by one. Most rounds won wins.');
+  await button(archit, 'Start match').click();
+  for (const page of pages) await heading(page, 'Draft').waitFor();
+  await playToTheClash(pages);
+
+  // Round 1 shows both characters, then who got the point and how close it was.
+  for (const page of pages) {
+    await roundLine(page).waitFor();
+    assert.equal(await page.locator('[data-fight-card]').count(), 2);
+  }
+  await archit.locator('[data-label]').waitFor();
+  const shown = lastState().clash;
+  assert.ok(shown && shown.phase === 'result');
+  const label = (await archit.locator('[data-label]').textContent()) ?? '';
+  const named = lastState().clash?.label;
+  assert.ok(named && label.length > 0);
+  assert.equal(lastState().results, null, 'no results during the Clash');
+
+  // A reload comes back to the Clash, at the same round or a later one.
+  const before = await roundOn(archit);
+  await rin.reload();
+  await roundLine(rin).waitFor();
+  assert.ok((await roundOn(rin)) >= before);
+
+  // Skip: the first one waits for the other.
+  await button(archit, 'Skip to the results').click();
+  await sees(rin, '1 of 2 want to skip.');
+  await button(rin, 'Skip to the results').click();
+  for (const page of pages) await heading(page, /^Results: /).waitFor();
+
+  // Rounds won are the big number, with the score beside it, and the line says how it was won.
+  const { results } = lastState();
+  assert.ok(results?.rounds);
+  assert.equal(results.rounds.length, attributes.length);
+  const [first] = results.ranking;
+  assert.ok(first && first.roundsWon !== null && first.score !== null);
+  const tile = archit.locator('[data-name]').first();
+  assert.equal((await tile.locator('[data-rounds]').textContent())?.replace(/ rounds? won,/, ''), String(first.roundsWon));
+  await sees(tile.locator('[data-score]'), `${(first.score / 100).toFixed(2)} points`);
+  await sees(archit, /rounds to \d+\.|Equal rounds won, so the higher score wins\.|Same rounds won, and the same score\./);
+
+  // A phone opens the rounds in a window, in the order they were fought. A face there can be flagged.
+  await button(archit, 'See the rounds').click();
+  const window = archit.getByRole('dialog', { name: 'The rounds' });
+  assert.equal(await window.locator('[data-round]').count(), attributes.length);
+  assert.equal(await window.locator('[data-round]').first().getAttribute('data-round'), results.rounds[0]?.attributeKey);
+  await window.locator('button[aria-label*="feel wrong"]').first().click();
+  const flag = archit.getByRole('dialog', { name: 'Does this feel wrong?' });
+  await flag.getByRole('button', { name: 'Should be worse' }).click();
+  await flag.waitFor({ state: 'hidden' }); // saved, so it closes
+  await button(archit, 'See the rounds').click();
+  await sees(window.locator('button[aria-label*="feel wrong"]').first(), '↓');
+  checkNoPrivateKeys(received, 60);
+});
+
+test('Clash with 4 players: four cards, everyone must skip, and the results rank by rounds won', limit, async () => {
+  received.length = 0;
+  const pages = await openLobby(['Archit', 'Rin', 'Kabir', 'Mei']);
+  const [archit] = pages as [Page, Page, Page, Page];
+  await archit.getByRole('radio', { name: 'Clash' }).click();
+  await button(archit, 'Start match').click();
+  for (const page of pages) await heading(page, 'Draft').waitFor();
+  await playToTheClash(pages);
+
+  for (const page of pages) {
+    await roundLine(page).waitFor();
+    assert.equal(await page.locator('[data-fight-card]').count(), 4);
+  }
+  for (const page of pages.slice(0, 3)) await button(page, 'Skip to the results').click();
+  await sees(pages[3]!, '3 of 4 want to skip.');
+  assert.equal(lastState().status, 'clash');
+  await button(pages[3]!, 'Skip to the results').click();
+  for (const page of pages) await heading(page, /^Results: /).waitFor();
+
+  const { results } = lastState();
+  assert.ok(results);
+  const standings = results.ranking.map(({ roundsWon, score }) => [roundsWon ?? 0, score ?? 0] as const);
+  for (let index = 1; index < standings.length; index += 1) {
+    const [rounds, score] = standings[index]!;
+    const [aheadRounds, aheadScore] = standings[index - 1]!;
+    assert.ok(aheadRounds > rounds || (aheadRounds === rounds && aheadScore >= score), 'most rounds first, then the higher score');
+  }
+  checkNoPrivateKeys(received, 100);
+});

@@ -7,7 +7,7 @@ import type { ErrorCode, MatchResults, ModeKey, Team, WinRuleKey } from '@anime-
 import type { Attribute } from '../config/game.ts';
 
 // Players see the results, so their types are defined once, in shared/.
-export type { EndReason, MatchResults, ModeKey, RankingEntry, Team, TeamResult, WinRuleKey } from '@anime-draft/shared';
+export type { ClashLabelKey, ClashRound, EndReason, MatchResults, ModeKey, RankingEntry, Team, TeamResult, WinRuleKey } from '@anime-draft/shared';
 
 /** Returns a random whole number from 0 up to, but not including, max. */
 export type RandomInt = (max: number) => number;

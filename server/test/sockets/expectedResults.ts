@@ -60,6 +60,7 @@ export function expectResults(match: FinishedMatch): MatchResults {
       score: Number(score),
       bestAttribute: best,
       weakestAttribute: weakest,
+      roundsWon: null,
     }));
 
   return {
@@ -67,6 +68,7 @@ export function expectResults(match: FinishedMatch): MatchResults {
     winnerIds: ranking.filter(({ rank }) => rank === 1).map(({ playerId }) => playerId),
     ranking: [...ranking, ...forfeitedIds.map((playerId) => withoutScore(playerId, null))],
     teams: null,
+    rounds: null,
   };
 }
 
@@ -88,10 +90,11 @@ export function expectTeamResults(match: TeamDuel): MatchResults {
       score: Number(score),
       bestAttribute: best,
       weakestAttribute: weakest,
+      roundsWon: null,
     }));
   const isActive = (playerId: string) => !forfeitedIds.includes(playerId);
   const ranking: RankingEntry[] = results.flatMap(({ playerIds, rank, score, bestAttribute, weakestAttribute }) =>
-    playerIds.filter(isActive).map((playerId) => ({ playerId, rank, score, bestAttribute, weakestAttribute })),
+    playerIds.filter(isActive).map((playerId) => ({ playerId, rank, score, bestAttribute, weakestAttribute, roundsWon: null })),
   );
 
   return {
@@ -99,6 +102,7 @@ export function expectTeamResults(match: TeamDuel): MatchResults {
     winnerIds: ranking.filter(({ rank }) => rank === 1).map(({ playerId }) => playerId),
     ranking: [...ranking, ...forfeitedIds.map((playerId) => withoutScore(playerId, null))],
     teams: results,
+    rounds: null,
   };
 }
 
@@ -108,6 +112,7 @@ export const withoutScore = (playerId: string, rank: number | null): RankingEntr
   score: null,
   bestAttribute: null,
   weakestAttribute: null,
+  roundsWon: null,
 });
 
 const compare = (a: bigint, b: bigint): number => (a < b ? -1 : a > b ? 1 : 0);

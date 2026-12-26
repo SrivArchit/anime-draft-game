@@ -91,6 +91,11 @@ async function open(window: BrowserContext, screen: Screen): Promise<Page> {
   if (screen.then === 'flag a card') await page.locator('[aria-haspopup=dialog][aria-label*="feel wrong"]').nth(2).click();
   // A free card: large in the middle on a laptop, in a panel elsewhere.
   if (screen.then === 'open a card') await page.locator('section[aria-labelledby="open-cards-title"] button:not([aria-label*="taken by"])').nth(4).click();
+  // A laptop shows the rounds beside the cards, so the button is only on smaller screens.
+  if (screen.then === 'see the rounds') {
+    const button = page.getByRole('button', { name: 'See the rounds' });
+    if (await button.isVisible()) await button.click();
+  }
   if (screen.then === 'lose connection') {
     isDown = true;
     io.disconnectSockets(true);
@@ -109,11 +114,11 @@ const overflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 const overflowDown = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollHeight - document.documentElement.clientHeight);
-/** These pages must fit the window from 390 x 664 up, without scrolling. A Mega draft fits every size here. */
+/** These pages must fit the window from 390 x 664 up, without scrolling. A Mega draft and the Clash fit every size here. */
 const mustFit = (name: string, { width, height }: { width: number; height: number }) =>
-  name.startsWith('mega') || ((name.startsWith('results') || name.startsWith('vote')) && width >= 390 && height >= 664);
-/** A Mega draft must also fit a phone held sideways, and the smallest phone. */
-const moreSizes = (name: string) => (name.includes('mega') && !onlyWidth ? [{ width: 667, height: 325 }, { width: 360, height: 640 }] : []);
+  name.startsWith('mega') || name.startsWith('clash') || ((name.startsWith('results') || name.startsWith('vote')) && width >= 390 && height >= 664);
+/** A Mega draft and the Clash must also fit a phone held sideways, and the smallest phone. */
+const moreSizes = (name: string) => ((name.includes('mega') || name.startsWith('clash')) && !onlyWidth ? [{ width: 667, height: 325 }, { width: 360, height: 640 }] : []);
 
 await rm(folder, { recursive: true, force: true });
 await mkdir(folder, { recursive: true });
