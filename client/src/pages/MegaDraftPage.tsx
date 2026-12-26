@@ -4,7 +4,7 @@ import { ActionButton } from '../components/ActionButton.tsx';
 import { CardBack } from '../components/CardBack.tsx';
 import { CardView } from '../components/CardView.tsx';
 import { CharacterCard, cardShape, type Character } from '../components/CharacterCard.tsx';
-import { isTaken } from '../components/Flight.tsx';
+import { Flights, isTaken } from '../components/Flight.tsx';
 import { Friends, OwnBuild } from '../components/Friends.tsx';
 import { Hand } from '../components/Hand.tsx';
 import { MegaStatus } from '../components/MegaStatus.tsx';
@@ -87,6 +87,7 @@ export function MegaDraftPage({ state, myId }: MegaDraftPageProps) {
         </div>
       </div>
       {!isWide && <CardView state={state} myId={myId} card={chosen} dialog={panel} kanjiOf={kanjiOf} />}
+      <Flights state={state} isFromOpenCards />
     </div>
   );
 }

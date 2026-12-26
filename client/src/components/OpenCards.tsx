@@ -127,7 +127,9 @@ function CardButton({ state, myId, card, isChosen, isTabStop, onFocus, onChoose 
       onClick={() => onChoose(card)}
       className="group m-0 block w-full cursor-pointer rounded-none border-0 bg-transparent p-0 text-left text-text"
     >
+      {/* A card that someone takes flies from here to its slot (see Flight.tsx). */}
       <span
+        data-open-card={card.characterId}
         className={`relative block size-(--cell) border-[1.5px] ${suggester ? 'border-highlight' : taker ? 'border-mute' : 'border-line-2'} ${isChosen ? 'outline-3 outline-offset-1 outline-highlight' : ''} group-hover:border-highlight`}
       >
         <span className={`block size-full ${taker ? 'opacity-35' : ''}`}>

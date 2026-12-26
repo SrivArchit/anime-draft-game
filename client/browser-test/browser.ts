@@ -270,6 +270,69 @@ export async function resize(page: Page, width: number, height: number): Promise
   }, [width, height] as const);
 }
 
+// --- Flying cards ------------------------------------------------------------
+
+/** What the page showed at the moment a card landed. */
+type Landing = { name: string; target: string; missBy: number; widthOff: number; fits: boolean; news: string };
+type Watched = Window & { landings: Landing[]; flights: number; arrivals: number; deals: number };
+
+/**
+ * Runs in the page: add it with addInitScript. It looks at every flight at the moment before
+ * the card fades away, and counts the cards that arrive and the results being dealt.
+ */
+export function watchFlights(): void {
+  const page = window as unknown as Watched;
+  Object.assign(page, { landings: [], flights: 0, arrivals: 0, deals: 0 });
+  const seen = new WeakSet<Element>(); // in development, React runs every effect twice
+  const animate = Element.prototype.animate;
+  Element.prototype.animate = function (...details) {
+    const animation = Reflect.apply(animate, this, details) as Animation;
+    if (seen.has(this)) return animation;
+    seen.add(this);
+    const isFlight = this.matches('[data-flight]');
+    if (!isFlight && this.querySelector(':scope > * > article')) page.arrivals += 1;
+    // A deal comes from far away. Another player's cards only rise a little.
+    if (this.matches('[data-dealt]') && String((details[0] as Keyframe[])[0]?.transform).includes('rotate')) page.deals += 1;
+    if (!isFlight) return animation;
+    page.flights += 1;
+
+    animation.pause();
+    animation.currentTime = 0.85 * Number(animation.effect?.getComputedTiming().duration);
+    // The large card in Normal and a Team duel, or in a Mega draft the face from the open cards.
+    const card = this.querySelector('article') ?? this.firstElementChild!;
+    const box = card.getBoundingClientRect();
+    const middle = [box.x + box.width / 2, box.y + box.height / 2] as const;
+    const name = this.getAttribute('data-name')!;
+    const distanceTo = (target: Element) => {
+      const { x, y, width, height } = target.getBoundingClientRect();
+      return Math.hypot(x + width / 2 - middle[0], y + height / 2 - middle[1]);
+    };
+    const target = [...document.querySelectorAll('[data-landing]')].sort((a, b) => distanceTo(a) - distanceTo(b))[0]!;
+    const news = [...document.querySelectorAll('[role=status]')].map((status) => status.textContent).join(' ');
+    const goal = target.getBoundingClientRect();
+    // The card lands tilted by 2.5 degrees, which makes its outer box up to 4.4% larger.
+    const [aside, above] = [Math.max(1, 0.025 * goal.width), Math.max(1, 0.025 * goal.height)];
+    page.landings.push({
+      name,
+      target: target.textContent!,
+      missBy: distanceTo(target),
+      widthOff: Math.abs(box.width - goal.width),
+      fits: box.left >= goal.left - aside && box.right <= goal.right + aside && box.top >= goal.top - above && box.bottom <= goal.bottom + above,
+      news,
+    });
+    animation.currentTime = 0;
+    animation.play();
+    return animation;
+  };
+}
+
+/** What watchFlights saw on this page since it opened. */
+export const readFlights = (page: Page) =>
+  page.evaluate(() => {
+    const { landings, flights, arrivals, deals } = window as unknown as Watched;
+    return { landings, flights, arrivals, deals };
+  });
+
 // --- What the server sent ------------------------------------------------------
 
 /** Keys that only the server may know. The server's own tests also check every number. */

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import type { Page } from 'playwright-core';
 import { attributes } from '../../server/src/config/game.ts';
-import { button, findActive, heading, pickSection, sees, startChrome, startGameServer, startPage, resize, until, voteForOwnTeams } from './browser.ts';
+import { button, findActive, heading, pickSection, readFlights as read, sees, startChrome, startGameServer, startPage, resize, until, voteForOwnTeams, watchFlights } from './browser.ts';
 
 const game = await startGameServer();
 const home = `http://localhost:${await startPage(await game.start())}`;
@@ -13,52 +13,6 @@ const limit = { timeout: 120_000 };
 const slots = attributes.length;
 
 afterEach(() => assert.deepEqual(problems.splice(0), [], 'the browser console has errors'));
-
-/** What the page showed at the moment a card landed. */
-type Landing = { name: string; target: string; missBy: number; widthOff: number; news: string };
-type Watched = Window & { landings: Landing[]; flights: number; arrivals: number; deals: number };
-
-/** Runs in the page. It looks at every flight at the moment before the card fades away. */
-function watchFlights(): void {
-  const page = window as unknown as Watched;
-  Object.assign(page, { landings: [], flights: 0, arrivals: 0, deals: 0 });
-  const seen = new WeakSet<Element>(); // in development, React runs every effect twice
-  const animate = Element.prototype.animate;
-  Element.prototype.animate = function (...details) {
-    const animation = Reflect.apply(animate, this, details) as Animation;
-    if (seen.has(this)) return animation;
-    seen.add(this);
-    const isFlight = this.matches('[data-flight]');
-    if (!isFlight && this.querySelector(':scope > * > article')) page.arrivals += 1;
-    // A deal comes from far away. Another player's cards only rise a little.
-    if (this.matches('[data-dealt]') && String((details[0] as Keyframe[])[0]?.transform).includes('rotate')) page.deals += 1;
-    if (!isFlight) return animation;
-    page.flights += 1;
-
-    animation.pause();
-    animation.currentTime = 0.85 * Number(animation.effect?.getComputedTiming().duration);
-    const card = this.querySelector('article')!;
-    const box = card.getBoundingClientRect();
-    const middle = [box.x + box.width / 2, box.y + box.height / 2] as const;
-    const name = card.querySelector('h3')!.textContent!;
-    const distanceTo = (target: Element) => {
-      const { x, y, width, height } = target.getBoundingClientRect();
-      return Math.hypot(x + width / 2 - middle[0], y + height / 2 - middle[1]);
-    };
-    const target = [...document.querySelectorAll('[data-landing]')].sort((a, b) => distanceTo(a) - distanceTo(b))[0]!;
-    const news = [...document.querySelectorAll('[role=status]')].map((status) => status.textContent).join(' ');
-    page.landings.push({
-      name,
-      target: target.textContent!,
-      missBy: distanceTo(target),
-      widthOff: Math.abs(box.width - target.getBoundingClientRect().width),
-      news,
-    });
-    animation.currentTime = 0;
-    animation.play();
-    return animation;
-  };
-}
 
 async function openMatch(isStill = false): Promise<Page[]> {
   const window = await openWindow();
@@ -77,12 +31,6 @@ async function openMatch(isStill = false): Promise<Page[]> {
   for (const page of pages) await heading(page, 'Draft').waitFor();
   return pages;
 }
-
-const read = (page: Page) =>
-  page.evaluate(() => {
-    const { landings, flights, arrivals, deals } = window as unknown as Watched;
-    return { landings, flights, arrivals, deals };
-  });
 
 /** The active player takes one attribute. Returns its name. */
 async function pick(pages: Page[]): Promise<string> {
