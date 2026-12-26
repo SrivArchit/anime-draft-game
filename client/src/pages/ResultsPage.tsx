@@ -5,6 +5,7 @@ import { Dialog, panelHeading } from '../components/Dialog.tsx';
 import { FlagDialog } from '../components/FlagDialog.tsx';
 import { LinkButton } from '../components/LinkButton.tsx';
 import { PageHeading } from '../components/PageHeading.tsx';
+import { ReactionBubbles } from '../components/Reactions.tsx';
 import { NextMatchWindow, RematchButtons, RematchStatus } from '../components/Rematch.tsx';
 import { ResultCards } from '../components/ResultCards.tsx';
 import { teamOf } from '../components/teams.ts';
@@ -101,8 +102,10 @@ export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = fa
           className="mt-3 grid items-end gap-1.5 tablet:gap-2.5 desktop:mt-4"
           style={{ gridTemplateColumns: tiles.map(({ isWinner }) => `minmax(0, ${isWinner ? 1.4 : 1}fr)`).join(' ') }}
         >
-          {tiles.map(({ key, label, members, isWinner, rank, score, roundsWon }) => (
-            <li key={key} className="@container">
+          {tiles.map(({ key, builderIds, label, members, isWinner, rank, score, roundsWon }) => (
+            <li key={key} className="relative @container">
+              {/* An emoji pops up on the button's top right corner, outside it, so nothing inside moves. */}
+              {!isLeftOut && <ReactionBubbles playerIds={builderIds} withNames={members !== null} className="absolute -top-4 right-1 z-10" />}
               <button
                 type="button"
                 data-name={label}

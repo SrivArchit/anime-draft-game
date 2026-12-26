@@ -1,8 +1,9 @@
-// The fifteen events a player can send. Each handler checks the request and calls
+// The seventeen events a player can send. Each handler checks the request and calls
 // the room service. No game or room rule belongs here.
 
 import {
   castVoteSchema,
+  sendReactionSchema,
   skipClashSchema,
   createRoomSchema,
   emptyReplySchema,
@@ -106,6 +107,7 @@ export function registerHandlers(options: HandlerOptions): void {
   listen(options, 'flag_pick', flagPickSchema, flagPick);
   listen(options, 'cast_vote', castVoteSchema, (payload) => asMember((member) => rooms.castVote(member, payload)));
   listen(options, 'skip_clash', skipClashSchema, () => asMember((member) => rooms.skipClash(member)));
+  listen(options, 'send_reaction', sendReactionSchema, (payload) => asMember((member) => rooms.sendReaction(member, payload)));
   listen(options, 'leave_room', leaveRoomSchema, () => asMember(leave));
   listen(options, 'request_sync', requestSyncSchema, () =>
     asMember(({ roomCode }) => {

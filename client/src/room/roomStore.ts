@@ -27,6 +27,9 @@ import { deleteSession, loadSession, saveSession } from './session.ts';
 /** A notice with the names that were on the page when it arrived. A player who left is in no later state. */
 export type Notice = { type: RoomNotice['type']; username: string; attributeName: string; version: number };
 
+/** An emoji someone sent, while its bubble shows. The id tells two of the same emoji apart. */
+export type ShownReaction = { id: number; playerId: string; emoji: string };
+
 export type RoomView = {
   isConnected: boolean;
   /** Who this tab is. Null when it is in no room. */
@@ -42,6 +45,8 @@ export type RoomView = {
   /** The results a player still sees after a rematch started without them. */
   leftOut: { state: RoomState; myId: string } | null;
   notice: Notice | null;
+  /** Emoji sent in the last 3 seconds, at most one per player: a new one replaces their last. */
+  reactions: ShownReaction[];
   /** The code from an invite link, until this tab enters a room or the player chooses to stay in theirs. */
   inviteCode: string;
   /** The lobby's options. Null until they have loaded. */
@@ -69,6 +74,8 @@ export type RoomStore = ReturnType<typeof createRoomStore>;
 export const replyLimitMs = 5_000;
 /** Ticking several anime quickly becomes one request, because the server allows 10 a second. */
 export const groupClicksMs = 300;
+/** How long an emoji's bubble shows. */
+export const reactionShownMs = 3_000;
 const retryConfigMs = 3_000;
 
 const done: ActionResult = { ok: true };
@@ -90,6 +97,7 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     ended: null,
     leftOut: null,
     notice: null,
+    reactions: [],
     inviteCode,
     config: null,
     chosenCategories: null,
@@ -98,6 +106,7 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
   const listeners = new Set<() => void>();
   let acceptAnyVersion = true;
   let categoryTimer: ReturnType<typeof setTimeout> | undefined;
+  let reactionCount = 0;
 
   function change(changes: Partial<RoomView>): void {
     view = { ...view, ...changes };
@@ -131,6 +140,17 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     const attributeKey = notice.type === 'auto_picked' ? notice.attributeKey : '';
     const attributeName = state?.attributes.find(({ key }) => key === attributeKey)?.name ?? attributeKey;
     change({ notice: { type: notice.type, username, attributeName, version: state?.version ?? 0 } });
+  });
+
+  socket.on('reaction', ({ playerId, emoji }) => {
+    // Only from someone on the page. Missing one breaks nothing.
+    if (!view.state?.players.some((player) => player.playerId === playerId)) return;
+    reactionCount += 1;
+    const id = reactionCount;
+    change({ reactions: [...view.reactions.filter((shown) => shown.playerId !== playerId), { id, playerId, emoji }] });
+    setTimeout(() => {
+      if (view.reactions.some((shown) => shown.id === id)) change({ reactions: view.reactions.filter((shown) => shown.id !== id) });
+    }, reactionShownMs);
   });
 
   socket.on('session_ended', ({ reason }) => {
@@ -174,7 +194,7 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     clearTimeout(categoryTimer);
     // An invite to another room still counts. One to this room would lead back here.
     const inviteCode = view.inviteCode === view.session?.roomCode ? '' : view.inviteCode;
-    const empty = { session: null, state: null, choices: null, notice: null, chosenCategories: null, categoryProblem: null };
+    const empty = { session: null, state: null, choices: null, notice: null, reactions: [], chosenCategories: null, categoryProblem: null };
     change({ ...empty, inviteCode, ...changes });
   }
 
@@ -312,6 +332,8 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     castVote,
     /** In the Clash: go to the results. It can't be undone, and the results open once everyone here has. */
     skipClash: () => request('skip_clash'),
+    /** One of the config's emoji, for everyone in the room. The server takes one every 2 seconds. */
+    sendReaction: (emoji: string) => request('send_reaction', { emoji }),
     leave,
     makeNewRoom,
     /** From "session ended", or from results that a rematch left behind, to the start page. */

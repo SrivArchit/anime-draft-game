@@ -1,4 +1,4 @@
-import { roomNoticeSchema, roomStateSchema, sessionEndedSchema, type SessionEnded } from '@anime-draft/shared';
+import { reactionSchema, roomNoticeSchema, roomStateSchema, sessionEndedSchema, type SessionEnded } from '@anime-draft/shared';
 import { randomInt as cryptoRandomInt } from 'node:crypto';
 import type { Server as HttpServer } from 'node:http';
 import type { BlockList } from 'node:net';
@@ -80,6 +80,11 @@ export function createSocketServer(
     notice(room, notice) {
       const checked = checkOutgoing('room_notice', roomNoticeSchema, () => notice);
       if (checked) io.to(channelOf(room.roomCode)).emit('room_notice', checked);
+    },
+    reaction(room, reaction) {
+      // Copied field by field, then checked, like every other message.
+      const checked = checkOutgoing('reaction', reactionSchema, () => ({ playerId: reaction.playerId, emoji: reaction.emoji }));
+      if (checked) io.to(channelOf(room.roomCode)).emit('reaction', checked);
     },
     roomClosed({ roomCode }) {
       for (const socket of findSockets(roomCode)) endSession(socket, 'ROOM_CLOSED');

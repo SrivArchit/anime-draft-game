@@ -3,7 +3,7 @@
 import type { PublicConfig, RoomState, Session } from '@anime-draft/shared';
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { createRoomStore, groupClicksMs, messages, type RoomStoreOptions } from '../src/room/roomStore.ts';
+import { createRoomStore, groupClicksMs, messages, reactionShownMs, type RoomStoreOptions } from '../src/room/roomStore.ts';
 import { loadSession, saveSession } from '../src/room/session.ts';
 
 const session: Session = { roomCode: 'K7MPQ2', playerId: 'p_aaaaaaaaaa', token: 'a'.repeat(43) };
@@ -222,6 +222,38 @@ test('a player who stays forgets the invite', () => {
   const { store } = setUp({ saved: true, inviteCode: 'ZZZZZZ' });
   store.actions.ignoreInvite();
   assert.equal(store.read().inviteCode, '');
+});
+
+test('an emoji shows for 3 seconds, a new one replaces the same player’s, and leaving clears them', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { server, store } = setUp({ saved: true });
+  server.connect();
+  const players = [{ playerId: 'p_aaaaaaaaaa', username: 'Archit' }, { playerId: 'p_bbbbbbbbbb', username: 'Rin' }] as RoomState['players'];
+  server.send('room_state', stateOf(1, { players }));
+  const shown = () => store.read().reactions.map(({ playerId, emoji }) => `${playerId.at(-1)} ${emoji}`);
+
+  server.send('reaction', { playerId: 'p_bbbbbbbbbb', emoji: '😂' });
+  server.send('reaction', { playerId: 'p_cccccccccc', emoji: '🔥' }); // nobody on the page
+  t.mock.timers.tick(1_000);
+  server.send('reaction', { playerId: 'p_aaaaaaaaaa', emoji: '😱' });
+  server.send('reaction', { playerId: 'p_bbbbbbbbbb', emoji: '😂' });
+  assert.deepEqual(shown(), ['a 😱', 'b 😂']);
+  const [, again] = store.read().reactions;
+  // The first 😂's timer ends here, but the second one stays its full 3 seconds.
+  t.mock.timers.tick(reactionShownMs - 1_000);
+  assert.deepEqual(shown(), ['a 😱', 'b 😂']);
+  assert.equal(store.read().reactions[1]?.id, again?.id);
+  t.mock.timers.tick(1_000);
+  assert.deepEqual(shown(), []);
+
+  // The page sends only the emoji. Leaving forgets what was showing.
+  void store.actions.sendReaction('👏');
+  assert.deepEqual(server.sent.at(-1)?.payload, { emoji: '👏' });
+  server.send('reaction', { playerId: 'p_bbbbbbbbbb', emoji: '👏' });
+  const leaving = store.actions.leave();
+  server.answer(ok);
+  await leaving;
+  assert.deepEqual(store.read().reactions, []);
 });
 
 test('a notice keeps the name of a player who has left, and goes away after the next change', () => {

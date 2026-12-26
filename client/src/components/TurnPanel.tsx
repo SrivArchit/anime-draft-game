@@ -5,7 +5,7 @@ import { lastSeconds } from '../scene/moon.ts';
 import { isTaken } from './Flight.tsx';
 import { findLeaveWarning, LeaveButton } from './LeaveButton.tsx';
 import type { Character } from './CharacterCard.tsx';
-import { SoundButton } from './SoundButton.tsx';
+import { SoundAndReactions } from './SoundAndReactions.tsx';
 import { modeOf, picksOfBuild, teamOf } from './teams.ts';
 import { WinNotice } from './WinNotice.tsx';
 
@@ -109,7 +109,7 @@ export function TurnPanel({ state, turn, character, myId, heading }: TurnPanelPr
         )}
         <div className={`flex items-center gap-3 ${isEnding ? '[&>button]:text-text' : ''}`}>
           <LeaveButton label="Leave match" warning={findLeaveWarning(state, myId)} />
-          <SoundButton />
+          <SoundAndReactions />
         </div>
       </div>
     </section>

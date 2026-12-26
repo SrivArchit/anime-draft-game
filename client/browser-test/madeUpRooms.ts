@@ -1,8 +1,8 @@
 // Rooms for the screenshots, one for each thing a page can show. The names are the
 // longest that can happen, and every room has to pass the server's own check.
 
-import { roomStateSchema, type ClashLabelKey, type ClashRound, type PublicConfig, type RoomState, type SessionEnded, type Showcase } from '@anime-draft/shared';
-import { clashLabels, attributes as realAttributes, lobbyOptions, timing } from '../../server/src/config/game.ts';
+import { roomStateSchema, type ClashLabelKey, type ClashRound, type PublicConfig, type Reaction, type RoomState, type SessionEnded, type Showcase } from '@anime-draft/shared';
+import { clashLabels, attributes as realAttributes, lobbyOptions, reactions, timing } from '../../server/src/config/game.ts';
 import { modes } from '../../server/src/domain/modes/index.ts';
 import { winRules } from '../../server/src/domain/winRules/index.ts';
 import { findVerdict } from '../../server/src/domain/vote.ts';
@@ -19,6 +19,8 @@ export type Screen = {
   onlySky?: 'painted' | 'plain';
   /** The player this tab voted for. room_state never says it, so the tab keeps it. */
   myVote?: string;
+  /** Emoji that arrive just after the room, so the picture shows their bubbles. */
+  reactions?: Reaction[];
   /** What to do before the picture is taken. */
   then?:
     | 'lose connection'
@@ -29,7 +31,8 @@ export type Screen = {
     | 'change the rematch'
     | 'flag a card'
     | 'open a card'
-    | 'see the rounds';
+    | 'see the rounds'
+    | 'open reactions';
 };
 
 export const roomCode = 'K7MPQ2';
@@ -64,6 +67,7 @@ export function makeConfig(count: number): PublicConfig {
     })),
     winRules: winRules.map(({ key, name, description, notice }) => ({ key, name, description, notice })),
     clashLabels: clashLabels.map(({ key, name, phrase }) => ({ key, name, phrase })),
+    reactions: { emoji: [...reactions.emoji], gapSeconds: reactions.gapMs / 1_000 },
     lobbyOptions,
     reconnectSeconds: timing.graceMs / 1_000,
     rematchSeatSeconds: timing.resultsSeatMs / 1_000,
@@ -678,6 +682,17 @@ export function makeScreens(count: number): Screen[] {
         selections: picks(3),
       },
     },
+    // --- Emoji reactions: bubbles beside names, the button showing my own, and the open tray. ---
+    { name: 'reactions-draft', everyCount: true, myId: me, state: draft(long, 8_900), reactions: [{ playerId: kabir, emoji: '😂' }, { playerId: long, emoji: '🔥' }, { playerId: me, emoji: '👏' }] },
+    { name: 'reactions-draft-open', myId: me, state: draft(long, 8_900), then: 'open reactions' },
+    { name: 'reactions-team', myId: me, state: duelDraft(long, 8_900, { selections: duelPicks(6) }, mei), reactions: [{ playerId: long, emoji: '😱' }, { playerId: kabir, emoji: '💀' }] },
+    { name: 'reactions-mega', myId: me, state: megaDraft(mega, megaOrder, 6, 14_900), reactions: [{ playerId: kabir, emoji: '😭' }] },
+    { name: 'reactions-vote', myId: me, state: voting([kabir]), reactions: [{ playerId: kabir, emoji: '😂' }, { playerId: mei, emoji: '👏' }] },
+    { name: 'reactions-clash', myId: me, state: clashing(fourDone, solo([me, kabir, long, mei]), 4, 'result'), reactions: [{ playerId: long, emoji: '💀' }, { playerId: me, emoji: '🔥' }] },
+    { name: 'reactions-clash-team', myId: me, state: clashing(duelDone, teamSides, 4, 'result'), reactions: [{ playerId: mei, emoji: '😱' }] },
+    { name: 'reactions-results', everyCount: true, myId: me, state: results(), reactions: [{ playerId: kabir, emoji: '😭' }, { playerId: me, emoji: '😂' }] },
+    { name: 'reactions-results-team', myId: me, state: duelResults(), reactions: [{ playerId: kabir, emoji: '👏' }, { playerId: mei, emoji: '😂' }] },
+    { name: 'reactions-results-open', myId: me, state: results(), then: 'open reactions' },
   ];
   const skies: [string, RoomState | undefined][] = [
     ['landing', undefined],

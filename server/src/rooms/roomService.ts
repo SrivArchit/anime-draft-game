@@ -10,9 +10,11 @@ import {
   type CreateRoom,
   type ErrorCode,
   type JoinRoom,
+  type Reaction,
   type RoomNotice,
   type RoomSettings,
   type SelectAttribute,
+  type SendReaction,
   type Session,
   type SetRematchReady,
   type SuggestAttribute,
@@ -22,7 +24,7 @@ import {
   type Team,
   type UpdateLobbySettings,
 } from '@anime-draft/shared';
-import { lobbyDefaults, lobbyOptions, roomTimes, timing, type Attribute } from '../config/game.ts';
+import { lobbyDefaults, lobbyOptions, reactions, roomTimes, timing, type Attribute } from '../config/game.ts';
 import {
   disconnectPlayer,
   expireGrace,
@@ -60,6 +62,8 @@ export type RoomEvents = {
   roomClosed: (room: Room) => void;
   /** A rematch started without these players. Their seats are free and their tokens no longer work. */
   leftOut: (room: Room, playerIds: string[]) => void;
+  /** An emoji for everyone in the room. Only the socket server listens, so the rules' tests can leave it out. */
+  reaction?: (room: Room, reaction: Reaction) => void;
   /** Something threw. The service has already dealt with it, so this is only for the log. */
   failed: (action: string, error: unknown) => void;
 };
@@ -110,6 +114,8 @@ export function createRoomService(options: RoomServiceOptions) {
   const rooms = new Map<string, Room>();
   /** Each room has at most one timer, set for its next deadline. The value cancels it. */
   const timers = new Map<Room, () => void>();
+  /** When each player last sent an emoji, by room. Never saved: after a restart everyone can send at once. */
+  const reactedAt = new Map<string, Map<string, number>>();
   let isStopped = false;
 
   // --- Requests from players --------------------------------------------------
@@ -413,6 +419,29 @@ export function createRoomService(options: RoomServiceOptions) {
   }
 
   /**
+   * An emoji for everyone in the room, during a match and on its results, at most one every
+   * 2 seconds. Nothing is saved, and the room doesn't change, so no room_state goes out.
+   */
+  function sendReaction(member: Member, { emoji }: SendReaction): RoomResult {
+    const room = findRoomOf(member);
+    if (!room) return refuse('NOT_IN_ROOM');
+    const { match } = room;
+    if (!match) return refuse('GAME_NOT_ACTIVE');
+    // Someone who forfeited is out of the room, even if a tab is still open.
+    if (findPlayer(match, member.playerId).status !== 'active') return refuse('NOT_IN_ROOM');
+    // The list's own string goes out, never what the browser sent.
+    const known = reactions.emoji.find((candidate) => candidate === emoji);
+    if (known === undefined) return refuse('INVALID_PAYLOAD');
+    const sent = reactedAt.get(room.roomCode) ?? new Map<string, number>();
+    const last = sent.get(member.playerId);
+    if (last !== undefined && now() - last < reactions.gapMs) return refuse('RATE_LIMITED');
+    sent.set(member.playerId, now());
+    reactedAt.set(room.roomCode, sent);
+    events.reaction?.(room, { playerId: member.playerId, emoji: known });
+    return done;
+  }
+
+  /**
    * "Who do you think won?" between the last pick and the scores. A second vote replaces
    * the first. Everyone sees that this player voted, never for whom.
    */
@@ -696,6 +725,7 @@ export function createRoomService(options: RoomServiceOptions) {
   /** Never throws, so that a problem in one room can't reach another. */
   function closeRoom(room: Room): void {
     clearTimer(room);
+    reactedAt.delete(room.roomCode);
     saver.forget(room);
     rooms.delete(room.roomCode);
     try {
@@ -890,6 +920,7 @@ export function createRoomService(options: RoomServiceOptions) {
     findPickToFlag,
     castVote,
     skipClash,
+    sendReaction,
     selectAttribute,
     suggestAttribute,
     takeCard,

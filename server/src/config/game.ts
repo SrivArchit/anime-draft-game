@@ -70,6 +70,15 @@ export const clashLabels = [
   { key: 'even', from: 0, name: 'Dead even', phrase: 'No point' },
 ] as const;
 
+/**
+ * The emoji a player can send during a match and on its results. Nothing is saved or sent
+ * again later. A player can send one every gapMs, and the page shows each for about 3 seconds.
+ */
+export const reactions: { emoji: string[]; gapMs: number } = {
+  emoji: ['😂', '😱', '🔥', '💀', '👏', '😭'],
+  gapMs: 2_000,
+};
+
 /** How long a room stays open when nothing happens in it. */
 export const roomTimes = {
   idleLobbyMs: 30 * 60_000,

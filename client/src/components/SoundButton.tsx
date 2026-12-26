@@ -1,9 +1,13 @@
-import { useId, useRef, type ToggleEvent } from 'react';
+import { useId, useRef } from 'react';
 import { changeSoundSettings, playButtonSound, useSoundSettings } from '../sound/useSounds.ts';
+import { placeBeside } from './popover.ts';
+import { ReactionTray, useMyReaction } from './Reactions.tsx';
 
 type SoundButtonProps = {
   /** Over the page, at its top right. Every page but the draft, which has it in its status panel. */
   isFloating?: boolean;
+  /** A phone's draft has no room for the reactions button, so its emoji are in here. */
+  withReactions?: boolean;
 };
 
 /**
@@ -11,23 +15,16 @@ type SoundButtonProps = {
  * browser remembers them. The settings are a popover, so Escape, a click outside and
  * Tab all work the way they do everywhere.
  */
-export function SoundButton({ isFloating = false }: SoundButtonProps) {
+export function SoundButton({ isFloating = false, withReactions = false }: SoundButtonProps) {
   const id = useId();
   const { music, effects, muted } = useSoundSettings();
   const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const isSilent = muted || (music === 0 && effects === 0);
-
-  // A popover stands above everything, so it is placed beside its button as it opens.
-  // Below the button, or above it in the lower half of the window.
-  function place(event: ToggleEvent<HTMLDivElement>) {
-    const from = button.current?.getBoundingClientRect();
-    if (event.newState !== 'open' || !from) return;
-    const { style } = event.currentTarget;
-    const height = document.documentElement.clientHeight;
-    style.right = `${Math.max(8, document.documentElement.clientWidth - from.right)}px`;
-    style.top = from.bottom < height / 2 ? `${from.bottom + 8}px` : 'auto';
-    style.bottom = from.bottom < height / 2 ? 'auto' : `${height - from.top + 8}px`;
-  }
+  const name = withReactions ? 'Sound and reactions' : 'Sound';
+  // With the emoji in here, the button shows the one this player just sent, as the reactions button does.
+  const mine = useMyReaction();
+  const sent = withReactions ? mine : null;
 
   return (
     <>
@@ -35,18 +32,32 @@ export function SoundButton({ isFloating = false }: SoundButtonProps) {
         ref={button}
         type="button"
         popoverTarget={id}
-        aria-label={isSilent ? 'Sound, off' : 'Sound'}
+        aria-label={isSilent ? `${name}, ${withReactions ? 'sound ' : ''}off` : name}
         className={`m-0 grid size-11 shrink-0 cursor-pointer place-items-center rounded-[3px] border border-line bg-card p-0 text-text hover:border-line-2 ${isFloating ? 'absolute top-3 right-3 z-10' : ''}`}
       >
-        <SpeakerIcon isSilent={isSilent} />
+        {sent ? (
+          <span key={sent.id} aria-hidden className="text-[22px] leading-none">
+            {sent.emoji}
+          </span>
+        ) : (
+          <SpeakerIcon isSilent={isSilent} />
+        )}
       </button>
       <div
+        ref={panel}
         id={id}
         popover="auto"
-        aria-label="Sound"
-        onBeforeToggle={place}
+        aria-label={name}
+        onBeforeToggle={(event) => placeBeside(event, button.current)}
         className="punched fixed inset-auto m-0 w-[min(280px,100vw-16px)] rounded-[3px] border border-line-2 bg-card px-5 pt-7 pb-4 text-text"
       >
+        {withReactions && (
+          <>
+            <h2 className="m-0 text-[20px]">Reactions</h2>
+            <ReactionTray onSent={() => panel.current?.hidePopover()} />
+            <hr className="mt-3 mb-4 border-0 border-t border-line" />
+          </>
+        )}
         <h2 className="m-0 text-[20px]">Sound</h2>
         <Volume label="Music" value={music} isOff={muted} onChange={(value) => changeSoundSettings({ music: value })} />
         <Volume

@@ -1,14 +1,14 @@
 // Runs a test against a real Socket.IO server with real clients, then checks
 // everything those clients received for private data.
 
-import type { RoomNotice, RoomState, Session, SessionEnded } from '@anime-draft/shared';
+import { reactionSchema, type Reaction, type RoomNotice, type RoomState, type Session, type SessionEnded } from '@anime-draft/shared';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { io as connectClient } from 'socket.io-client';
-import { attributes as realAttributes, type Attribute, type Limits } from '../../src/config/game.ts';
+import { attributes as realAttributes, reactions as configuredReactions, type Attribute, type Limits } from '../../src/config/game.ts';
 import type { RandomInt } from '../../src/domain/match.ts';
 import { createApp } from '../../src/http/app.ts';
 import { buildCatalogue, type CharacterCatalogue } from '../../src/persistence/characterCatalogue.ts';
@@ -79,6 +79,7 @@ export type Client = {
   states: () => RoomState[];
   notices: () => RoomNotice[];
   endings: () => SessionEnded[];
+  reactions: () => Reaction[];
   /** Waits until everything the server has already sent to this client has arrived. */
   flush: () => Promise<void>;
   isConnected: () => boolean;
@@ -119,6 +120,7 @@ async function openClient(url: string, rawPackets: string[], auth: object, extra
     states: () => payloadsOf('room_state') as RoomState[],
     notices: () => payloadsOf('room_notice') as RoomNotice[],
     endings: () => payloadsOf('session_ended') as SessionEnded[],
+    reactions: () => payloadsOf('reaction') as Reaction[],
     // Messages on one connection arrive in order, so a reply to anything will do.
     // This request is always refused and changes nothing.
     flush: async () => {
@@ -261,6 +263,7 @@ export function socketTest(name: string, run: (world: World) => Promise<void>, t
       checkNoUpcomingCharacters(records, numbers.catalogue, saved);
       checkVoteKeepsResultsBack(records);
       checkClashShowsOneRoundAtATime(records, saved);
+      checkReactions(records);
       assert.deepEqual(errors, [], 'the server logged errors that the test did not expect');
     } finally {
       for (const { client } of records) await client.disconnect();
@@ -378,6 +381,18 @@ function checkClashShowsOneRoundAtATime(records: ClientRecord[], saved: SavedMat
       for (const { playerIds, points } of clash.points) {
         assert.equal(points, shown.filter(({ wonBy }) => wonBy.includes(playerIds[0] ?? '')).length, 'LEAK CHECK: points from a round not yet shown');
       }
+    }
+  }
+}
+
+/** A reaction says who sent which of the configured emoji, and nothing else. */
+function checkReactions(records: ClientRecord[]): void {
+  for (const { client } of records) {
+    for (const { event, payload } of client.messages) {
+      if (event !== 'reaction') continue;
+      const reaction = reactionSchema.parse(payload);
+      assert.deepEqual(Object.keys(payload as object).sort(), ['emoji', 'playerId'], 'LEAK CHECK: a reaction with another field');
+      assert.ok(configuredReactions.emoji.includes(reaction.emoji), 'a reaction that is not in the list');
     }
   }
 }

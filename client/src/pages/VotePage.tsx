@@ -5,6 +5,7 @@ import { LeaveButton } from '../components/LeaveButton.tsx';
 import { PageHeading } from '../components/PageHeading.tsx';
 import { PlayerStatus } from '../components/PlayerStatus.tsx';
 import { Problem } from '../components/Problem.tsx';
+import { ReactionBubbles } from '../components/Reactions.tsx';
 import { useAction } from '../components/useAction.ts';
 import { WinNotice } from '../components/WinNotice.tsx';
 import { useRoom, useSecondsLeft } from '../room/useRoom.ts';
@@ -129,9 +130,12 @@ function Team({ state, player, myId, hasVoted, isMyVote, isDisabled, kanjiOf, co
   const content = (
     <>
       <span className="mb-1 flex items-baseline justify-between gap-x-3 leading-tight tablet:mb-1.5">
-        <span className="min-w-0 truncate text-[15px] font-bold tablet:text-[17px]">
-          {username}
-          {isMe && <span className="font-normal"> (you)</span>}
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="min-w-0 truncate text-[15px] font-bold tablet:text-[17px]">
+            {username}
+            {isMe && <span className="font-normal"> (you)</span>}
+          </span>
+          <ReactionBubbles playerIds={[playerId]} />
         </span>
         <span className="shrink-0 text-[13px] tablet:text-[14px]">
           {isMyVote && <span className="mr-2 font-bold">Your vote</span>}

@@ -103,6 +103,7 @@ async function visitAll({ visit }: World, current: CharacterCatalogue = catalogu
       { key: 'extreme', name: 'Extreme diff', phrase: 'Close call' },
       { key: 'even', name: 'Dead even', phrase: 'No point' },
     ],
+    reactions: { emoji: ['😂', '😱', '🔥', '💀', '👏', '😭'], gapSeconds: 2 },
     lobbyOptions,
     reconnectSeconds: timing.graceMs / 1_000,
     rematchSeatSeconds: timing.resultsSeatMs / 1_000,

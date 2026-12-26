@@ -6,6 +6,7 @@ import { CharacterPicture } from '../components/CharacterPicture.tsx';
 import { LeaveButton } from '../components/LeaveButton.tsx';
 import { PageHeading } from '../components/PageHeading.tsx';
 import { Problem } from '../components/Problem.tsx';
+import { ReactionBubbles } from '../components/Reactions.tsx';
 import { useAction } from '../components/useAction.ts';
 import { useRoom } from '../room/useRoom.ts';
 import { useIsStill } from '../scene/useMedia.ts';
@@ -150,9 +151,12 @@ function Dots({ clash }: { clash: ClashState }) {
 function SideName({ side }: { side: Side }) {
   return (
     <p className="m-0 mb-1 flex min-w-0 items-baseline justify-between gap-x-2 leading-tight">
-      <span className="min-w-0 truncate text-[14px] font-bold tablet:text-[17px]" title={side.members ?? side.name}>
-        {side.name}
-        {side.members && <span className="font-normal text-text-2 max-tablet:hidden"> · {side.members}</span>}
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span className="min-w-0 truncate text-[14px] font-bold tablet:text-[17px]" title={side.members ?? side.name}>
+          {side.name}
+          {side.members && <span className="font-normal text-text-2 max-tablet:hidden"> · {side.members}</span>}
+        </span>
+        <ReactionBubbles playerIds={side.playerIds} withNames={side.playerIds.length > 1} />
       </span>
       <span className="shrink-0 font-display text-[18px] leading-none tablet:text-[24px]">
         {side.points}

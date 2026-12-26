@@ -2,6 +2,7 @@ import type { RoomState } from '@anime-draft/shared';
 import { CharacterPicture } from './CharacterPicture.tsx';
 import { landingMark } from './Flight.tsx';
 import { PlayerStatus } from './PlayerStatus.tsx';
+import { ReactionBubbles } from './Reactions.tsx';
 import { buildKey, hasTeams, namesOf, playersOf, teamOf, teams } from './teams.ts';
 
 type FriendsProps = { state: RoomState; myId: string; kanjiOf: (key: string) => string; shortOf: (key: string) => string };
@@ -88,7 +89,11 @@ function FriendRow({ state, row, kanjiOf, shortOf }: FriendRowProps) {
       className={`px-3 py-1 tablet:max-desktop:grid tablet:max-desktop:grid-cols-[200px_minmax(0,1fr)] tablet:max-desktop:items-center tablet:max-desktop:gap-3 short:block short:px-2 short:py-0.5 desktop:px-4 desktop:py-2 ${picker ? 'bg-highlight text-bg' : ''}`}
     >
       <div className="mb-1 flex items-baseline justify-between gap-x-3 leading-tight tablet:max-desktop:mb-0 tablet:max-desktop:block short:mb-0.5 short:flex">
-        <h3 className="min-w-0 truncate font-body text-[14px] font-bold desktop:text-[16px]">{name}</h3>
+        {/* An emoji pops up beside the name. In a team's row it says who sent it. */}
+        <div className="flex min-w-0 items-center gap-1.5">
+          <h3 className="min-w-0 truncate font-body text-[14px] font-bold desktop:text-[16px]">{name}</h3>
+          <ReactionBubbles playerIds={builderIds} withNames={isTeam} />
+        </div>
         <div className={`shrink-0 text-[13px] ${picker ? '' : 'text-text-2'}`}>{describe()}</div>
       </div>
       {/* Only the pictures fade when someone is out. Their name and "Forfeited" must stay easy to read. */}

@@ -163,6 +163,18 @@ After the last pick, everyone guesses who won before the scores are shown. It is
 - **Requests:** `cast_vote` counts towards the limit of 10 events per second.
 - **Sounds:** a friend's vote plays `friend-pick`, once for each friend. Changing a vote plays nothing, and the player's own vote is only its button click. The music stays at the match level until the results.
 
+### Emoji reactions
+
+During a match, in every mode, and on its vote, Clash and results, a player can send one of six emoji: 😂 😱 🔥 💀 👏 😭. Never in the lobby, and there is no text chat.
+
+- **Who sees it:** everyone in the room, beside the sender's name, for about 3 seconds. A new one replaces the sender's last.
+- **Who can send:** a player still in the room. Someone who forfeited or left gets `NOT_IN_ROOM`, and the lobby `GAME_NOT_ACTIVE`.
+- **How often:** one every 2 seconds per player, checked by the server. Too soon gets `RATE_LIMITED`. Each request also counts towards the limit of 10 events per second.
+- **Only the six:** the list is `reactions` in `server/src/config/game.ts`, and `/api/config` sends it. Anything else gets `INVALID_PAYLOAD`. The server sends its own copy of the emoji, never what the browser sent.
+- **Nothing is saved:** not in the match, not in the log, and not sent again after a reload or a restart. A reaction changes nothing in the room, so no `room_state` goes out. After a restart everyone can send at once.
+- **Hiding:** each player can hide other players' emoji for themselves. Their own still show. The browser remembers it.
+- **No sound.**
+
 ### Rematch
 
 After a finished match, the results page offers a rematch in the same room. A match played to the end offers it once the vote is over. An abandoned match offers none, because nobody is left in it.
@@ -791,7 +803,7 @@ There is no index on `anime`, because all characters are read once at startup.
 
 ## Socket.IO event contract
 
-Clients can send fifteen events, and the server sends three.
+Clients can send seventeen events, and the server sends four.
 
 After connecting, the server takes the player and room from the verified socket. It never trusts a `playerId` or `roomCode` in a later payload.
 
@@ -812,6 +824,7 @@ After connecting, the server takes the player and room from the verified socket.
 | `start_rematch` | Host, on a finished match's results page | `{}` | The host is ready, the mode's players are ready and connected (at least two in Normal, all 4 in a Team duel, every seat in a Mega draft), and the mode's eligible characters (10, or 30 in a Mega draft) | `GAME_ALREADY_STARTED`, `GAME_NOT_ACTIVE`, `NOT_HOST`, `NOT_READY`, `NOT_ENOUGH_PLAYERS`, `TEAMS_NOT_READY`, `POOL_TOO_SMALL` |
 | `flag_pick` | Any player in the room, while a finished match's results are shown | `{ turnId, direction }`, where `direction` is `better`, `worse`, or `null` to take the flag back | The player is in this match, and the pick was made in it | `NOT_ON_RESULTS`, `UNKNOWN_PICK`, `NOT_SAVED` |
 | `cast_vote` | Any player who hasn't forfeited, while the vote is open | `{ choiceId }`, the `playerId` of the team they think won | The vote is open and its time isn't up, and the choice is a player who hasn't forfeited. The same vote twice changes nothing. | `VOTE_CLOSED`, `UNKNOWN_PLAYER` |
+| `send_reaction` | Any player still in the room, during a match and on its results | `{ emoji }`, one of the six in `/api/config` | Not in the lobby, and at most one every 2 seconds per player. Nothing is saved. | `GAME_NOT_ACTIVE`, `NOT_IN_ROOM`, `INVALID_PAYLOAD`, `RATE_LIMITED` |
 | `skip_clash` | Any player still in the match, while the Clash runs | `{}` | The Clash is running. It can't be undone, and pressing it twice changes nothing. Once every connected player still in the match has pressed it, the results open. | `CLASH_OVER` |
 | `leave_room` | Any player | `{}` | Player is in a room | None |
 | `request_sync` | Any player | `{}` | Player is in a room | None |
@@ -848,6 +861,7 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
 | `room_state` | The whole room after every change, or one player on connect | The full public state below | The only source the interface draws from |
 | `room_notice` | The whole room | `{ type, playerId, attributeKey? }` | Toasts and animations. Missing one breaks nothing. |
 | `session_ended` | One connection | `{ reason }` | Leaves the room page and says why |
+| `reaction` | The whole room | `{ playerId, emoji }`, and nothing else | A bubble beside the sender's name for about 3 seconds. Never sent again. Missing one breaks nothing. |
 
 - **Notice types:** `player_joined`, `player_left`, `player_reconnecting`, `player_reconnected`, `player_forfeited`, `host_changed`, `auto_picked`.
 - **Notice order:** `player_left` and `player_forfeited` arrive just before the new `room_state`, because a player who left the lobby is no longer in it. The others arrive just after it.
@@ -947,7 +961,7 @@ The schema also checks that a match in progress has a turn, or in a Mega draft f
 
 | Endpoint | Returns |
 | --- | --- |
-| `GET /api/config` | Attribute names, descriptions, kanji and short labels, anime categories with character counts, the modes (key, name, description, the seat counts the host can choose, whether every seat must be filled, players needed, whether it has a vote, how many characters it needs, and how long everyone looks at open cards), the ways to win (key, name, description, and the notice shown on every turn), the allowed settings, how many seconds a lost player's seat is held during a match, how many seconds their place for a rematch is held, and how many seconds the vote lasts. No ratings or weights. |
+| `GET /api/config` | Attribute names, descriptions, kanji and short labels, anime categories with character counts, the modes (key, name, description, the seat counts the host can choose, whether every seat must be filled, players needed, whether it has a vote, how many characters it needs, and how long everyone looks at open cards), the ways to win (key, name, description, and the notice shown on every turn), the Clash labels' names and phrases, the six emoji and the seconds between two, the allowed settings, how many seconds a lost player's seat is held during a match, how many seconds their place for a rematch is held, and how many seconds the vote lasts. No ratings or weights. |
 | `GET /api/showcase` | 12 random characters for the cards on the landing page and in the lobby: ID, name, anime and picture. No titles, ratings or weights, and never a character marked Hidden in the sheet. With fewer characters in the game, it returns them all. `?categories=naruto,bleach` keeps only those anime, as ticked in the lobby. A list that can't be read, or names no anime, returns no characters. It never uses a match's deck: the lobby's cards say nothing about which characters a match will deal. |
 | `GET /api/health` | Server status, for the host's health check |
 

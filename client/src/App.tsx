@@ -1,5 +1,6 @@
 import { ConnectionStatus } from './components/ConnectionStatus.tsx';
 import { OtherRoom } from './components/OtherRoom.tsx';
+import { ReactionAnnouncer, ReactionButton } from './components/Reactions.tsx';
 import { SoundButton } from './components/SoundButton.tsx';
 import { useShownRoom } from './components/useShownRoom.ts';
 import { ClashPage } from './pages/ClashPage.tsx';
@@ -24,6 +25,8 @@ export function App() {
   const isDraft = !ended && session !== null && state?.status === 'in_progress';
   // Without a connection the room is only a picture of how it was, so it loses its colour.
   const isLost = !isConnected && state !== null && !ended;
+  // Emoji during a match and on its results, never in the lobby. The draft has the button in its status panel.
+  const canReact = !ended && session !== null && state !== null && state.status !== 'lobby';
   return (
     <>
       <Scene state={state ?? leftOut?.state ?? null} />
@@ -33,6 +36,8 @@ export function App() {
         <CurrentPage {...room} />
       </main>
       {!isDraft && <SoundButton isFloating />}
+      {canReact && !isDraft && <ReactionButton isFloating />}
+      {canReact && <ReactionAnnouncer />}
     </>
   );
 }

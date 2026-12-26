@@ -5,7 +5,7 @@ import { lastSeconds } from '../scene/moon.ts';
 import type { Character } from './CharacterCard.tsx';
 import { isTaken } from './Flight.tsx';
 import { findLeaveWarning, LeaveButton } from './LeaveButton.tsx';
-import { SoundButton } from './SoundButton.tsx';
+import { SoundAndReactions } from './SoundAndReactions.tsx';
 import { picksOfBuild, teamOf } from './teams.ts';
 import { WinNotice } from './WinNotice.tsx';
 
@@ -113,7 +113,7 @@ export function MegaStatus({ state, myId, chosen, isWide, heading }: MegaStatusP
               }
               warning={findLeaveWarning(state, myId)}
             />
-            <SoundButton />
+            <SoundAndReactions />
           </div>
         </div>
       </div>

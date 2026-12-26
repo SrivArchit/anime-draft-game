@@ -9,7 +9,7 @@ import {
 } from '@anime-draft/shared';
 import express, { type ErrorRequestHandler } from 'express';
 import { randomInt as cryptoRandomInt } from 'node:crypto';
-import { attributes, clashLabels, lobbyOptions, timing } from '../config/game.ts';
+import { attributes, clashLabels, lobbyOptions, reactions, timing } from '../config/game.ts';
 import { modes } from '../domain/modes/index.ts';
 import { winRules } from '../domain/winRules/index.ts';
 import type { RandomInt } from '../domain/match.ts';
@@ -67,6 +67,7 @@ export function createApp({ catalogue, isDatabaseConnected, randomInt = cryptoRa
       winRules: winRules.map(({ key, name, description, notice }) => ({ key, name, description, notice })),
       // Only the names. The gaps that decide a label stay on the server.
       clashLabels: clashLabels.map(({ key, name, phrase }) => ({ key, name, phrase })),
+      reactions: { emoji: [...reactions.emoji], gapSeconds: reactions.gapMs / 1_000 },
       lobbyOptions,
       reconnectSeconds: timing.graceMs / 1_000,
       rematchSeatSeconds: timing.resultsSeatMs / 1_000,

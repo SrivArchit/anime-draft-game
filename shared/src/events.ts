@@ -86,6 +86,13 @@ export const castVoteSchema = z.strictObject({ choiceId: playerIdSchema });
 /** During a Clash: go straight to the results, once every connected player has pressed it. */
 export const skipClashSchema = emptySchema;
 
+/**
+ * One of the emoji in /api/config's reactions, during a match or on its results. A few
+ * characters at most: one emoji can be several code points. The server checks the list.
+ */
+export const emojiSchema = z.string().min(1).max(16);
+export const sendReactionSchema = z.strictObject({ emoji: emojiSchema });
+
 export const leaveRoomSchema = emptySchema;
 export const requestSyncSchema = emptySchema;
 
@@ -143,6 +150,9 @@ export const roomNoticeSchema = z.discriminatedUnion('type', [
   }),
 ]);
 
+/** Someone in the room sent an emoji. Only who and which: nothing else, and nothing is saved. */
+export const reactionSchema = z.strictObject({ playerId: playerIdSchema, emoji: emojiSchema });
+
 export const sessionEndedSchema = z.strictObject({
   // REMATCH_STARTED: the host started a rematch without this player, so their seat is free.
   reason: z.enum(['FORFEITED', 'ROOM_CLOSED', 'INVALID_SESSION', 'REPLACED', 'REMATCH_STARTED']),
@@ -162,6 +172,8 @@ export type SuggestCard = z.infer<typeof suggestCardSchema>;
 export type FlagPick = z.infer<typeof flagPickSchema>;
 export type FlagDirection = NonNullable<FlagPick['direction']>;
 export type CastVote = z.infer<typeof castVoteSchema>;
+export type SendReaction = z.infer<typeof sendReactionSchema>;
+export type Reaction = z.infer<typeof reactionSchema>;
 export type EmptyPayload = z.infer<typeof emptySchema>;
 export type Session = z.infer<typeof sessionSchema>;
 export type RoomReply = z.infer<typeof roomReplySchema>;
@@ -189,6 +201,7 @@ export type ClientToServerEvents = {
   flag_pick: (payload: FlagPick, reply: (result: EmptyReply) => void) => void;
   cast_vote: (payload: CastVote, reply: (result: EmptyReply) => void) => void;
   skip_clash: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
+  send_reaction: (payload: SendReaction, reply: (result: EmptyReply) => void) => void;
   leave_room: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
   request_sync: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
 };
@@ -196,5 +209,6 @@ export type ClientToServerEvents = {
 export type ServerToClientEvents = {
   room_state: (state: RoomState) => void;
   room_notice: (notice: RoomNotice) => void;
+  reaction: (reaction: Reaction) => void;
   session_ended: (ended: SessionEnded) => void;
 };

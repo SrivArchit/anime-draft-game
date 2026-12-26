@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { emojiSchema } from './events.ts';
 import { clashLabelKeySchema, modeKeySchema, winRuleKeySchema } from './room.ts';
 
 // What GET /api/config returns.
@@ -57,6 +58,8 @@ export const publicConfigSchema = z.strictObject({
       notice: z.string().nullable(),
     }),
   ),
+  /** The emoji a player can send during a match and on its results, and how long they wait between two. */
+  reactions: z.strictObject({ emoji: z.array(emojiSchema), gapSeconds: z.number().int() }),
   /** How close a Clash round was, in order from the widest gap. Only names: the limits stay on the server. */
   clashLabels: z.array(z.strictObject({ key: clashLabelKeySchema, name: z.string(), phrase: z.string() })),
   lobbyOptions: z.strictObject({

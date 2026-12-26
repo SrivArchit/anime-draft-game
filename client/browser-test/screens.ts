@@ -44,6 +44,7 @@ io.on('connection', (socket) => {
   // A player left out of a rematch has the results first, then the ending.
   if (current?.state) socket.emit('room_state', current.state);
   if (current?.ending) socket.emit('session_ended', { reason: current.ending });
+  for (const reaction of current?.reactions ?? []) socket.emit('reaction', reaction);
 });
 await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
 
@@ -96,6 +97,8 @@ async function open(window: BrowserContext, screen: Screen): Promise<Page> {
     const button = page.getByRole('button', { name: 'See the rounds' });
     if (await button.isVisible()) await button.click();
   }
+  // On a phone's draft the emoji are in the sound panel.
+  if (screen.then === 'open reactions') await page.getByRole('button', { name: /^(Reactions|Sound and reactions)/ }).filter({ visible: true }).first().click();
   if (screen.then === 'lose connection') {
     isDown = true;
     io.disconnectSockets(true);
@@ -115,10 +118,10 @@ const overflow = (page: Page) =>
 const overflowDown = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollHeight - document.documentElement.clientHeight);
 /** These pages must fit the window from 390 x 664 up, without scrolling. A Mega draft and the Clash fit every size here. */
-const mustFit = (name: string, { width, height }: { width: number; height: number }) =>
+const mustFit = (full: string, { width, height }: { width: number; height: number }, name = full.replace(/^reactions-/, '')) =>
   name.startsWith('mega') || name.startsWith('clash') || ((name.startsWith('results') || name.startsWith('vote')) && width >= 390 && height >= 664);
 /** A Mega draft and the Clash must also fit a phone held sideways, and the smallest phone. */
-const moreSizes = (name: string) => ((name.includes('mega') || name.startsWith('clash')) && !onlyWidth ? [{ width: 667, height: 325 }, { width: 360, height: 640 }] : []);
+const moreSizes = (full: string, name = full.replace(/^reactions-/, '')) => ((name.includes('mega') || name.startsWith('clash')) && !onlyWidth ? [{ width: 667, height: 325 }, { width: 360, height: 640 }] : []);
 
 await rm(folder, { recursive: true, force: true });
 await mkdir(folder, { recursive: true });
