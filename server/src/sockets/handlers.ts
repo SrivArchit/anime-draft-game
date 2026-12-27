@@ -1,4 +1,4 @@
-// The eighteen events a player can send. Each handler checks the request and calls
+// The twenty-one events a player can send. Each handler checks the request and calls
 // the room service. No game or room rule belongs here.
 
 import {
@@ -11,16 +11,19 @@ import {
   flagPickSchema,
   joinRoomSchema,
   leaveRoomSchema,
+  lockChoiceSchema,
   requestSyncSchema,
   roomReplySchema,
   selectAttributeSchema,
   sessionSchema,
+  setBidSchema,
   setRematchReadySchema,
   startGameSchema,
   startRematchSchema,
   switchTeamSchema,
   suggestAttributeSchema,
   suggestCardSchema,
+  suggestChoiceSchema,
   takeCardSchema,
   updateLobbySettingsSchema,
   type ClientToServerEvents,
@@ -54,7 +57,7 @@ type HandlerOptions = {
   socket: GameSocket;
   rooms: RoomService;
   viewRoom: (room: Room) => RoomState;
-  /** Sends room_state to one connection. Returns false if it failed the check. */
+  /** Sends room_state to one connection, and in a Bid war its side's side_state. Returns false if it failed the check. */
   sendState: (socket: GameSocket, room: Room) => boolean;
   /** Sends session_ended and takes the connection out of its room. */
   endSession: (socket: GameSocket, reason: SessionEnded['reason']) => void;
@@ -106,6 +109,9 @@ export function registerHandlers(options: HandlerOptions): void {
   );
   listen(options, 'take_card', takeCardSchema, (payload) => asMember((member) => rooms.takeCard(member, payload)));
   listen(options, 'suggest_card', suggestCardSchema, (payload) => asMember((member) => rooms.suggestCard(member, payload)));
+  listen(options, 'set_bid', setBidSchema, (payload) => asMember((member) => rooms.setBid(member, payload)));
+  listen(options, 'lock_choice', lockChoiceSchema, (payload) => asMember((member) => rooms.lockChoice(member, payload)));
+  listen(options, 'suggest_choice', suggestChoiceSchema, (payload) => asMember((member) => rooms.suggestChoice(member, payload)));
   listen(options, 'set_rematch_ready', setRematchReadySchema, (payload) =>
     asMember((member) => rooms.setRematchReady(member, payload)),
   );

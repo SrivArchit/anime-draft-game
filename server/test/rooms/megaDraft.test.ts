@@ -319,7 +319,7 @@ test('a Mega draft rematch lays out 30 fresh cards, keeps the size, and needs ev
   startAndLook(room);
   playToTheEnd(room);
   const before = room.match?.openCards ?? [];
-  assert.deepEqual(modes(room), ['mega-draft', 'normal'], 'a Team duel needs 4');
+  assert.deepEqual(modes(room), ['mega-draft', 'normal', 'bid-war'], 'a Team duel needs 4');
 
   readyAll('Archit');
   assert.deepEqual(service.startRematch(as('Archit')), refused('NOT_ENOUGH_PLAYERS'), 'Rin isn’t ready');
@@ -341,7 +341,7 @@ test('on the results page, the host can make a 2 against 2 into 1 against 1 when
   const room = makeDraft('Archit', 'Rin', 'Kabir', 'Mei');
   startAndLook(room);
   playToTheEnd(room);
-  assert.deepEqual(modes(room), ['mega-draft', 'normal', 'team-duel']);
+  assert.deepEqual(modes(room), ['mega-draft', 'normal', 'team-duel', 'bid-war']);
 
   assert.deepEqual(service.leaveRoom(as('Mei')), accepted);
   assert.deepEqual(modes(room), ['mega-draft', 'normal'], 'with 3 here, only Normal fits');
@@ -374,7 +374,7 @@ test('a Normal rematch can become a Mega draft with 2 or 4 players here, with 20
   assert.deepEqual(service.updateSettings(as('Archit'), { mode: 'mega-draft' }), refused('INVALID_SETTINGS'));
 
   assert.deepEqual(service.leaveRoom(as('Kabir')), accepted);
-  assert.deepEqual(modes(room), ['normal', 'mega-draft']);
+  assert.deepEqual(modes(room), ['normal', 'mega-draft', 'bid-war']);
   assert.deepEqual(service.updateSettings(as('Archit'), { mode: 'mega-draft' }), accepted);
   assert.deepEqual(room.rematch?.settings, { mode: 'mega-draft', howToWin: 'highest-score', maxPlayers: 2, turnSeconds: 20, animeCategories: ['naruto'] });
   assert.deepEqual(lineup(room), ['Archit -', 'Rin -']);

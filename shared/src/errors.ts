@@ -34,6 +34,9 @@ export const errorCodeSchema = z.enum([
   'ATTRIBUTE_FILLED',
   // Mega draft: the card isn't one of the open cards, or it's taken
   'CARD_NOT_OPEN',
+  // Bid war: more coins than the side has, or a change after locking in
+  'BID_TOO_HIGH',
+  'ALREADY_LOCKED',
   // "This feels wrong" on the results page
   'NOT_ON_RESULTS',
   'UNKNOWN_PICK',

@@ -83,6 +83,18 @@ async function visitAll({ visit }: World, current: CharacterCatalogue = catalogu
         minPool: 30,
         lookSeconds: 15,
       },
+      {
+        key: 'bid-war',
+        name: 'Bid war',
+        description: 'Bid coins in secret for the first pick. 1 against 1 or 2 against 2.',
+        seats: [2, 4],
+        fillsEverySeat: true,
+        minPlayers: 2,
+        maxPlayers: 4,
+        hasVote: false,
+        minPool: 30,
+        lookSeconds: null,
+      },
     ],
     winRules: [
       { key: 'highest-score', name: 'Highest score', description: 'The highest score wins.', notice: null },

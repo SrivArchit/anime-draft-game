@@ -6,7 +6,8 @@
 import type { RoomSettings, RoomState } from '@anime-draft/shared';
 import { timing, type Attribute } from '../config/game.ts';
 import { clashSides, countRoundsWon, type Clash } from '../domain/clash.ts';
-import { unfilledAttributes, type DraftCharacter, type Match, type MatchPlayer, type Turn } from '../domain/match.ts';
+import { roundCountOf, suggestersOfSide } from '../domain/bidWar.ts';
+import { buildOf, unfilledAttributes, type DraftCharacter, type Match, type MatchPlayer, type Round, type Turn } from '../domain/match.ts';
 import { modeOf, rematchModes } from '../domain/modes/index.ts';
 import { countVotes, type Vote } from '../domain/vote.ts';
 import type { Rematch, Room } from './room.ts';
@@ -36,6 +37,7 @@ export function buildRoomState(room: Room, lobbyAttributes: Attribute[], now: nu
     turn: match?.turn ? viewTurn(match, match.turn, now) : null,
     openCards: match && modeOf(match.mode).cards.from === 'open' ? viewOpenCards(match) : null,
     look: match ? viewLook(match, now) : null,
+    round: match?.round ? viewRound(match, match.round, now) : null,
     selections: (match?.selections ?? []).map(({ turnId, playerId, attributeKey, character, source }) => ({
       turnId,
       playerId,
@@ -141,6 +143,39 @@ function viewTurn(match: Match, turn: Turn, now: number): RoomState['turn'] {
     suggesterIds: modeOf(match.mode).suggestersOf(match, playerId),
     suggestion: suggestion && { playerId: suggestion.playerId, attributeKey: suggestion.attributeKey },
     suggestedCard: suggestedCard && { playerId: suggestedCard.playerId, characterId: suggestedCard.characterId },
+  };
+}
+
+/**
+ * A Bid war's round, the same for everyone. The bids show once both are locked in, the
+ * face-down card once it has turned over, and never a slot, a suggestion or an amount
+ * someone is still setting. A side sees its own in side_state (see sideView.ts).
+ */
+function viewRound(match: Match, round: Round, now: number): RoomState['round'] {
+  const { stepId, number, step, deadlineAt, pausedRemainingMs, open, faceDown, hint, sides, first, isTie, taken } = round;
+  const timeLeft = deadlineAt === null ? (pausedRemainingMs ?? 0) : deadlineAt - now;
+  const areBidsShown = first !== null;
+  return {
+    stepId,
+    number,
+    roundCount: roundCountOf(match),
+    step,
+    remainingMs: Math.max(0, timeLeft - timing.turnBufferMs), // players never see the buffer
+    paused: deadlineAt === null,
+    open: viewCharacter(open),
+    faceDown: { anime: hint, character: taken === null ? null : viewCharacter(faceDown) },
+    sides: sides.map((side) => ({
+      playerId: side.playerId,
+      playerIds: buildOf(match, side.playerId),
+      suggesterIds: suggestersOfSide(match, side),
+      coins: side.coins,
+      bid: areBidsShown ? side.bid : null,
+      isDone: side.isDone,
+      availableAttributes: unfilledAttributes(match, side.playerId).map(({ key }) => key),
+    })),
+    firstId: first === null ? null : sides[first].playerId,
+    isTie,
+    taken,
   };
 }
 

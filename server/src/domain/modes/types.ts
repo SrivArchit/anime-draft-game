@@ -12,8 +12,9 @@ export type Starter = { team: Team | null; isConnected: boolean };
  * How a player gets a card. 'deck': one card per turn, dealt from the match's shuffled deck
  * (see deck.ts). 'open': this many cards lie open from the start, and on each turn the player
  * chooses one. Everyone first looks at them for lookSeconds, and nobody can take one then.
+ * 'rounds': two cards per round from the match's deck, which the sides bid for (see bidWar.ts).
  */
-export type Cards = { from: 'deck' } | { from: 'open'; count: number; lookSeconds: number };
+export type Cards = { from: 'deck' } | { from: 'open'; count: number; lookSeconds: number } | { from: 'rounds' };
 
 export type Mode = {
   key: ModeKey;

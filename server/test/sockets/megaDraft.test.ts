@@ -93,7 +93,7 @@ socketTest(
     assert.ok(checkSameStates(table).compared > 10);
 
     // Both play again: 30 new cards, and a new look at them.
-    assert.deepEqual(state.rematch?.modes, ['mega-draft', 'normal']);
+    assert.deepEqual(state.rematch?.modes, ['mega-draft', 'normal', 'bid-war']);
     for (const { client } of [archit, rin]) assert.deepEqual(await client.ask('set_rematch_ready', { ready: true }), done);
     think(world);
     assert.deepEqual(await archit.client.ask('start_rematch'), done);

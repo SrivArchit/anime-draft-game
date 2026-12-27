@@ -4,7 +4,7 @@
 //
 // The deck is PRIVATE. Its order would tell players which characters come next.
 
-import type { DraftCharacter, RandomInt } from './match.ts';
+import type { DraftCharacter, Match, RandomInt } from './match.ts';
 
 /** A new deck never starts with any of the last this many characters dealt. */
 export const freshStart = 5;
@@ -56,4 +56,21 @@ export function newDeck(ids: readonly string[], recentlyDealt: readonly string[]
   const start = others.slice(0, keepAway);
   const rest = [...others.slice(keepAway), ...ids.filter((id) => recent.has(id))];
   return [...start, ...shuffle(rest, randomInt)];
+}
+
+/** The next character from the deck. A finished deck is replaced by a newly shuffled one. */
+export function deal(match: Match, randomInt: RandomInt): DraftCharacter {
+  if (match.deck.length === 0) {
+    match.deck = newDeck(
+      match.pool.map(({ slug }) => slug),
+      match.recentlyDealt,
+      randomInt,
+    );
+  }
+  const slug = match.deck.shift();
+  const character = match.pool.find((candidate) => candidate.slug === slug);
+  // A restored match keeps only the Ids that are still in its pool, so this is a bug.
+  if (!character) throw new Error('The deck holds a character that is not in the pool.');
+  match.recentlyDealt = [...match.recentlyDealt, character.slug].slice(-freshStart);
+  return character;
 }

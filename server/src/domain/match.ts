@@ -3,7 +3,7 @@
 // A match holds private ratings, weights and pool totals. Never send one to a
 // client: build the public view by copying named fields.
 
-import type { ErrorCode, MatchResults, ModeKey, Team, WinRuleKey } from '@anime-draft/shared';
+import type { ErrorCode, MatchResults, ModeKey, RoundCard, RoundChoice, RoundStep, Team, WinRuleKey } from '@anime-draft/shared';
 import type { Attribute } from '../config/game.ts';
 
 // Players see the results, so their types are defined once, in shared/.
@@ -67,6 +67,48 @@ export type Selection = {
   pickedAt: number;
 };
 
+/** One side of a Bid war: a player, or a team. */
+export type RoundSide = {
+  /** Who bids, picks and places for it in this round. */
+  playerId: string;
+  coins: number;
+  /** PRIVATE until both sides are done bidding. The last amount set, 0 at first. */
+  bid: number;
+  /** PRIVATE until both sides have placed. */
+  slot: string | null;
+  /** The server chose the slot, because the time ran out. */
+  isAutoSlot: boolean;
+  /** This step waits for nothing more from this side. */
+  isDone: boolean;
+  /** PRIVATE to the side. A teammate's suggestion for this step. */
+  suggestion: { playerId: string; choice: RoundChoice } | null;
+  /** Each side can stop the clock once in a step, while its player is away. */
+  pause: 'unused' | 'holding' | 'used';
+};
+
+/** The round of a Bid war that is being played. Its rules are in bidWar.ts. */
+export type Round = {
+  /** Goes up by one with every step: 3 in each round. */
+  stepId: number;
+  number: number;
+  step: RoundStep;
+  /** When the step times out. Null while it is paused. */
+  deadlineAt: number | null;
+  /** The time left on a paused step. Null while it is running. */
+  pausedRemainingMs: number | null;
+  open: DraftCharacter;
+  /** PRIVATE until the card turns over, which is when `taken` is set. */
+  faceDown: DraftCharacter;
+  /** The face-down card's anime, or null when naming it would say too much. */
+  hint: string | null;
+  /** The starting player's side first. It stays so for the whole match. */
+  sides: [RoundSide, RoundSide];
+  /** Which side picks first, and paid. Null while they bid. */
+  first: 0 | 1 | null;
+  isTie: boolean;
+  taken: RoundCard | null;
+};
+
 export type Match = {
   /** How this match is played. See modes/. */
   mode: ModeKey;
@@ -90,11 +132,13 @@ export type Match = {
   openCards: string[];
   /** With open cards: when the look at the cards ends and the first turn starts. Null once it has. */
   lookEndsAt: number | null;
+  /** The round of a Bid war. Null in every other mode, and once the match is over. */
+  round: Round | null;
   /** Who plays first, second and so on in the first round, as player Ids. See the mode's orderOfPlay. */
   order: string[];
   /** In seat order. */
   players: MatchPlayer[];
-  /** Null once the match is over, and while players look at the open cards. */
+  /** Null once the match is over, while players look at the open cards, and always in a Bid war. */
   turn: Turn | null;
   selections: Selection[];
   /** Null until the match is over. */
@@ -113,6 +157,8 @@ export type RuleErrorCode =
       | 'CARD_NOT_OPEN'
       | 'NOT_TEAM_DUEL'
       | 'NOT_TEAMMATE'
+      | 'BID_TOO_HIGH'
+      | 'ALREADY_LOCKED'
     >
   // Not a public error code. The player gets session_ended with this reason instead.
   | 'FORFEITED'

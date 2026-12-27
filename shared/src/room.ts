@@ -10,7 +10,7 @@ import { z } from 'zod';
 export const roomCodeSchema = z.string().regex(/^[A-Z0-9]{6}$/);
 export const playerIdSchema = z.string().regex(/^p_[A-Za-z0-9_-]{10}$/);
 
-const keySchema = z.string().min(1).max(100);
+export const keySchema = z.string().min(1).max(100);
 const wholeNumber = z.number().int().min(0);
 const positiveNumber = z.number().int().min(1);
 
@@ -26,7 +26,7 @@ const maxOpenCards = 60;
 const maxClashPhaseMs = 10_000;
 
 /** The ways to play. Each one's rules are in server/src/domain/modes/. */
-export const modeKeySchema = z.enum(['normal', 'team-duel', 'mega-draft']);
+export const modeKeySchema = z.enum(['normal', 'team-duel', 'mega-draft', 'bid-war']);
 
 /** How a match is won, in any mode. Each one's rules are in server/src/domain/winRules/. */
 export const winRuleKeySchema = z.enum(['highest-score', 'clash', 'lowest-score']);
@@ -40,15 +40,17 @@ export const clashLabelKeySchema = z.enum(['neg', 'low', 'mid', 'high', 'extreme
 
 /**
  * What the checks below need to know about a match's mode and way to win: whether it is
- * played in two teams, whether players choose from open cards, whether it has a vote, and
+ * played in two teams, whether players choose from open cards, whether it is played in
+ * rounds with bids, whether it has a vote, and
  * whether it has a Clash. The rules themselves are in the server's mode and way-to-win files,
- * and a test there checks that the two agree. A Mega draft has teams only as 2 against 2.
+ * and a test there checks that the two agree. A Mega draft and a Bid war have teams only as 2 against 2.
  * A Clash has no vote, because it shows who won.
  */
 export function shapeOf({ mode, maxPlayers, howToWin }: { mode: ModeKey; maxPlayers: number; howToWin: WinRuleKey }) {
   return {
-    hasTeams: mode === 'team-duel' || (mode === 'mega-draft' && maxPlayers === 4),
+    hasTeams: mode === 'team-duel' || ((mode === 'mega-draft' || mode === 'bid-war') && maxPlayers === 4),
     hasOpenCards: mode === 'mega-draft',
+    hasRounds: mode === 'bid-war',
     hasVote: mode === 'normal' && howToWin !== 'clash',
     hasClash: howToWin === 'clash',
   };
@@ -134,6 +136,68 @@ const lookSchema = z.strictObject({
   /** Who takes the first turn. */
   starterId: playerIdSchema,
 });
+
+/** The two cards of a Bid war's round. A request names one of these, never a character. */
+export const roundCardSchema = z.enum(['open', 'face-down']);
+
+/** The steps of a Bid war's round, in order. */
+export const roundStepSchema = z.enum(['bid', 'pick', 'place']);
+
+/** One side of a Bid war: a player, or a team. */
+const roundSideSchema = z.strictObject({
+  /** Who bids, picks and places for this side in this round. In a team, the players take turns by round. */
+  playerId: playerIdSchema,
+  /** Everyone who builds with this side. */
+  playerIds: z.array(playerIdSchema).min(1),
+  /** Their teammate, who may suggest. What they suggest goes only to their own side, in side_state. */
+  suggesterIds: z.array(playerIdSchema),
+  /** What the side has now. The bid that won this round is already paid. */
+  coins: wholeNumber,
+  /** Null until both sides have locked in. Until then others see only isDone. */
+  bid: wholeNumber.nullable(),
+  /** This step has nothing more to wait for from this side. */
+  isDone: z.boolean(),
+  availableAttributes: z.array(keySchema),
+});
+
+/**
+ * Bid war: the round being played. Everyone gets the same one, so it holds nothing secret:
+ * no bid before both are locked in, no slot before both have placed, and of the face-down
+ * card only the anime until it has turned over. What a side has set goes in side_state.
+ */
+const roundSchema = z
+  .strictObject({
+    /** Goes up by one with every step. A request names the step it is for. */
+    stepId: positiveNumber,
+    number: positiveNumber,
+    roundCount: positiveNumber,
+    step: roundStepSchema,
+    /** As in a turn: without the hidden 1.5 seconds, and never below 0. */
+    remainingMs: wholeNumber,
+    paused: z.boolean(),
+    open: publicCharacterSchema,
+    faceDown: z.strictObject({
+      /** Null when naming it would say too much. The page then shows "?". */
+      anime: z.string().nullable(),
+      /** Null until the card has turned over, after the pick. */
+      character: publicCharacterSchema.nullable(),
+    }),
+    sides: z.array(roundSideSchema).length(2),
+    /** Who picks first, and paid. Null while both sides bid. */
+    firstId: playerIdSchema.nullable(),
+    /** The bids were equal, so the server flipped a coin. */
+    isTie: z.boolean(),
+    /** The card that the first side took. The other side gets the other one. */
+    taken: roundCardSchema.nullable(),
+  })
+  .refine(({ step, sides, firstId, isTie }) => sides.every(({ bid }) => (bid === null) === (step === 'bid')) && (firstId === null) === (step === 'bid') && (step !== 'bid' || !isTie), {
+    message: 'the bids show only once both are locked in',
+    path: ['sides'],
+  })
+  .refine(({ step, faceDown, taken }) => (faceDown.character !== null) === (step === 'place') && (taken !== null) === (step === 'place'), {
+    message: 'the face-down card turns over only after the pick',
+    path: ['faceDown'],
+  });
 
 const publicSelectionSchema = z.strictObject({
   turnId: positiveNumber,
@@ -284,6 +348,8 @@ export const roomStateSchema = z
     openCards: z.array(publicCharacterSchema).max(maxOpenCards).nullable(),
     /** Mega draft: while everyone looks at the cards, before the first turn. Null otherwise. */
     look: lookSchema.nullable(),
+    /** Bid war: the round being played. Null otherwise. */
+    round: roundSchema.nullable(),
     selections: z.array(publicSelectionSchema),
     /** Null until the match ends. */
     results: matchResultsSchema.nullable(),
@@ -294,8 +360,8 @@ export const roomStateSchema = z
     /** Only while the Clash runs. Its rounds are in the results afterwards. */
     clash: clashSchema.nullable(),
   })
-  .refine(({ status, turn, look }) => (turn !== null || look !== null) === (status === 'in_progress') && (turn === null || look === null), {
-    message: 'a match in progress has a turn, or in a Mega draft first the look at the cards, never both',
+  .refine(({ status, turn, look, round }) => [turn, look, round].filter((part) => part !== null).length === (status === 'in_progress' ? 1 : 0), {
+    message: 'a match in progress has a turn, in a Mega draft first the look at the cards, or in a Bid war a round, and only one of them',
     path: ['turn'],
   })
   .refine(({ status, results }) => (results !== null) === (status === 'finished' || status === 'abandoned'), {
@@ -342,9 +408,16 @@ export const roomStateSchema = z
       );
     },
     { message: 'only a Mega draft has open cards and a look at them, and its turns deal no card', path: ['openCards'] },
-  );
+  )
+  .refine(({ settings, status, round }) => (round !== null) === (shapeOf(settings).hasRounds && status === 'in_progress'), {
+    message: 'only a Bid war has rounds, and it has nothing else',
+    path: ['round'],
+  });
 
 export type RoomState = z.infer<typeof roomStateSchema>;
+export type RoundState = z.infer<typeof roundSchema>;
+export type RoundCard = z.infer<typeof roundCardSchema>;
+export type RoundStep = z.infer<typeof roundStepSchema>;
 export type RoomSettings = z.infer<typeof roomSettingsSchema>;
 export type ModeKey = z.infer<typeof modeKeySchema>;
 export type WinRuleKey = z.infer<typeof winRuleKeySchema>;

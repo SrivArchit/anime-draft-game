@@ -62,6 +62,8 @@ function withoutNewFields(state: Json): Json {
   // Open cards are only for a Mega draft.
   takeOut(copy, 'openCards', null);
   takeOut(copy, 'look', null);
+  // Rounds are only for a Bid war.
+  takeOut(copy, 'round', null);
   for (const player of copy.players) {
     takeOut(player, 'team', null);
     takeOut(player, 'wantsToSwitch', false);

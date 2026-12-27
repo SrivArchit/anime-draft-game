@@ -1,7 +1,7 @@
 // Runs a test against a real Socket.IO server with real clients, then checks
 // everything those clients received for private data.
 
-import { reactionSchema, type Reaction, type RoomNotice, type RoomState, type Session, type SessionEnded } from '@anime-draft/shared';
+import { reactionSchema, type Reaction, type RoomNotice, type RoomState, type Session, type SessionEnded, type SideState } from '@anime-draft/shared';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -58,6 +58,8 @@ const privateNames = [
   ...['rating', 'ratings', 'ratingVersion', 'weight', 'weights', 'tokenHash'],
   ...['isHidden', 'isActive', 'pool', 'poolSize', 'poolTotals', 'poolAverages', 'deadlineAt', 'pauseUsed', 'graceEndsAt'],
   ...['deck', 'recentlyDealt', 'lookEndsAt', 'order'],
+  // A Bid war's round, as the server keeps it.
+  ...['hint', 'isAutoSlot', 'pause', 'pausedRemainingMs'],
   // Who voted for whom stays on the server, during the vote and after it.
   ...['ballots', 'voterId', 'choiceId', 'endsAt', 'endedAt'],
 ];
@@ -77,6 +79,8 @@ export type Client = {
   /** Everything the server sent, replies included. */
   messages: Message[];
   states: () => RoomState[];
+  /** Bid war: what this player's own side has set. */
+  sides: () => SideState[];
   notices: () => RoomNotice[];
   endings: () => SessionEnded[];
   reactions: () => Reaction[];
@@ -118,6 +122,7 @@ async function openClient(url: string, rawPackets: string[], auth: object, extra
     messages,
     sendRaw: (event, ...args) => void socket.emit(event, ...args),
     states: () => payloadsOf('room_state') as RoomState[],
+    sides: () => payloadsOf('side_state') as SideState[],
     notices: () => payloadsOf('room_notice') as RoomNotice[],
     endings: () => payloadsOf('session_ended') as SessionEnded[],
     reactions: () => payloadsOf('reaction') as Reaction[],
@@ -322,7 +327,8 @@ function checkForLeaks(records: ClientRecord[], pages: HttpReply[], saved: Saved
 
 /**
  * The deck is private, so a message may name a character only as the turn's own, as a
- * pick that was made, or as one of a Mega draft's open cards. Any other Id, in any field
+ * pick that was made, as one of a Mega draft's open cards, or as a Bid war's open card and
+ * its face-down one once it has turned over. Any other Id, in any field
  * or text, would give away what comes next. The open cards must be exactly the ones the
  * server saved for that match, so that they can't carry a card from outside it either.
  */
@@ -341,6 +347,8 @@ function checkNoUpcomingCharacters(records: ClientRecord[], characters: Characte
         ...(state?.turn?.character ? [state.turn.character.characterId] : []),
         ...(state?.selections ?? []).map(({ character }) => character.characterId),
         ...openCards,
+        ...(state?.round ? [state.round.open.characterId] : []),
+        ...(state?.round?.taken && state.round.faceDown.character ? [state.round.faceDown.character.characterId] : []),
       ]);
       const text = JSON.stringify(payload);
       for (const id of ids) {

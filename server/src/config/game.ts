@@ -57,6 +57,13 @@ export const lobbyDefaults = { mode: 'normal', howToWin: 'highest-score', maxPla
 export const clashTiming = { lookMs: 2_000, resultMs: 2_000 };
 
 /**
+ * Bid war. Each side starts with this many coins. The face-down card names its anime only
+ * while at least hintFrom characters it could be are left. In the last round everyone has
+ * one slot left, so the server places both cards after lastLookMs.
+ */
+export const bidWarSettings = { coins: 100, hintFrom: 5, lastLookMs: 3_000 };
+
+/**
  * How close a Clash round was: the gap between the winner's rating and the next best one.
  * A round gets the first label whose `from` the gap reaches. Players see only the name and
  * the phrase, never the gap. 0 means the best rating was shared, so nobody gets the point.

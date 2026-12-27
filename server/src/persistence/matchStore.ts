@@ -35,10 +35,12 @@ export function createMongoMatchStore(games: GamesCollection = findGames()): Mat
     /**
      * $lt means "less than". The stored match is replaced only if it is older, and
      * MongoDB checks and writes in one step. A slow old save can't undo a newer one.
+     * In a Bid war, what a side sets in secret changes the match but not its version, which
+     * the other side could count. Such a save has the same version and a later time.
      */
     async save(record) {
       try {
-        await games.replaceOne({ _id: record._id, version: { $lt: record.version } }, record, { upsert: true });
+        await games.replaceOne({ _id: record._id, $or: [{ version: { $lt: record.version } }, { version: record.version, updatedAt: { $lt: record.updatedAt } }] }, record, { upsert: true });
       } catch (error) {
         // upsert adds the match if the search found nothing. If MongoDB then says
         // the ID is taken, the stored match is this version or a newer one.
@@ -52,6 +54,7 @@ export function createMongoMatchStore(games: GamesCollection = findGames()): Mat
         endReason: 'abandoned',
         version,
         turn: null,
+        round: null,
         updatedAt: new Date(time),
         completedAt: new Date(time),
         expiresAt: findExpiry(time),

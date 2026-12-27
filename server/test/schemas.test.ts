@@ -56,6 +56,7 @@ const lobby: RoomState = {
   clash: null,
   openCards: null,
   look: null,
+  round: null,
 };
 
 const inProgress: RoomState = {
@@ -329,7 +330,7 @@ test('internal codes are not public error codes', () => {
     rejects(roomReplySchema, { ok: false, error: { code, message: 'No.' } });
   }
   accepts(emptyReplySchema, { ok: false, error: { code: 'TURN_ENDED', message: 'That turn is already over.' } });
-  assert.equal(errorCodeSchema.options.length, 29);
+  assert.equal(errorCodeSchema.options.length, 31);
 });
 
 test('a flag names a pick by its turn, says which way, and holds nothing else', () => {

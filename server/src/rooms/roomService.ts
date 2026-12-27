@@ -10,21 +10,25 @@ import {
   type CreateRoom,
   type ErrorCode,
   type JoinRoom,
+  type LockChoice,
   type Reaction,
   type RoomNotice,
   type RoomSettings,
   type SelectAttribute,
   type SendReaction,
   type Session,
+  type SetBid,
   type SetRematchReady,
   type SuggestAttribute,
   type SuggestCard,
+  type SuggestChoice,
   type SwitchTeam,
   type TakeCard,
   type Team,
   type UpdateLobbySettings,
 } from '@anime-draft/shared';
 import { lobbyDefaults, lobbyOptions, reactions, roomTimes, timing, type Attribute } from '../config/game.ts';
+import { completeStep, setBid as changeBid, suggestChoice as suggestInRound } from '../domain/bidWar.ts';
 import {
   disconnectPlayer,
   expireGrace,
@@ -44,7 +48,7 @@ import {
   startClash,
   type Clash,
 } from '../domain/clash.ts';
-import { findPlayer, type ActionResult, type Match, type RandomInt, type RuleErrorCode } from '../domain/match.ts';
+import { buildOf, findPlayer, type ActionResult, type Match, type RandomInt, type RuleErrorCode } from '../domain/match.ts';
 import { findMode, modeOf, rematchModes, teamSizeOf, type Mode } from '../domain/modes/index.ts';
 import { findWinRule } from '../domain/winRules/index.ts';
 import { completeTurn, openFirstTurn, startMatch, suggestAttribute as suggestToTeammate, suggestCard as suggestCardToTeammate } from '../domain/turns.ts';
@@ -64,6 +68,11 @@ export type RoomEvents = {
   leftOut: (room: Room, playerIds: string[]) => void;
   /** An emoji for everyone in the room. Only the socket server listens, so the rules' tests can leave it out. */
   reaction?: (room: Room, reaction: Reaction) => void;
+  /**
+   * Bid war: a side set something only it may see. The other side must not even learn that
+   * something changed, so there is no new version and no room_state.
+   */
+  sideChanged?: (room: Room, playerIds: string[]) => void;
   /** Something threw. The service has already dealt with it, so this is only for the log. */
   failed: (action: string, error: unknown) => void;
 };
@@ -98,6 +107,7 @@ export type RoomService = ReturnType<typeof createRoomService>;
 /** The next thing that happens in a room if nobody does anything. */
 type Deadline =
   | { at: number; kind: 'turn'; turnId: number }
+  | { at: number; kind: 'step'; stepId: number }
   | { at: number; kind: 'countdown'; playerId: string }
   | { at: number; kind: 'host' }
   | { at: number; kind: 'vote' }
@@ -517,6 +527,52 @@ export function createRoomService(options: RoomServiceOptions) {
     return done;
   }
 
+  /** Bid war: the bid, the card or the slot of the player whose round it is. It can't be changed. */
+  function lockChoice(member: Member, { stepId, choice }: LockChoice): RoomResult {
+    const room = findRoomOf(member);
+    if (!room) return refuse('NOT_IN_ROOM');
+    const { match } = room;
+    if (!match) return refuse('GAME_NOT_ACTIVE');
+
+    const request = { source: 'manual', stepId, playerId: member.playerId, choice } as const;
+    const picksBefore = match.selections.length;
+    const result = changeMatch(room, 'A choice', () => completeStep(match, request, now(), randomInt));
+    if (!result) return refuse('SERVER_ERROR');
+    if (!result.ok) return refuse(toPublicCode(result.code));
+    if (result.changed) {
+      announceChange(room);
+      announceAutoPicks(room, match, picksBefore);
+    }
+    return done;
+  }
+
+  /** Bid war: the amount this player has set so far. Only their side hears of it. */
+  const setBid = (member: Member, { stepId, amount }: SetBid): RoomResult =>
+    changeInSecret(member, (match) => changeBid(match, { stepId, playerId: member.playerId, amount }));
+
+  /** Bid war, 2 against 2: a suggestion to the teammate whose round it is. Only their side hears of it. */
+  const suggestChoice = (member: Member, { stepId, choice }: SuggestChoice): RoomResult =>
+    changeInSecret(member, (match) => suggestInRound(match, { stepId, playerId: member.playerId, choice }));
+
+  /**
+   * A change that only the player's own side may know of. The version stays, because the
+   * other side could count it, and the timer stays, because no deadline has moved.
+   */
+  function changeInSecret(member: Member, change: (match: Match) => ActionResult): RoomResult {
+    const room = findRoomOf(member);
+    if (!room) return refuse('NOT_IN_ROOM');
+    const { match } = room;
+    if (!match) return refuse('GAME_NOT_ACTIVE');
+    const result = changeMatch(room, 'A choice', () => change(match));
+    if (!result) return refuse('SERVER_ERROR');
+    if (!result.ok) return refuse(toPublicCode(result.code));
+    if (result.changed) {
+      saver.save(room);
+      events.sideChanged?.(room, buildOf(match, member.playerId));
+    }
+    return done;
+  }
+
   /** The player clicked Leave. There is no countdown. */
   function leaveRoom(member: Member): RoomResult {
     const room = findRoomOf(member);
@@ -616,6 +672,8 @@ export function createRoomService(options: RoomServiceOptions) {
       const hasChanged =
         deadline.kind === 'turn'
           ? expireTurn(room, deadline.turnId, time)
+          : deadline.kind === 'step'
+          ? expireStep(room, deadline.stepId, time)
           : deadline.kind === 'countdown'
             ? expireCountdown(room, deadline.playerId, time)
             : deadline.kind === 'vote'
@@ -652,6 +710,25 @@ export function createRoomService(options: RoomServiceOptions) {
       events.notice(room, { type: 'auto_picked', playerId, attributeKey });
     }
     return true;
+  }
+
+  /** A Bid war's step is out of time, so the server chooses for whoever hasn't. Returns false if it was too early. */
+  function expireStep(room: Room, stepId: number, time: number): boolean {
+    const { match } = room;
+    if (!match) return false;
+    const picksBefore = match.selections.length;
+    const result = completeStep(match, { source: 'auto', stepId }, time, randomInt);
+    if (!result.ok) return false;
+    announceChange(room);
+    announceAutoPicks(room, match, picksBefore);
+    return true;
+  }
+
+  /** Only once both sides have placed, so that it never tells one side about the other's slot. */
+  function announceAutoPicks(room: Room, match: Match, picksBefore: number): void {
+    for (const { playerId, attributeKey, source } of match.selections.slice(picksBefore)) {
+      if (source === 'auto') events.notice(room, { type: 'auto_picked', playerId, attributeKey });
+    }
   }
 
   /** Returns false if it was too early. */
@@ -925,6 +1002,9 @@ export function createRoomService(options: RoomServiceOptions) {
     suggestAttribute,
     takeCard,
     suggestCard,
+    lockChoice,
+    setBid,
+    suggestChoice,
     leaveRoom,
     dropPlayer,
     reconnect,
@@ -1054,6 +1134,9 @@ function findNextDeadline({ match, players, rematch, hostId, vote, clash }: Room
   // of someone whose countdown ends at the same moment, and save their place.
   if (match?.turn && match.turn.deadlineAt !== null) {
     deadlines.push({ at: match.turn.deadlineAt, kind: 'turn', turnId: match.turn.turnId });
+  }
+  if (match?.round && match.round.deadlineAt !== null) {
+    deadlines.push({ at: match.round.deadlineAt, kind: 'step', stepId: match.round.stepId });
   }
   for (const { playerId, graceEndsAt } of match?.players ?? players) {
     if (graceEndsAt !== null) deadlines.push({ at: graceEndsAt, kind: 'countdown', playerId });

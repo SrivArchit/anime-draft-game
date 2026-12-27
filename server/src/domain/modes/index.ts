@@ -3,6 +3,7 @@
 // in docs/game-rules.md. The lobby lists it by itself, from /api/config.
 
 import type { ModeKey } from '../match.ts';
+import { bidWar } from './bidWar.ts';
 import { megaDraft } from './megaDraft.ts';
 import { normal } from './normal.ts';
 import { teamDuel } from './teamDuel.ts';
@@ -11,7 +12,7 @@ import type { Mode } from './types.ts';
 export type { Cards, Mode, Starter } from './types.ts';
 
 /** In the order the lobby lists them. */
-export const modes: Mode[] = [normal, teamDuel, megaDraft];
+export const modes: Mode[] = [normal, teamDuel, megaDraft, bidWar];
 
 export function modeOf(key: ModeKey): Mode {
   const mode = modes.find((candidate) => candidate.key === key);
@@ -28,7 +29,7 @@ export const findMode = (key: string): Mode | undefined => modes.find((mode) => 
 /**
  * The modes the host can choose for the next match on the results page, its own first.
  * Each mode says whether it fits the number of players still here: Normal always, a Team
- * duel exactly 4, and a Mega draft 2 or 4.
+ * duel exactly 4, and a Mega draft or a Bid war 2 or 4.
  */
 export function rematchModes(current: ModeKey, here: number): ModeKey[] {
   const from = modeOf(current);

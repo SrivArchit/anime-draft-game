@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { errorCodeSchema } from './errors.ts';
-import { playerIdSchema, roomCodeSchema, roomStateSchema, type RoomState } from './room.ts';
+import { keySchema, playerIdSchema, roomCodeSchema, roomStateSchema, roundCardSchema, type RoomState } from './room.ts';
 import { usernameSchema } from './username.ts';
 
 // --- Client to server -------------------------------------------------------
@@ -65,6 +65,26 @@ export const suggestCardSchema = z.strictObject({
   turnId: z.number().int().min(1),
   characterId: z.string().min(1).max(100).nullable(),
 });
+
+const stepIdSchema = z.number().int().min(1);
+/** Whole coins. The server checks that the side has them. */
+const coinsSchema = z.number().int().min(0).max(1_000_000);
+
+/** Bid war: what a side does in one step of a round. The step must be the one being played. */
+export const roundChoiceSchema = z.discriminatedUnion('step', [
+  z.strictObject({ step: z.literal('bid'), amount: coinsSchema }),
+  z.strictObject({ step: z.literal('pick'), card: roundCardSchema }),
+  z.strictObject({ step: z.literal('place'), attributeKey: keySchema }),
+]);
+
+/** Bid war, while you bid: the amount you have set so far. It counts if the time runs out. */
+export const setBidSchema = z.strictObject({ stepId: stepIdSchema, amount: coinsSchema });
+
+/** Bid war: your bid, the card you take, or the slot you place it in. It can't be changed. */
+export const lockChoiceSchema = z.strictObject({ stepId: stepIdSchema, choice: roundChoiceSchema });
+
+/** Bid war, 2 against 2: suggest any of these to the teammate whose round it is, or null to take it back. */
+export const suggestChoiceSchema = z.strictObject({ stepId: stepIdSchema, choice: roundChoiceSchema.nullable() });
 
 /** Play again, or undo it. Only on the results page. */
 export const setRematchReadySchema = z.strictObject({ ready: z.boolean() });
@@ -160,6 +180,22 @@ export const roomNoticeSchema = z.discriminatedUnion('type', [
 /** Someone in the room sent an emoji. Only who and which: nothing else, and nothing is saved. */
 export const reactionSchema = z.strictObject({ playerId: playerIdSchema, emoji: emojiSchema });
 
+/**
+ * Bid war: what your side has set in this step, sent only to your side. It is apart from
+ * room_state, which everyone gets, so that a bid can never reach the other side by mistake.
+ */
+export const sideStateSchema = z.strictObject({
+  roomCode: roomCodeSchema,
+  matchNumber: z.number().int().min(1),
+  stepId: stepIdSchema,
+  /** The amount set so far, or locked in. */
+  bid: coinsSchema,
+  /** The slot your side has locked in, while the other side still places. */
+  slot: keySchema.nullable(),
+  /** From your teammate, or yours to them. */
+  suggestion: z.strictObject({ playerId: playerIdSchema, choice: roundChoiceSchema }).nullable(),
+});
+
 export const sessionEndedSchema = z.strictObject({
   // REMATCH_STARTED: the host started a rematch without this player, so their seat is free.
   reason: z.enum(['FORFEITED', 'ROOM_CLOSED', 'INVALID_SESSION', 'REPLACED', 'REMATCH_STARTED']),
@@ -176,6 +212,11 @@ export type SwitchTeam = z.infer<typeof switchTeamSchema>;
 export type SuggestAttribute = z.infer<typeof suggestAttributeSchema>;
 export type TakeCard = z.infer<typeof takeCardSchema>;
 export type SuggestCard = z.infer<typeof suggestCardSchema>;
+export type RoundChoice = z.infer<typeof roundChoiceSchema>;
+export type SetBid = z.infer<typeof setBidSchema>;
+export type LockChoice = z.infer<typeof lockChoiceSchema>;
+export type SuggestChoice = z.infer<typeof suggestChoiceSchema>;
+export type SideState = z.infer<typeof sideStateSchema>;
 export type FlagPick = z.infer<typeof flagPickSchema>;
 export type FlagDirection = NonNullable<FlagPick['direction']>;
 export type CastVote = z.infer<typeof castVoteSchema>;
@@ -204,6 +245,9 @@ export type ClientToServerEvents = {
   suggest_attribute: (payload: SuggestAttribute, reply: (result: EmptyReply) => void) => void;
   take_card: (payload: TakeCard, reply: (result: EmptyReply) => void) => void;
   suggest_card: (payload: SuggestCard, reply: (result: EmptyReply) => void) => void;
+  set_bid: (payload: SetBid, reply: (result: EmptyReply) => void) => void;
+  lock_choice: (payload: LockChoice, reply: (result: EmptyReply) => void) => void;
+  suggest_choice: (payload: SuggestChoice, reply: (result: EmptyReply) => void) => void;
   set_rematch_ready: (payload: SetRematchReady, reply: (result: EmptyReply) => void) => void;
   start_rematch: (payload: EmptyPayload, reply: (result: EmptyReply) => void) => void;
   flag_pick: (payload: FlagPick, reply: (result: EmptyReply) => void) => void;
@@ -217,6 +261,7 @@ export type ClientToServerEvents = {
 
 export type ServerToClientEvents = {
   room_state: (state: RoomState) => void;
+  side_state: (state: SideState) => void;
   room_notice: (notice: RoomNotice) => void;
   reaction: (reaction: Reaction) => void;
   session_ended: (ended: SessionEnded) => void;

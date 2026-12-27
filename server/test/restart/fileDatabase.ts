@@ -100,13 +100,14 @@ export function makeFileDatabase(folder: string, faults: Faults = {}): Database 
       async save(record) {
         if (saveDelayMs > 0) await wait(saveDelayMs);
         const stored = find(record._id);
-        if (!stored || stored.version < record.version) writeMatch(folder, record);
+        const isNewer = !stored || stored.version < record.version || (stored.version === record.version && stored.updatedAt < record.updatedAt);
+        if (isNewer) writeMatch(folder, record);
       },
       async markAbandoned({ gameId, version, time }) {
         const stored = find(gameId);
         if (stored?.status !== 'in_progress') return;
         const ended = { updatedAt: new Date(time), completedAt: new Date(time), expiresAt: findExpiry(time) };
-        writeMatch(folder, { ...stored, ...ended, status: 'abandoned', endReason: 'abandoned', turn: null, version });
+        writeMatch(folder, { ...stored, ...ended, status: 'abandoned', endReason: 'abandoned', turn: null, round: null, version });
       },
     },
     flags: {

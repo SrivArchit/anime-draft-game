@@ -53,6 +53,16 @@ test('a save replaces the stored match only if its version is newer', async () =
   assert.deepEqual([find('g_one')?.version, find('g_one')?.poolSize], [6, 11]);
 });
 
+test('a save with the same version replaces the stored match only if it was made later, as a secret bid is', async () => {
+  const { collection, find } = makeFakeCollection();
+  const store = createMongoMatchStore(collection);
+  await store.save(makeRecord(5));
+  await store.save(makeRecord(5, { poolSize: 11, updatedAt: new Date(time + 1) }));
+  assert.equal(find('g_one')?.poolSize, 11);
+  await store.save(makeRecord(5, { poolSize: 99 }));
+  assert.equal(find('g_one')?.poolSize, 11, 'an older one that arrives late');
+});
+
 test('a room code that another live match has is a real error', async () => {
   const store = createMongoMatchStore(makeFakeCollection().collection);
   await store.save(makeRecord(1));

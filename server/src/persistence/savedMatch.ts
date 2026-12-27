@@ -3,12 +3,14 @@
 // It holds private ratings, weights and token hashes. It is never sent to a
 // player and never logged.
 
-import { clashLabelKeySchema, modeKeySchema, teamSchema, winRuleKeySchema } from '@anime-draft/shared';
+import { clashLabelKeySchema, modeKeySchema, roundCardSchema, roundChoiceSchema, roundStepSchema, teamSchema, winRuleKeySchema } from '@anime-draft/shared';
 import { z } from 'zod';
 import { lobbyOptions, timing } from '../config/game.ts';
+import { roundCountOf } from '../domain/bidWar.ts';
 import { buildOf, freeCards, findPlayer, hasFullProfile, unfilledAttributes, type DraftCharacter, type Match, type MatchPlayer } from '../domain/match.ts';
 import { modeOf } from '../domain/modes/index.ts';
 import type { Room } from '../rooms/room.ts';
+import { copyChoice } from '../rooms/sideView.ts';
 import { nameAndCode } from '../errorText.ts';
 import type { CharacterCatalogue } from './characterCatalogue.ts';
 
@@ -22,6 +24,20 @@ const numberPerAttribute = z.record(text, wholeNumber);
 
 // Matches saved before characters had titles can still be restored.
 const characterFields = { characterId: text, name: text, title: z.string().default(''), anime: text, imageUrl: text };
+
+/** The whole character, so an import before a restart can't change it. */
+const wholeCharacterSchema = z.strictObject({ ...characterFields, ratings: numberPerAttribute, ratingVersion: positiveNumber });
+
+/** PRIVATE: it has bids and slots that the other side hasn't seen. */
+const savedSideSchema = z.strictObject({
+  playerId: text,
+  coins: wholeNumber,
+  bid: wholeNumber,
+  slot: text.nullable(),
+  isAutoSlot: z.boolean(),
+  isDone: z.boolean(),
+  suggestion: z.strictObject({ playerId: text, choice: roundChoiceSchema }).nullable(),
+});
 
 // Matches saved before there were modes are Normal, and their players have no team.
 // Those saved before there were ways to win were won by the highest score.
@@ -77,9 +93,8 @@ const savedMatchFields = z.strictObject({
     .strictObject({
       turnId: positiveNumber,
       playerId: text,
-      // The whole character, so an import before a restart can't change it. Null in a Mega
-      // draft, where the player chooses one of the open cards.
-      character: z.strictObject({ ...characterFields, ratings: numberPerAttribute, ratingVersion: positiveNumber }).nullable(),
+      // Null in a Mega draft, where the player chooses one of the open cards.
+      character: wholeCharacterSchema.nullable(),
       pauseUsed: z.boolean(),
       // A teammate's suggestion in a Team duel. Matches saved before suggestions existed have none.
       suggestion: z.strictObject({ playerId: text, attributeKey: text }).nullable().default(null),
@@ -87,6 +102,23 @@ const savedMatchFields = z.strictObject({
       suggestedCard: z.strictObject({ playerId: text, characterId: text }).nullable().default(null),
     })
     .nullable(),
+
+  // PRIVATE. A Bid war's round. Matches saved before there was one have none.
+  round: z
+    .strictObject({
+      stepId: positiveNumber,
+      number: positiveNumber,
+      step: roundStepSchema,
+      open: wholeCharacterSchema,
+      faceDown: wholeCharacterSchema,
+      hint: text.nullable(),
+      sides: z.tuple([savedSideSchema, savedSideSchema]),
+      first: z.union([z.literal(0), z.literal(1)]).nullable(),
+      isTie: z.boolean(),
+      taken: roundCardSchema.nullable(),
+    })
+    .nullable()
+    .default(null),
 
   selections: z.array(
     z.strictObject({
@@ -182,15 +214,15 @@ const savedMatchFields = z.strictObject({
 export type SavedMatch = z.infer<typeof savedMatchFields>;
 
 /**
- * A live match has a turn, or in a Mega draft first the look at the cards, and no ending.
- * An ended match has an ending and neither.
+ * A live match has a turn, in a Mega draft first the look at the cards, or in a Bid war a
+ * round, and no ending. An ended match has an ending and none of them.
  */
 export const savedMatchSchema = savedMatchFields
   .refine(
-    ({ status, turn, lookEndsAt, endReason, completedAt, expiresAt }) => {
+    ({ status, turn, lookEndsAt, round, endReason, completedAt, expiresAt }) => {
       const isLive = status === 'in_progress';
-      const isPlaying = (turn !== null) !== (lookEndsAt !== null); // one of the two, never both
-      return isPlaying === isLive && [endReason, completedAt, expiresAt].every((value) => (value === null) === isLive);
+      const parts = [turn, lookEndsAt, round].filter((part) => part !== null).length;
+      return parts === (isLive ? 1 : 0) && [endReason, completedAt, expiresAt].every((value) => (value === null) === isLive);
     },
     { message: 'the turn and the ending must fit the status', path: ['status'] },
   )
@@ -268,6 +300,18 @@ export function buildSavedMatch(room: Room, now: number): SavedMatch {
       pauseUsed: match.turn.pauseUsed,
       suggestion: match.turn.suggestion && { playerId: match.turn.suggestion.playerId, attributeKey: match.turn.suggestion.attributeKey },
       suggestedCard: match.turn.suggestedCard && { playerId: match.turn.suggestedCard.playerId, characterId: match.turn.suggestedCard.characterId },
+    },
+    round: match.round && {
+      stepId: match.round.stepId,
+      number: match.round.number,
+      step: match.round.step,
+      open: copyCharacter(match.round.open),
+      faceDown: copyCharacter(match.round.faceDown),
+      hint: match.round.hint,
+      sides: [copySide(match.round.sides[0]), copySide(match.round.sides[1])],
+      first: match.round.first,
+      isTie: match.round.isTie,
+      taken: match.round.taken,
     },
     selections: match.selections.map((selection) => ({
       turnId: selection.turnId,
@@ -384,20 +428,29 @@ export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): 
     turn: turn && {
       turnId: turn.turnId,
       playerId: turn.playerId,
-      character: turn.character && {
-        slug: turn.character.characterId,
-        name: turn.character.name,
-        title: turn.character.title,
-        anime: turn.character.anime,
-        imageUrl: turn.character.imageUrl,
-        ratings: turn.character.ratings,
-        ratingVersion: turn.character.ratingVersion,
-      },
+      character: turn.character && restoreCharacter(turn.character),
       deadlineAt: null,
       pausedRemainingMs: turnMs,
       pauseUsed: turn.pauseUsed,
       suggestion: turn.suggestion && { playerId: turn.suggestion.playerId, attributeKey: turn.suggestion.attributeKey },
       suggestedCard: turn.suggestedCard && { playerId: turn.suggestedCard.playerId, characterId: turn.suggestedCard.characterId },
+    },
+    round: record.round && {
+      stepId: record.round.stepId,
+      number: record.round.number,
+      step: record.round.step,
+      deadlineAt: null,
+      pausedRemainingMs: turnMs,
+      open: restoreCharacter(record.round.open),
+      faceDown: restoreCharacter(record.round.faceDown),
+      hint: record.round.hint,
+      sides: [
+        { ...copySide(record.round.sides[0]), pause: 'unused' },
+        { ...copySide(record.round.sides[1]), pause: 'unused' },
+      ],
+      first: record.round.first,
+      isTie: record.round.isTie,
+      taken: record.round.taken,
     },
     selections: record.selections.map((selection) => ({ ...selection, pickedAt: selection.pickedAt.getTime() })),
     results: record.endReason && {
@@ -425,6 +478,14 @@ export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): 
   }
   if (match.status === 'in_progress' && mode.cards.from === 'open' && freeCards(match).length < countPicksLeft(match)) {
     throw new SavedMatchError('Too few open cards are left to finish the match.');
+  }
+  if (match.round) {
+    const { round } = match;
+    const roundsLeft = roundCountOf(match) - round.number;
+    if (match.deck.length < roundsLeft * 2) throw new SavedMatchError('Too few characters are left to finish the match.');
+    if (round.sides.some(({ playerId }) => unfilledAttributes(match, playerId).length !== roundsLeft + 1)) {
+      throw new SavedMatchError('The round does not fit the picks.');
+    }
   }
 
   const matchEndedAt = record.completedAt?.getTime() ?? null;
@@ -515,6 +576,28 @@ function restoreRematch({ status, rematch, settings, players, vote, clash }: Sav
 }
 
 const toDate = (time: number | null): Date | null => (time === null ? null : new Date(time));
+
+type SavedSide = z.infer<typeof savedSideSchema>;
+
+const copySide = ({ playerId, coins, bid, slot, isAutoSlot, isDone, suggestion }: SavedSide): SavedSide => ({
+  playerId,
+  coins,
+  bid,
+  slot,
+  isAutoSlot,
+  isDone,
+  suggestion: suggestion && { playerId: suggestion.playerId, choice: copyChoice(suggestion.choice) },
+});
+
+const restoreCharacter = ({ characterId, name, title, anime, imageUrl, ratings, ratingVersion }: z.infer<typeof wholeCharacterSchema>): DraftCharacter => ({
+  slug: characterId,
+  name,
+  title,
+  anime,
+  imageUrl,
+  ratings,
+  ratingVersion,
+});
 
 const copyCharacter = ({ slug, name, title, anime, imageUrl, ratings, ratingVersion }: DraftCharacter) => ({
   characterId: slug,

@@ -1,4 +1,4 @@
-import { reactionSchema, roomNoticeSchema, roomStateSchema, sessionEndedSchema, type SessionEnded } from '@anime-draft/shared';
+import { reactionSchema, roomNoticeSchema, roomStateSchema, sessionEndedSchema, sideStateSchema, type SessionEnded } from '@anime-draft/shared';
 import { randomInt as cryptoRandomInt } from 'node:crypto';
 import type { Server as HttpServer } from 'node:http';
 import type { BlockList } from 'node:net';
@@ -10,6 +10,7 @@ import type { FlagStore } from '../persistence/flagStore.ts';
 import type { MatchSaver } from '../rooms/matchSaver.ts';
 import { buildRoomState } from '../rooms/publicView.ts';
 import type { Room } from '../rooms/room.ts';
+import { buildSideState } from '../rooms/sideView.ts';
 import { createRoomService, type RoomEvents, type Schedule } from '../rooms/roomService.ts';
 import { findAddress } from './clientAddress.ts';
 import { channelOf, registerHandlers, unbind, type GameServer, type GameSocket } from './handlers.ts';
@@ -76,6 +77,12 @@ export function createSocketServer(
     roomChanged(room) {
       const state = checkState(room);
       if (state) io.to(channelOf(room.roomCode)).emit('room_state', state);
+      if (room.match?.round) for (const socket of findSockets(room.roomCode)) sendSide(socket, room);
+    },
+    sideChanged(room, playerIds) {
+      for (const socket of findSockets(room.roomCode)) {
+        if (playerIds.includes(socket.data.member?.playerId ?? '')) sendSide(socket, room);
+      }
     },
     notice(room, notice) {
       const checked = checkOutgoing('room_notice', roomNoticeSchema, () => notice);
@@ -103,7 +110,16 @@ export function createSocketServer(
   function sendState(socket: GameSocket, room: Room): boolean {
     const state = checkState(room);
     if (state) socket.emit('room_state', state);
+    sendSide(socket, room);
     return state !== null;
+  }
+
+  /** Bid war: what this connection's own side has set. The player comes from their token, never from a request. */
+  function sendSide(socket: GameSocket, room: Room): void {
+    const playerId = socket.data.member?.playerId;
+    if (playerId === undefined || buildSideState(room, playerId) === null) return;
+    const side = checkOutgoing('side_state', sideStateSchema, () => buildSideState(room, playerId));
+    if (side) socket.emit('side_state', side);
   }
 
   function endSession(socket: GameSocket, reason: SessionEnded['reason']): void {

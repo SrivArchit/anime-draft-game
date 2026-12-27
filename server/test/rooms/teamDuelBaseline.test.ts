@@ -64,6 +64,8 @@ function withoutNewFields(state: Json): Json {
   };
   takeOut(copy, 'openCards', null);
   takeOut(copy, 'look', null);
+  // Rounds are only for a Bid war.
+  takeOut(copy, 'round', null);
   if (copy.turn) takeOut(copy.turn, 'suggestedCard', null);
   // Highest score is the way the game was always won.
   takeOut(copy.settings, 'howToWin', 'highest-score');

@@ -12,6 +12,7 @@ import {
   type MatchPlayer,
   type RandomInt,
 } from './match.ts';
+import { dropFromRound, replaceInRound, restartStep, returnToRound } from './bidWar.ts';
 import { modeOf } from './modes/index.ts';
 import { finishIfOver } from './results.ts';
 import { endTurn, pauseTurn, resumeTurn } from './turns.ts';
@@ -41,6 +42,7 @@ export function disconnectPlayer(match: Match, playerId: string, now: number): A
   player.connection = 'reconnecting';
   player.graceEndsAt = now + timing.graceMs;
   if (match.turn?.playerId === playerId) pauseTurn(match.turn, now);
+  dropFromRound(match, playerId, now);
   return changed;
 }
 
@@ -57,6 +59,7 @@ export function reconnectPlayer(match: Match, playerId: string, now: number): Ac
   // Everyone else may have forfeited while this player was away.
   if (finishIfOver(match)) return changed;
   if (match.turn?.playerId === playerId) resumeTurn(match.turn, now);
+  returnToRound(match, playerId, now);
   return changed;
 }
 
@@ -76,6 +79,7 @@ export function resumeAfterRestart(match: Match, now: number): ActionResult {
     match.turn.pausedRemainingMs = match.turnMs;
     match.turn.pauseUsed = true;
   }
+  restartStep(match, now);
   const { cards } = modeOf(match.mode);
   if (cards.from === 'open' && match.lookEndsAt !== null) match.lookEndsAt = now + cards.lookSeconds * 1_000;
   return changed;
@@ -138,5 +142,6 @@ function forfeit(match: Match, player: MatchPlayer, now: number, randomInt: Rand
 
   // On their own turn, the turn ends with no pick. Otherwise the current turn carries on.
   if (match.turn?.playerId === player.playerId) endTurn(match, match.turn, now, randomInt);
-  else finishIfOver(match);
+  // In a Bid war, a teammate takes over the round.
+  else if (!finishIfOver(match)) replaceInRound(match, player.playerId, now);
 }

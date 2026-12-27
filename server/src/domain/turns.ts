@@ -2,10 +2,8 @@
 
 import { timing, type Attribute } from '../config/game.ts';
 import {
-  buildOf,
   findPlayer,
   freeCards,
-  hasFullProfile,
   isTeamMatch,
   ratingOf,
   unfilledAttributes,
@@ -19,8 +17,10 @@ import {
   type Turn,
   type WinRuleKey,
 } from './match.ts';
-import { freshStart, layOut, newDeck } from './deck.ts';
+import { startFirstRound } from './bidWar.ts';
+import { deal, freshStart, layOut, newDeck } from './deck.ts';
 import { modeOf } from './modes/index.ts';
+import { recordPick } from './picks.ts';
 import { finishIfOver } from './results.ts';
 import { winRuleOf } from './winRules/index.ts';
 
@@ -41,7 +41,8 @@ export type MatchSetup = {
 
 /**
  * Starts a match with everyone connected. The mode says who goes first. With open cards,
- * everyone first looks at them, and the first turn starts when the look is over.
+ * everyone first looks at them, and the first turn starts when the look is over. A Bid war
+ * starts its first round instead of a turn.
  */
 export function startMatch(setup: MatchSetup, now: number, randomInt: RandomInt): Match {
   // The room service checks these first and tells the host. Reaching here is a bug.
@@ -86,16 +87,17 @@ export function startMatch(setup: MatchSetup, now: number, randomInt: RandomInt)
     // A rematch shuffles the whole pool again, but doesn't start with the last few
     // characters of the match before. Open cards need no deck.
     deck:
-      cards.from === 'deck'
-        ? newDeck(
+      cards.from === 'open'
+        ? []
+        : newDeck(
             setup.pool.map(({ slug }) => slug),
             setup.recentlyDealt ?? [],
             randomInt,
-          )
-        : [],
+          ),
     recentlyDealt: [...(setup.recentlyDealt ?? [])],
     openCards: cards.from === 'open' ? layOut(setup.pool, cards.count, randomInt) : [],
     lookEndsAt: cards.from === 'open' ? now + cards.lookSeconds * 1_000 : null,
+    round: null,
     order: mode.orderOfPlay(players, randomInt),
     players,
     turn: null,
@@ -103,6 +105,7 @@ export function startMatch(setup: MatchSetup, now: number, randomInt: RandomInt)
     results: null,
   };
   if (cards.from === 'deck') match.turn = createTurn(match, 1, mode.nextPlayer(match, null), now, randomInt);
+  if (cards.from === 'rounds') startFirstRound(match, now, randomInt);
   return match;
 }
 
@@ -161,34 +164,9 @@ export function completeTurn(match: Match, request: PickRequest, now: number, ra
     if (!character) throw new Error('No open card is left to take.');
   }
 
-  match.selections.push({
-    turnId: turn.turnId,
-    playerId: turn.playerId,
-    attributeKey: attribute.key,
-    character: {
-      characterId: character.slug,
-      name: character.name,
-      title: character.title,
-      anime: character.anime,
-      imageUrl: character.imageUrl,
-    },
-    source: request.source,
-    rating: ratingOf(character, attribute.key),
-    ratingVersion: character.ratingVersion,
-    pickedAt: now,
-  });
+  recordPick(match, { turnId: turn.turnId, playerId: turn.playerId, attribute, character, source: request.source }, now);
   // A card taken from the open ones counts as dealt, so a rematch's first deck doesn't start with it.
   if (!turn.character) match.recentlyDealt = [...match.recentlyDealt, character.slug].slice(-freshStart);
-
-  // An auto-pick can fill the last attribute of someone who is reconnecting, or of their
-  // team. They have no turns left, so they keep their place instead of forfeiting.
-  for (const playerId of buildOf(match, turn.playerId)) {
-    const player = findPlayer(match, playerId);
-    if (player.status === 'active' && player.connection === 'reconnecting' && hasFullProfile(match, playerId)) {
-      player.connection = 'offline';
-      player.graceEndsAt = null;
-    }
-  }
 
   endTurn(match, turn, now, randomInt);
   return { ok: true, changed: true };
@@ -292,23 +270,6 @@ export function suggestCard(match: Match, request: CardRequest): ActionResult {
   if (turn.suggestedCard?.characterId === characterId && turn.suggestedCard.playerId === request.playerId) return { ok: true, changed: false };
   turn.suggestedCard = { playerId: request.playerId, characterId };
   return { ok: true, changed: true };
-}
-
-/** The next character from the deck. A finished deck is replaced by a newly shuffled one. */
-function deal(match: Match, randomInt: RandomInt): DraftCharacter {
-  if (match.deck.length === 0) {
-    match.deck = newDeck(
-      match.pool.map(({ slug }) => slug),
-      match.recentlyDealt,
-      randomInt,
-    );
-  }
-  const slug = match.deck.shift();
-  const character = match.pool.find((candidate) => candidate.slug === slug);
-  // A restored match keeps only the Ids that are still in its pool, so this is a bug.
-  if (!character) throw new Error('The deck holds a character that is not in the pool.');
-  match.recentlyDealt = [...match.recentlyDealt, character.slug].slice(-freshStart);
-  return character;
 }
 
 /** Stops the clock, at most once per turn. After that the turn keeps running. */

@@ -63,6 +63,7 @@ test('the view of a lobby has its players, settings and attributes', () => {
     turn: null,
     openCards: null,
     look: null,
+    round: null,
     selections: [],
     results: null,
     rematch: null,

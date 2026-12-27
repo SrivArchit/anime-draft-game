@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { leaveMatch } from '../../src/domain/connection.ts';
 import type { Match, MatchResults, ModeKey, RandomInt, TeamResult, WinRuleKey } from '../../src/domain/match.ts';
+import { completeStep } from '../../src/domain/bidWar.ts';
 import { completeTurn, openFirstTurn, startMatch } from '../../src/domain/turns.ts';
 import { shouldHoldVote } from '../../src/domain/vote.ts';
 import { attributes, makeCharacter, startTime } from './helpers.ts';
@@ -25,6 +26,8 @@ const shapes: { mode: ModeKey; seats: number }[] = [
   { mode: 'team-duel', seats: 4 },
   { mode: 'mega-draft', seats: 2 },
   { mode: 'mega-draft', seats: 4 },
+  { mode: 'bid-war', seats: 2 },
+  { mode: 'bid-war', seats: 4 },
 ];
 
 /**
@@ -37,7 +40,7 @@ function playRandomMatch(seed: number, { mode, seats }: (typeof shapes)[number],
   // Coarse ratings in half of the matches, so that equal scores and draws come up.
   const rate = () => (seed % 2 === 0 ? randomInt(101) : randomInt(3) * 50);
   const pool = Array.from({ length: 30 + randomInt(10) }, (_, index) => makeCharacter(`c${index}`, rate(), rate(), rate()));
-  const hasTeams = mode === 'team-duel' || (mode === 'mega-draft' && seats === 4);
+  const hasTeams = mode === 'team-duel' || ((mode === 'mega-draft' || mode === 'bid-war') && seats === 4);
   const players = ['a', 'b', 'c', 'd'].slice(0, seats).map((playerId, seat) => ({ playerId, seat, team: hasTeams ? (seat < seats / 2 ? (1 as const) : (2 as const)) : null }));
   const match = startMatch({ mode, howToWin, players, attributes, pool, turnSeconds: 10 }, startTime, randomInt);
   let now = startTime;
@@ -48,6 +51,8 @@ function playRandomMatch(seed: number, { mode, seats }: (typeof shapes)[number],
     } else if (randomInt(12) === 0) {
       const active = match.players.filter(({ status }) => status === 'active');
       leaveMatch(match, active[randomInt(active.length)]!.playerId, now, randomInt);
+    } else if (match.round) {
+      completeStep(match, { source: 'auto', stepId: match.round.stepId }, now, randomInt);
     } else {
       assert.ok(match.turn);
       completeTurn(match, { source: 'auto', turnId: match.turn.turnId }, now, randomInt);

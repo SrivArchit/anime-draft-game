@@ -783,6 +783,105 @@ test('a Mega draft whose open cards are gone from the game is logged and abandon
   assert.deepEqual(logs, [`The saved match ${gameId} was not loaded: Too few open cards are left to finish the match.`]);
 });
 
+// --- Bid war -----------------------------------------------------------------------
+
+/** A Bid war of 2 against 2 on Naruto. Players 1 and 2 are Team 1. */
+async function startBidWar(startServer: ReturnType<typeof setUp>['startServer']) {
+  const { service, clock } = await startServer(bigCatalogue);
+  const created = service.createRoom({ username: 'Player 1' });
+  assert.ok(created.ok);
+  const { room } = created;
+  const sessions = [created.session];
+  for (const username of ['Player 2', 'Player 3', 'Player 4']) {
+    const joined = service.joinRoom({ roomCode: room.roomCode, username });
+    assert.ok(joined.ok);
+    sessions.push(joined.session);
+  }
+  assert.deepEqual(service.updateSettings(created.session, { mode: 'bid-war', animeCategories: ['naruto'] }), { ok: true });
+  assert.deepEqual(service.startGame(created.session), { ok: true });
+  return { service, clock, room, sessions };
+}
+
+/** Both sides bid and place, with player 1's side always paying 3. */
+function playRound(service: RoomService, room: Room): void {
+  const number = room.match?.round?.number;
+  while (room.match?.round && room.match.round.number === number) {
+    const { match } = room;
+    const { round } = match;
+    assert.ok(round);
+    const side = round.sides.find(({ isDone }) => !isDone);
+    if (!side) return; // the last look
+    const slot = unfilledAttributes(match, side.playerId)[0]?.key ?? '';
+    const amount = side === round.sides[0] ? Math.min(3, side.coins) : 0;
+    const choice = round.step === 'bid' ? { step: 'bid' as const, amount } : round.step === 'pick' ? { step: 'pick' as const, card: 'face-down' as const } : { step: 'place' as const, attributeKey: slot };
+    assert.deepEqual(service.lockChoice({ roomCode: room.roomCode, playerId: side.playerId }, { stepId: round.stepId, choice }), { ok: true });
+  }
+}
+
+test('a Bid war restarted in the middle of the bidding keeps the coins, both cards, the locked bid, the amount being set and the suggestion', async (t) => {
+  const { startServer, time } = setUp(t);
+  const { service, clock, room, sessions } = await startBidWar(startServer);
+  playRound(service, room);
+  playRound(service, room);
+  const { match } = room;
+  const round = match?.round;
+  assert.ok(match && round);
+  const [setting, locked] = round.sides;
+  const mate = sessions.find(({ playerId }) => playerId !== setting.playerId && match.players.find((player) => player.playerId === playerId)?.team === match.players.find((player) => player.playerId === setting.playerId)?.team);
+  assert.ok(mate);
+  await nextTick();
+  const { stepId } = round;
+  const as = (playerId: string) => ({ roomCode: room.roomCode, playerId });
+  assert.deepEqual(service.lockChoice(as(locked.playerId), { stepId, choice: { step: 'bid', amount: 17 } }), { ok: true });
+  await nextTick();
+  // From here on nothing gets a new version, so the time alone says which save is newer.
+  const { version } = room;
+  clock.advance(1_000);
+  assert.deepEqual(service.setBid(as(setting.playerId), { stepId, amount: 44 }), { ok: true });
+  await nextTick();
+  clock.advance(1_000);
+  assert.deepEqual(service.suggestChoice(mate, { stepId, choice: { step: 'bid', amount: 21 } }), { ok: true });
+  await nextTick();
+  assert.equal(room.version, version);
+  const saved = structuredClone(match);
+  assert.ok(saved.round);
+
+  time.now += 9_000;
+  const restarted = await startServer(bigCatalogue);
+  const loaded = firstOf(restarted.rooms);
+  assert.ok(loaded.match?.round);
+  const known = ({ sides, open, faceDown, hint, number, step }: NonNullable<typeof saved.round>) => ({
+    // The lobby's category isn't a part of the match, so it isn't saved.
+    ...{ open: { ...open, categoryKey: '' }, faceDown: { ...faceDown, categoryKey: '' }, hint, number, step },
+    sides: sides.map(({ pause: _, ...side }) => side),
+  });
+  assert.deepEqual(known(loaded.match.round), known(saved.round));
+  assert.deepEqual(loaded.match.deck, saved.deck);
+  assert.deepEqual(loaded.match.selections, saved.selections);
+  assert.deepEqual(loaded.match.round.sides.map(({ bid }) => bid), [44, 17]);
+  assert.equal(loaded.match.round.deadlineAt, null, 'it waits for the player who is still bidding');
+
+  for (const session of sessions) assert.ok(restarted.service.reconnect(session).ok);
+  assert.equal(loaded.match.round.deadlineAt, restarted.clock.now + 15_000 + turnBufferMs, 'the step has its full time again');
+  // Nobody touches it, so the amount from before the restart counts.
+  restarted.clock.advance(15_000 + turnBufferMs);
+  assert.deepEqual([loaded.match.round.step, loaded.match.round.sides[0].coins], ['pick', 100 - 6 - 44]);
+  while (loaded.match.round && loaded.match.round.number < attributes.length) playRound(restarted.service, loaded);
+  playRound(restarted.service, loaded);
+  restarted.clock.advance(5_000);
+  assert.deepEqual([loaded.match.status, loaded.match.round], ['finished', null]);
+});
+
+test('a Bid war with too few characters left in the game is logged and abandoned, and the log names none of them', async (t) => {
+  const { startServer, logs } = setUp(t);
+  const { service, room } = await startBidWar(startServer);
+  playRound(service, room);
+  await nextTick();
+  const { rooms } = await startServer(buildCatalogue([...makeCharacters('Naruto', 12), ...makeCharacters('Bleach', 12)]));
+  assert.deepEqual(rooms, []);
+  assert.deepEqual(logs, [`The saved match ${room.gameId} was not loaded: Too few characters are left to finish the match.`]);
+});
+
 test('a Team duel saved before Mega draft existed loads, with its order of play worked out from the seats', async (t) => {
   const { startServer, documents } = setUp(t);
   const { service } = await startServer();

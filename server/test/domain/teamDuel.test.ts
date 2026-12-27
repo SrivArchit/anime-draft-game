@@ -350,10 +350,10 @@ test('a Normal match ignores teams', () => {
 test('on the results page, a Team duel can always become Normal, and Normal a Team duel only with exactly 4 players here', () => {
   // The next match's mode, and how many players are still here.
   // A Mega draft fits 2 or 4 players, so it joins the list then.
-  assert.deepEqual(rematchModes('team-duel', 4), ['team-duel', 'normal', 'mega-draft'], 'also with all 4 here');
+  assert.deepEqual(rematchModes('team-duel', 4), ['team-duel', 'normal', 'mega-draft', 'bid-war'], 'also with all 4 here');
   assert.deepEqual(rematchModes('team-duel', 3), ['team-duel', 'normal']);
   assert.deepEqual(rematchModes('team-duel', 1), ['team-duel', 'normal']);
-  assert.deepEqual(rematchModes('normal', 4), ['normal', 'team-duel', 'mega-draft']);
+  assert.deepEqual(rematchModes('normal', 4), ['normal', 'team-duel', 'mega-draft', 'bid-war']);
   assert.deepEqual(rematchModes('normal', 3), ['normal'], 'a Team duel needs exactly 4');
-  assert.deepEqual(rematchModes('normal', 2), ['normal', 'mega-draft']);
+  assert.deepEqual(rematchModes('normal', 2), ['normal', 'mega-draft', 'bid-war']);
 });
