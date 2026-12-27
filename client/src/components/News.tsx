@@ -14,9 +14,13 @@ export function News({ state, myId }: { state: RoomState; myId: string }) {
   );
 }
 
-function describeNewestPick({ selections, players, attributes }: RoomState, myId: string): string {
-  const pick = selections.at(-1);
-  if (!pick) return '';
+function describeNewestPick(state: RoomState, myId: string): string {
+  // Both sides of a Bid war place at the same moment.
+  const newest = state.selections.slice(state.settings.mode === 'bid-war' ? -2 : -1);
+  return newest.map((pick) => describePick(state, myId, pick)).join(' ');
+}
+
+function describePick({ players, attributes }: RoomState, myId: string, pick: RoomState['selections'][number]): string {
   const username = players.find(({ playerId }) => playerId === pick.playerId)?.username ?? '';
   const who = pick.playerId === myId ? 'you' : username;
   const what = `${attributes.find(({ key }) => key === pick.attributeKey)?.name} from ${pick.character.name}.`;

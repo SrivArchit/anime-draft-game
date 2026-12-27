@@ -3,6 +3,7 @@ import { OtherRoom } from './components/OtherRoom.tsx';
 import { ReactionAnnouncer, ReactionButton } from './components/Reactions.tsx';
 import { SoundButton } from './components/SoundButton.tsx';
 import { useShownRoom } from './components/useShownRoom.ts';
+import { BidWarPage } from './pages/BidWarPage.tsx';
 import { ClashPage } from './pages/ClashPage.tsx';
 import { DraftPage } from './pages/DraftPage.tsx';
 import { LobbyPage } from './pages/LobbyPage.tsx';
@@ -55,6 +56,7 @@ function CurrentPage({ state, hasJustEnded }: ReturnType<typeof useShownRoom>) {
   if (!state) return <ReturningPage />;
   if (state.status === 'lobby') return <LobbyPage state={state} myId={session.playerId} />;
   if (state.status === 'in_progress' && state.openCards) return <MegaDraftPage state={state} myId={session.playerId} />;
+  if (state.round) return <BidWarPage state={state} round={state.round} myId={session.playerId} />;
   if (state.turn) return <DraftPage state={state} turn={state.turn} myId={session.playerId} />;
   if (state.vote?.isOpen) return <VotePage state={state} vote={state.vote} myId={session.playerId} />;
   if (state.clash) return <ClashPage state={state} clash={state.clash} myId={session.playerId} />;

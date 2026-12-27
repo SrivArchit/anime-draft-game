@@ -8,18 +8,22 @@ import type { AddressInfo } from 'node:net';
 import { after, afterEach, test } from 'node:test';
 import type { BrowserContext, Page } from 'playwright-core';
 import { Server } from 'socket.io';
-import type { RoomState } from '@anime-draft/shared';
+import type { RoomState, SideState } from '@anime-draft/shared';
 import { resize, startChrome, startPage } from './browser.ts';
 import { makeConfig, makeScreens, makeShowcase, roomCode } from './madeUpRooms.ts';
+import { modes } from '../../server/src/domain/modes/index.ts';
 import { winRules } from '../../server/src/domain/winRules/index.ts';
 
 // --- A stand-in server that shows one room ---------------------------------------
 
 let current: RoomState | null = null;
+/** Bid war: what only the player's own side may see. */
+let currentSide: SideState | null = null;
 const http = createServer((_request, response) => response.writeHead(503).end());
 const io = new Server(http);
 io.on('connection', (socket) => {
   if (current) socket.emit('room_state', current);
+  if (currentSide) socket.emit('side_state', currentSide);
   // A quick answer, so the page never says "Slow connection".
   socket.on('check_connection', (_payload, reply) => reply({ ok: true, data: {} }));
 });
@@ -29,6 +33,8 @@ after(() => io.close());
 const home = `http://localhost:${await startPage((http.address() as AddressInfo).port)}`;
 const { openWindow, problems } = await startChrome();
 const limit = { timeout: 180_000 };
+/** For the tests that measure many screens at many sizes. A busy computer needs three times as long. */
+const longLimit = { timeout: 600_000 };
 
 afterEach(() => assert.deepEqual(problems.splice(0), [], 'the browser console has errors'));
 
@@ -46,6 +52,7 @@ async function openRoom(screenName: string, count: number): Promise<Page> {
   const screen = makeScreens(count).find(({ name }) => name === screenName);
   assert.ok(screen?.state && screen.myId, screenName);
   current = screen.state;
+  currentSide = screen.sideState ?? null;
   const window = await openWindow();
   await prepare(window, count);
   const page = await window.newPage();
@@ -55,7 +62,7 @@ async function openRoom(screenName: string, count: number): Promise<Page> {
   await page.addInitScript((saved) => sessionStorage.setItem('anime-draft-session', saved), session);
   await page.goto(home);
   // "Returning to your seat…" shows until the room arrives, so wait for the room's own page.
-  const draft = screen.state.settings.mode === 'mega-draft' ? 'Mega draft' : 'Draft';
+  const draft = { 'mega-draft': 'Mega draft', 'bid-war': 'Bid war', normal: 'Draft', 'team-duel': 'Draft' }[screen.state.settings.mode];
   const headings: Partial<Record<string, string>> = { lobby: 'Lobby', in_progress: draft, voting: 'Who do you think won?' };
   const heading = headings[screen.state.status];
   const pageHeading = page.getByRole('heading', { level: 1 });
@@ -167,7 +174,7 @@ const findTurnProblems = (page: Page) =>
 /** Every draft that deals a card, with the most text: long names, suggestions, notices, a pause. */
 const draftScreens = makeScreens(10).filter(({ state }) => state?.status === 'in_progress' && state.turn?.character && state.settings.mode !== 'mega-draft');
 
-test('every draft fits its turn panel, and the reactions button touches nothing, on phones, tablets and phones held sideways', limit, async () => {
+test('every draft fits its turn panel, and the reactions button touches nothing, on phones, tablets and phones held sideways', longLimit, async () => {
   const sizes = [
     // 759 and 760: where the panel changes between its small and its full size.
     ...[[360, 640], [360, 720], [360, 740], [360, 759], [360, 760], [390, 664], [390, 844], [430, 932]],
@@ -188,6 +195,78 @@ test('every draft fits its turn panel, and the reactions button touches nothing,
     await page.context().close();
   }
 });
+
+// --- Bid war --------------------------------------------------------------------------
+
+/**
+ * What is wrong with a Bid war's page at this size. Its areas must stay apart and inside the
+ * window, and nothing may spill out of the status line, the bids or a card. Every button is
+ * at least 44px where a finger taps it, text is at least 13px, and the title isn't cut off.
+ */
+const findBidProblems = (page: Page) =>
+  page.evaluate(() => {
+    const problems: string[] = [];
+    const isShown = (element: Element) => !element.closest('.sr-only') && element.checkVisibility() && element.getBoundingClientRect().width > 0;
+    const areas = ['status', 'other', 'cards', 'bids', 'mine'].map((name) => {
+      const parts = [...document.querySelectorAll(`[data-region="${name}"] *`)].filter(isShown).map((element) => element.getBoundingClientRect());
+      return { name, left: Math.min(...parts.map((box) => box.left)), top: Math.min(...parts.map((box) => box.top)), right: Math.max(...parts.map((box) => box.right)), bottom: Math.max(...parts.map((box) => box.bottom)) };
+    });
+    for (const [index, a] of areas.entries()) {
+      if (a.left < -0.5 || a.right > innerWidth + 0.5 || a.bottom > document.documentElement.scrollHeight + 0.5) problems.push(`${a.name} is outside the window`);
+      for (const b of areas.slice(index + 1)) {
+        if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) problems.push(`${a.name} runs into ${b.name}`);
+      }
+    }
+    for (const box of document.querySelectorAll('[data-region="status"] section, [data-region="bids"] section, [data-region="cards"] article, [data-region="cards"] button')) {
+      const edge = box.getBoundingClientRect();
+      for (const part of box.querySelectorAll('*')) {
+        // Text that is cut with an ellipsis on purpose, and the tall box of the large seconds, aren't spilling.
+        if (!isShown(part) || part.closest('[class*="truncate"], [class*="line-clamp"], [role="timer"]')) continue;
+        const { bottom, right } = part.getBoundingClientRect();
+        if (bottom > edge.bottom + 0.5 || right > edge.right + 0.5) problems.push(`"${part.textContent?.slice(0, 20)}" spills out of its panel`);
+      }
+    }
+    const title = document.querySelector('[data-region="status"] h2');
+    if (title && title.scrollHeight > title.clientHeight * 1.5) problems.push(`the title "${title.textContent}" is cut off`);
+    if (innerWidth < 1024) {
+      for (const button of document.querySelectorAll('[data-region="cards"] button, [data-region="bids"] button, [data-region="bids"] input, [data-region="mine"] button')) {
+        const { width, height } = button.getBoundingClientRect();
+        if (width < 43.5 || height < 43.5) problems.push(`"${button.getAttribute('aria-label') ?? button.textContent}" is ${Math.round(width)} x ${Math.round(height)}px`);
+      }
+    }
+    for (const element of document.querySelectorAll('[data-region] *')) {
+      const hasText = [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim());
+      if (hasText && isShown(element) && parseFloat(getComputedStyle(element).fontSize) < 13) problems.push(`"${element.textContent?.slice(0, 20)}" is too small`);
+    }
+    const picture = document.querySelector('[data-round-card]')?.getBoundingClientRect();
+    if (picture && picture.height < 50) problems.push(`a card's picture is only ${Math.round(picture.height)}px tall`);
+    if (document.documentElement.scrollWidth > innerWidth) problems.push('scrolls sideways');
+    if (document.documentElement.scrollHeight > innerHeight) problems.push(`scrolls by ${document.documentElement.scrollHeight - innerHeight}px`);
+    return [...new Set(problems)];
+  });
+
+const bidScreens = makeScreens(10).filter(({ state, name }) => state?.round && name.startsWith('bid'));
+for (const half of [0, 1]) {
+  test(`every step of a Bid war fits from the smallest phone to a laptop, part ${half + 1}`, longLimit, async () => {
+    const sizes = [
+      ...[[360, 640], [360, 740], [390, 664], [390, 844], [430, 932], [619, 900]],
+      ...[[667, 325], [740, 360], [844, 390], [915, 412], [1000, 480]],
+      ...[[620, 540], [620, 799], [620, 800], [768, 700], [768, 1024], [820, 1180], [1023, 600], [1023, 768]],
+      ...[[1024, 600], [1024, 768], [1280, 720], [1280, 800], [1366, 768], [1528, 732], [1920, 1080]],
+    ] as [number, number][];
+    assert.ok(bidScreens.length > 20, 'expected many Bid war screens');
+    const found: string[] = [];
+    for (const { name } of bidScreens.filter((_, index) => index % 2 === half)) {
+      const page = await openRoom(name, 10);
+      for (const [width, height] of sizes) {
+        await resize(page, width, height);
+        for (const problem of await findBidProblems(page)) found.push(`${name} at ${width} x ${height}: ${problem}`);
+      }
+      await page.context().close();
+    }
+    assert.deepEqual(found, []);
+  });
+}
 
 // --- The build rows' small cells ----------------------------------------------------
 
@@ -234,7 +313,7 @@ test('the build rows name every empty attribute with its short label, from phone
   // Team duel's rows, so the kanji may stay there. A Mega draft's rows are wider.
   const smallest = [[667, 325], [640, 360]] as const;
   for (const count of [10, 9, 8]) {
-    for (const screen of ['draft-friend', 'draft-team-other', 'mega-friend', 'mega-team-other']) {
+    for (const screen of ['draft-friend', 'draft-team-other', 'mega-friend', 'mega-team-other', 'bid-set', 'bid-team-set']) {
       const page = await openRoom(screen, count);
       for (const [width, height] of [...sizes, ...smallest]) {
         await resize(page, width, height);
@@ -242,7 +321,7 @@ test('the build rows name every empty attribute with its short label, from phone
         const { problems, kanji, cells } = await findCellProblems(page);
         assert.deepEqual(problems, [], where);
         assert.ok(cells > 0, `no empty cells in ${where}`);
-        const mayKeepKanji = !screen.startsWith('mega') && smallest.some((size) => size[0] === width && size[1] === height);
+        const mayKeepKanji = !screen.startsWith('mega') && !screen.startsWith('bid') && smallest.some((size) => size[0] === width && size[1] === height);
         if (!mayKeepKanji) assert.equal(kanji, 0, `kanji in place of short labels in ${where}`);
       }
       await page.context().close();
@@ -256,7 +335,7 @@ test("the modes and the ways to win are lists on a phone and in the Next match w
   // The lobby, and the results page's Next match window, where all 4 players are still here,
   // so it has three modes too. The window is narrow on every screen.
   for (const [screen, group, count] of [
-    ['lobby-mega-host', 'Mode', 3],
+    ['lobby-mega-host', 'Mode', modes.length],
     ['results-team-rematch-settings', 'Mode', 3],
     ['lobby-mega-host', 'How to win', winRules.length],
     ['results-team-rematch-settings', 'How to win', winRules.length],

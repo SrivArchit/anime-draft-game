@@ -53,20 +53,28 @@ export function Flights({ state, isFromOpenCards = false }: FlightsProps) {
   return <Flight key={pick.turnId} pick={pick} landing={landing} isFromOpenCards={isFromOpenCards} onEnd={endFlight} />;
 }
 
-type FlightProps = { pick: Pick; landing: string; isFromOpenCards: boolean; onEnd: () => void };
+type FlightProps = {
+  pick: Pick;
+  landing: string;
+  /** Its face flies, not the whole card. */
+  isFromOpenCards: boolean;
+  /** Where its face stands, as a selector. Without it: the open card of a Mega draft, or the middle. */
+  from?: string;
+  onEnd: () => void;
+};
 
 /**
  * In Normal and a Team duel the large card flies from the middle and shrinks to the slot's
  * width. In a Mega draft the card's face flies from the grid, and grows or shrinks until it
  * fits inside the slot or the small cell. The motion is the same.
  */
-function Flight({ pick, landing, isFromOpenCards, onEnd }: FlightProps) {
+export function Flight({ pick, landing, isFromOpenCards, from: place, onEnd }: FlightProps) {
   const box = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
     const flying = box.current;
     const page = flying?.parentElement;
-    const takeOff = isFromOpenCards ? `[data-open-card="${CSS.escape(pick.character.characterId)}"]` : '[data-take-off]';
+    const takeOff = place ?? (isFromOpenCards ? `[data-open-card="${CSS.escape(pick.character.characterId)}"]` : '[data-take-off]');
     const start = page?.querySelector<HTMLElement>(takeOff);
     const end = page?.querySelector(`[data-landing="${CSS.escape(landing)}"]`);
     // The card itself, not the box it stands in.
@@ -74,14 +82,17 @@ function Flight({ pick, landing, isFromOpenCards, onEnd }: FlightProps) {
     if (!flying || !page || !start || !end || !(card instanceof HTMLElement)) return onEnd();
 
     const [from, to, origin] = [start, end, page].map((element) => element.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect];
-    flying.style.left = `${from.x - origin.x}px`;
-    flying.style.top = `${from.y - origin.y}px`;
-    flying.style.width = `${from.width}px`;
-    flying.style.height = `${from.height}px`;
+    // A Bid war's pictures are tall on a laptop. A square from their middle still fits its slot when it tilts.
+    const width = place ? Math.min(from.width, from.height) : from.width;
+    const height = place ? width : from.height;
+    flying.style.left = `${from.x + (from.width - width) / 2 - origin.x}px`;
+    flying.style.top = `${from.y + (from.height - height) / 2 - origin.y}px`;
+    flying.style.width = `${width}px`;
+    flying.style.height = `${height}px`;
 
     const x = to.x + to.width / 2 - (from.x + from.width / 2);
     const y = to.y + to.height / 2 - (from.y + from.height / 2);
-    const scale = isFromOpenCards ? Math.min(to.width / from.width, to.height / from.height) : to.width / card.offsetWidth;
+    const scale = isFromOpenCards ? Math.min(to.width / width, to.height / height) : to.width / card.offsetWidth;
     const animation = flying.animate(
       [
         { transform: 'none', opacity: 1, easing: 'cubic-bezier(0.5, 0, 0.25, 1)' },

@@ -1,13 +1,10 @@
 import type { RoomState } from '@anime-draft/shared';
 import type { RefObject } from 'react';
-import { useRoom, useSecondsLeft } from '../room/useRoom.ts';
-import { lastSeconds } from '../scene/moon.ts';
+import { useSecondsLeft } from '../room/useRoom.ts';
 import type { Character } from './CharacterCard.tsx';
 import { isTaken } from './Flight.tsx';
-import { findLeaveWarning, LeaveButton } from './LeaveButton.tsx';
-import { SoundAndReactions } from './SoundAndReactions.tsx';
+import { StatusLine } from './StatusLine.tsx';
 import { picksOfBuild, teamOf } from './teams.ts';
-import { WinNotice } from './WinNotice.tsx';
 
 type MegaStatusProps = {
   state: RoomState;
@@ -35,18 +32,14 @@ export function describeStarter(state: RoomState, myId: string, starterId: strin
 
 /**
  * Whose turn it is in a Mega draft and how long it still takes, or how long everyone still
- * looks at the cards. Below a laptop's width it is the line at the top of the page, with the
- * moon in a square at its left end (see megaMoon in moon.ts). On a laptop it is a panel on
- * the right, like the draft's, and the moon is behind the chosen card.
+ * looks at the cards.
  */
 export function MegaStatus({ state, myId, chosen, isWide, heading }: MegaStatusProps) {
-  const { isConnected } = useRoom();
   const { turn, look } = state;
   const timer = turn ?? (look && { remainingMs: look.remainingMs, paused: false });
   const seconds = useSecondsLeft(timer?.remainingMs ?? 0, Boolean(timer && !timer.paused));
   // The last card is taken, and the results come next.
   const isLast = turn !== null && isTaken(state, turn);
-  const isEnding = isConnected && !isLast && seconds <= lastSeconds;
   const picker = turn ? nameOf(state, myId, turn.playerId) : '';
   const cardName = (characterId: string) => state.openCards?.find((card) => card.characterId === characterId)?.name ?? '';
 
@@ -74,49 +67,15 @@ export function MegaStatus({ state, myId, chosen, isWide, heading }: MegaStatusP
   }
 
   return (
-    <section aria-label={turn ? 'Turn' : 'Before the first turn'} className="flex h-(--box) tablet:h-(--box-tablet) short:h-(--box-short) desktop:h-auto">
-      {/* The moon shows through this square. On a laptop it is behind the chosen card. */}
-      <div aria-hidden className="w-(--box) shrink-0 tablet:w-(--box-tablet) short:w-(--box-short) desktop:hidden" />
-      <div
-        className={`flex min-w-0 flex-1 items-center gap-x-3 pr-1 pl-3 tablet:gap-x-5 tablet:px-5 short:gap-x-2 short:px-2 desktop:flex-col desktop:items-stretch desktop:gap-y-3 desktop:px-5 desktop:pt-4 desktop:pb-3 ${isEnding ? 'bg-crimson' : 'bg-card'}`}
-      >
-        <div role="status" className="min-w-0 flex-1 py-1.5 tablet:py-3 short:py-1 desktop:py-0">
-          <h2
-            ref={heading}
-            tabIndex={-1}
-            className="m-0 line-clamp-2 text-[16px] leading-[1.1] wrap-anywhere tablet:text-[28px] short:line-clamp-1 short:text-[15px] desktop:text-[28px]"
-          >
-            {title()}
-          </h2>
-          <p className="mt-0.5 line-clamp-2 text-[14px] leading-tight tablet:mt-1.5 tablet:text-[16px] short:line-clamp-1 short:text-[13px] desktop:mt-1 desktop:min-h-[2lh] desktop:text-[16px]">
-            <WinNotice state={state} />
-            {describe()}
-          </p>
-        </div>
-        {/* On a laptop the buttons go under the seconds when the panel is too narrow for both. */}
-        <div className="flex shrink-0 items-center gap-x-3 tablet:gap-x-5 short:gap-x-2 desktop:flex-wrap desktop:items-end desktop:justify-between desktop:gap-x-4">
-          {/* Without a connection, the page can't know the time. */}
-          {isConnected && !isLast && (
-            <p role="timer" className="text-center text-[13px] leading-tight desktop:text-left desktop:text-[14px]">
-              <span className="block font-display text-[30px] leading-none tablet:text-[56px] short:text-[26px] desktop:inline desktop:text-[88px]">{seconds}</span>
-              {timer?.paused ? <span className="block desktop:inline"> Paused</span> : <span className="sr-only desktop:not-sr-only"> seconds left</span>}
-            </p>
-          )}
-          <div className={`flex flex-col items-center tablet:flex-row tablet:gap-3 short:flex-row short:gap-2 desktop:gap-3 ${isEnding ? '[&>button]:text-text' : ''}`}>
-            {/* "Leave match" where there is room: on a tablet held upright and on a laptop. */}
-            <LeaveButton
-              label={
-                <span>
-                  <span className="tablet:hidden short:inline">Leave</span>
-                  <span className="max-tablet:hidden short:hidden">Leave match</span>
-                </span>
-              }
-              warning={findLeaveWarning(state, myId)}
-            />
-            <SoundAndReactions />
-          </div>
-        </div>
-      </div>
-    </section>
+    <StatusLine
+      state={state}
+      myId={myId}
+      label={turn ? 'Turn' : 'Before the first turn'}
+      title={title()}
+      text={describe()}
+      seconds={isLast ? null : seconds}
+      isPaused={timer?.paused ?? false}
+      heading={heading}
+    />
   );
 }

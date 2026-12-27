@@ -1,6 +1,6 @@
 import type { RoomState } from '@anime-draft/shared';
 import { useLayoutEffect, useRef, type CSSProperties, type RefObject } from 'react';
-import { useRoom } from '../room/useRoom.ts';
+import { useRoom, type ActionResult } from '../room/useRoom.ts';
 import type { Character } from './CharacterCard.tsx';
 import { landingMark } from './Flight.tsx';
 import { PlayerStatus } from './PlayerStatus.tsx';
@@ -22,6 +22,9 @@ type HandProps = {
   kanjiOf: (key: string) => string;
   /** Takes the focus when the buttons go away with the turn. */
   nextFocus: RefObject<HTMLElement | null>;
+  /** A Bid war sends its own requests for a slot. Without these it is a turn's pick or suggestion. */
+  onTake?: (attributeKey: string) => Promise<ActionResult>;
+  onSuggest?: (attributeKey: string | null) => Promise<ActionResult>;
 };
 
 /**
@@ -30,7 +33,7 @@ type HandProps = {
  * While your teammate picks, the open ones are buttons to suggest one to them.
  * In a Mega draft they are buttons only once you have chosen one of the open cards.
  */
-export function Hand({ state, turn, myId, card, kanjiOf, nextFocus }: HandProps) {
+export function Hand({ state, turn, myId, card, kanjiOf, nextFocus, onTake, onSuggest }: HandProps) {
   const { isConnected, pick, takeCard, suggest } = useRoom();
   const { problem, run } = useAction();
   const section = useRef<HTMLElement>(null);
@@ -61,7 +64,8 @@ export function Hand({ state, turn, myId, card, kanjiOf, nextFocus }: HandProps)
   const count = state.attributes.length;
   const columns: CSSProperties & Record<'--all' | '--half', number> = { '--all': count, '--half': Math.ceil(count / 2) };
   // A Mega draft's open card goes in the same request as its attribute.
-  const take = (character: Character, key: string) => (state.openCards ? takeCard(turnId, character.characterId, key) : pick(turnId, key));
+  const take = (character: Character, key: string) => (onTake ? onTake(key) : state.openCards ? takeCard(turnId, character.characterId, key) : pick(turnId, key));
+  const suggestSlot = onSuggest ?? ((key: string | null) => suggest(turnId, key));
   const available = turn?.availableAttributes ?? [];
 
   return (
@@ -118,7 +122,7 @@ export function Hand({ state, turn, myId, card, kanjiOf, nextFocus }: HandProps)
                   aria-pressed={isSuggested}
                   aria-describedby={`about-${key}`}
                   disabled={!isConnected}
-                  onClick={() => void run(() => suggest(turnId, isSuggested ? null : key))}
+                  onClick={() => void run(() => suggestSlot(isSuggested ? null : key))}
                   className={`${slot} relative m-0 size-full cursor-pointer rounded-none ${isSuggested ? 'border-highlight bg-card' : 'border-dashed border-purple bg-bg-2'} text-text disabled:cursor-not-allowed enabled:hover:border-solid enabled:hover:border-highlight enabled:focus-visible:border-solid enabled:focus-visible:border-highlight`}
                 >
                   {isSuggested && <Tip suggester={suggester} isHidden />}

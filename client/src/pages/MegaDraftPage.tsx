@@ -1,5 +1,5 @@
 import type { RoomState } from '@anime-draft/shared';
-import { useRef, useState, type CSSProperties } from 'react';
+import { useRef, useState } from 'react';
 import { ActionButton } from '../components/ActionButton.tsx';
 import { CardBack } from '../components/CardBack.tsx';
 import { CardView } from '../components/CardView.tsx';
@@ -14,17 +14,9 @@ import { PageHeading } from '../components/PageHeading.tsx';
 import { Problem } from '../components/Problem.tsx';
 import { useAction } from '../components/useAction.ts';
 import { useRoom } from '../room/useRoom.ts';
-import { megaMoon } from '../scene/moon.ts';
 import { useMedia } from '../scene/useMedia.ts';
 
 type MegaDraftPageProps = { state: RoomState; myId: string };
-
-/** The square for the moon, from the numbers that moon.ts puts the moon in. */
-const moonSizes: CSSProperties & Record<'--box' | '--box-tablet' | '--box-short', string> = {
-  '--box': `${megaMoon.phone.box}px`,
-  '--box-tablet': `${megaMoon.tablet.box}px`,
-  '--box-short': `${megaMoon.sideways.box}px`,
-};
 
 /**
  * A Mega draft: 30 open cards, and each turn the player takes one of them into a free
@@ -56,7 +48,7 @@ export function MegaDraftPage({ state, myId }: MegaDraftPageProps) {
   }
 
   return (
-    <div className="absolute inset-x-0 top-0" style={moonSizes}>
+    <div className="absolute inset-x-0 top-0">
       <PageHeading className="sr-only">Mega draft</PageHeading>
       <div className="grid h-svh min-h-[540px] grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)_auto] gap-1 p-2 [grid-template-areas:'status'_'other'_'cards'_'mine'] tablet:grid-rows-[auto_auto_minmax(0,1fr)_23svh] tablet:gap-3 tablet:p-6 desktop:min-h-[560px] desktop:grid-cols-[minmax(0,1fr)_30svh_minmax(0,1fr)] desktop:grid-rows-[auto_auto_minmax(0,1fr)_25svh] desktop:gap-x-8 desktop:gap-y-4 desktop:px-[26px] desktop:pt-5 desktop:pb-[22px] desktop:[grid-template-areas:'cards_card_status'_'cards_card_other'_'cards_card_news'_'mine_mine_mine'] short:min-h-[300px] short:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] short:grid-rows-[auto_minmax(0,1fr)_auto] short:gap-2 short:p-2 short:[grid-template-areas:'status_status'_'cards_cards'_'other_mine']">
         <div data-region="status" className="[grid-area:status] desktop:w-[400px] desktop:max-w-full desktop:justify-self-end">

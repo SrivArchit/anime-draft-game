@@ -6,6 +6,7 @@
 // A rematch starts its turns from 1 again, so the keys of a match have its number.
 
 import type { RoomState } from '@anime-draft/shared';
+import { buildersOf } from '../components/teams.ts';
 
 export const effectNames = [
   'button',
@@ -41,7 +42,10 @@ export function eventsIn(state: RoomState, myId: string): SoundEvent[] {
   if (state.status !== 'lobby') events.push({ key: `${match}:start`, sound: 'match-start' });
   // A Mega draft lays out all its cards at once, so they make the sound once, and its turns none.
   if (state.openCards && state.status !== 'lobby') events.push({ key: `${match}:cards`, sound: 'card-reveal' });
+  const mySide = mySideOf(state, myId);
   for (const { turnId, playerId, source } of state.selections) {
+    // In a Bid war both sides place at the same moment, so you hear only your own side's card.
+    if (state.settings.mode === 'bid-war' && !buildersOf(state, myId).includes(playerId)) continue;
     const sound = playerId !== myId ? 'friend-pick' : source === 'auto' ? 'time-up' : 'pick';
     events.push({ key: `${match}:pick:${turnId}`, sound });
   }
@@ -53,9 +57,29 @@ export function eventsIn(state: RoomState, myId: string): SoundEvent[] {
     if (state.turn.character) events.push({ key: `${match}:card:${state.turn.turnId}`, sound: 'card-reveal' });
     if (state.turn.playerId === myId) events.push({ key: `${match}:your-turn:${state.turn.turnId}`, sound: 'your-turn' });
   }
+  events.push(...roundEvents(state, myId, mySide));
   events.push(...clashEvents(state, myId));
   const ending = resultSound(state, myId);
   if (ending) events.push({ key: `${match}:result`, sound: ending });
+  return events;
+}
+
+const mySideOf = ({ round }: RoomState, myId: string) => round?.sides.find(({ playerIds }) => playerIds.includes(myId));
+
+/**
+ * A Bid war's round. Its two cards come in with one sound, and so does the face-down one
+ * when it turns over. "Your turn" when you bid, and when you pick first. When the other
+ * side picks first, you hear someone else's pick.
+ */
+function roundEvents({ round, matchNumber }: RoomState, myId: string, mySide: ReturnType<typeof mySideOf>): SoundEvent[] {
+  if (!round) return [];
+  const key = `match-${matchNumber}:round-${round.number}`;
+  const events: SoundEvent[] = [{ key: `${key}:cards`, sound: 'card-reveal' }];
+  const isMine = mySide?.playerId === myId && !mySide.isDone;
+  if (round.step === 'bid' && isMine) events.push({ key: `${key}:bid`, sound: 'your-turn' });
+  if (round.step === 'pick' && isMine) events.push({ key: `${key}:first`, sound: 'your-turn' });
+  if (round.step === 'pick' && mySide && mySide.playerId !== round.firstId) events.push({ key: `${key}:first`, sound: 'friend-pick' });
+  if (round.step === 'place') events.push({ key: `${key}:turned-over`, sound: 'card-reveal' });
   return events;
 }
 
@@ -99,9 +123,14 @@ export function resultSound(state: RoomState, myId: string): 'win' | 'lose' | 't
 
 /** A tick for each of the last seconds of your own running turn. */
 export function tickEvent(state: RoomState | null, myId: string, seconds: number, isConnected: boolean): SoundEvent | null {
-  const turn = state?.turn;
-  if (!turn || turn.playerId !== myId || turn.paused || !isConnected) return null;
-  if (seconds < 1 || seconds > tickFrom) return null;
+  if (!state || !isConnected || seconds < 1 || seconds > tickFrom) return null;
+  const { turn, round } = state;
+  // A step of a Bid war ticks for a player who still has to choose.
+  const mySide = mySideOf(state, myId);
+  if (round && !round.paused && mySide?.playerId === myId && !mySide.isDone) {
+    return { key: `match-${state.matchNumber}:tick:step-${round.stepId}:${seconds}`, sound: 'timer-tick' };
+  }
+  if (!turn || turn.playerId !== myId || turn.paused) return null;
   return { key: `match-${state.matchNumber}:tick:${turn.turnId}:${seconds}`, sound: 'timer-tick' };
 }
 

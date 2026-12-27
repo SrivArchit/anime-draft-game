@@ -43,6 +43,7 @@ io.use((_socket, next) => (isDown ? next(new Error('down')) : next()));
 io.on('connection', (socket) => {
   // A player left out of a rematch has the results first, then the ending.
   if (current?.state) socket.emit('room_state', current.state);
+  if (current?.sideState) socket.emit('side_state', current.sideState);
   if (current?.ending) socket.emit('session_ended', { reason: current.ending });
   for (const reaction of current?.reactions ?? []) socket.emit('reaction', reaction);
   // The page times these. One with no answer makes it say "Slow connection".
@@ -122,11 +123,11 @@ const overflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 const overflowDown = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollHeight - document.documentElement.clientHeight);
-/** These pages must fit the window from 390 x 664 up, without scrolling. A Mega draft and the Clash fit every size here. */
+/** These pages must fit the window from 390 x 664 up, without scrolling. A Mega draft, a Bid war and the Clash fit every size here. */
 const mustFit = (full: string, { width, height }: { width: number; height: number }, name = full.replace(/^reactions-/, '')) =>
-  name.startsWith('mega') || name.startsWith('clash') || ((name.startsWith('results') || name.startsWith('vote')) && width >= 390 && height >= 664);
-/** A Mega draft and the Clash must also fit a phone held sideways, and the smallest phone. */
-const moreSizes = (full: string, name = full.replace(/^reactions-/, '')) => ((name.includes('mega') || name.startsWith('clash')) && !onlyWidth ? [{ width: 667, height: 325 }, { width: 360, height: 640 }] : []);
+  name.startsWith('mega') || name.startsWith('bid') || name.startsWith('clash') || ((name.startsWith('results') || name.startsWith('vote')) && width >= 390 && height >= 664);
+/** A Mega draft, a Bid war and the Clash must also fit a phone held sideways, and the smallest phone. */
+const moreSizes = (full: string, name = full.replace(/^reactions-/, '')) => ((name.includes('mega') || name.startsWith('bid') || name.startsWith('clash')) && !onlyWidth ? [{ width: 667, height: 325 }, { width: 360, height: 640 }] : []);
 
 await rm(folder, { recursive: true, force: true });
 await mkdir(folder, { recursive: true });

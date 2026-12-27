@@ -87,7 +87,7 @@ export function useSounds(state: RoomState | null, myId: string | null, isConnec
   }, [state, myId, played]);
 
   // A tick is due when the shown second changes, not when anything else does.
-  const turn = state?.turn;
+  const turn = state?.turn ?? state?.round;
   const seconds = useSecondsLeft(turn?.remainingMs ?? 0, Boolean(turn && !turn.paused));
   useEffect(() => {
     const tick = myId ? tickEvent(state, myId, seconds, isConnected) : null;

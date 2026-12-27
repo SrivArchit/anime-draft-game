@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bidWarSettings, timing } from '../../src/config/game.ts';
+import { bidWarSettings } from '../../src/config/game.ts';
 import { completeStep, findHint, setBid, suggestChoice } from '../../src/domain/bidWar.ts';
 import { disconnectPlayer, expireGrace, leaveMatch, reconnectPlayer, resumeAfterRestart } from '../../src/domain/connection.ts';
 import { unfilledAttributes, type DraftCharacter, type Match, type Round } from '../../src/domain/match.ts';
@@ -157,7 +157,7 @@ test('in the last round the server places both cards after a short look, and the
   pick(match, 'a', 'face-down');
   const round = roundOf(match);
   assert.deepEqual(round.sides.map(({ isDone, slot }) => [isDone, slot]), [[true, 'iq'], [true, 'iq']]);
-  assert.equal(round.deadlineAt, startTime + bidWarSettings.lastLookMs + timing.turnBufferMs);
+  assert.equal(round.deadlineAt, startTime + bidWarSettings.lastLookMs);
   disconnectPlayer(match, 'a', startTime);
   assert.notEqual(round.deadlineAt, null, 'there is nothing to wait for');
   assert.deepEqual(timeOut(match, round.deadlineAt ?? 0), done);

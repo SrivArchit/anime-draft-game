@@ -1,7 +1,7 @@
 // Rooms for the screenshots, one for each thing a page can show. The names are the
 // longest that can happen, and every room has to pass the server's own check.
 
-import { roomStateSchema, type ClashLabelKey, type ClashRound, type PublicConfig, type Reaction, type RoomState, type SessionEnded, type Showcase } from '@anime-draft/shared';
+import { roomStateSchema, sideStateSchema, type ClashLabelKey, type ClashRound, type PublicConfig, type Reaction, type RoomState, type RoundState, type SessionEnded, type Showcase, type SideState } from '@anime-draft/shared';
 import { clashLabels, attributes as realAttributes, lobbyOptions, reactions, timing } from '../../server/src/config/game.ts';
 import { modes } from '../../server/src/domain/modes/index.ts';
 import { winRules } from '../../server/src/domain/winRules/index.ts';
@@ -14,6 +14,8 @@ export type Screen = {
   /** Who is looking. Without it, the page is in no room. */
   myId?: string;
   state?: RoomState;
+  /** Bid war: what only this player's side may see. The server sends it right behind the room. */
+  sideState?: SideState;
   ending?: SessionEnded['reason'];
   /** Only what is behind the page: the painted sky, or the plain moon for browsers without WebGL. */
   onlySky?: 'painted' | 'plain';
@@ -159,6 +161,7 @@ export function makeScreens(count: number): Screen[] {
     turn: null,
     openCards: null,
     look: null,
+    round: null,
     selections: [],
     results: null,
     rematch: null,
@@ -396,6 +399,85 @@ export function makeScreens(count: number): Screen[] {
   }
   /** The other team has left the results page, so a rematch can only be 1 against 1. */
   const otherTeamLeft = teamPlayers.map((player) => (player.team === 2 ? { ...player, connection: 'offline' as const } : player));
+
+  // --- Bid war: 1 against 1 is Archit and Kabir, 2 against 2 has the Team duel's teams ----
+  const bidSettings = { ...base.settings, mode: 'bid-war' as const, maxPlayers: 2 };
+  const bidTeamSettings = { ...bidSettings, maxPlayers: 4 };
+  const bidRoom: RoomState = { ...base, settings: bidSettings, players: players.slice(0, 2) };
+  const bidTeams: RoomState = { ...base, settings: bidTeamSettings, players: teamPlayers };
+  type BidRound = Partial<Omit<RoundState, 'sides' | 'faceDown'>> & {
+    /** The face-down card's anime, or null for "?". */
+    hint?: string | null;
+    mine?: Partial<RoundState['sides'][number]>;
+    other?: Partial<RoundState['sides'][number]>;
+  };
+  /** A round of a Bid war. The bids are 23 and 18 unless the changes say otherwise. */
+  function bidding(room: RoomState, step: RoundState['step'], { hint = 'Attack on Titan', mine, other, number = 4, ...changes }: BidRound = {}): RoomState {
+    const isTeams = room.players.some(({ team }) => team !== null);
+    const order = isTeams ? duelOrder : [me, kabir];
+    const selections = megaPicks(2 * (number - 1), order);
+    const side = (index: number, playerIds: string[], coins: number, bid: number): RoundState['sides'][number] => {
+      const playerId = playerIds[(number - 1) % playerIds.length]!;
+      const filled = selections.filter((pick) => playerIds.includes(pick.playerId)).map(({ attributeKey }) => attributeKey);
+      const isFirst = index === 0;
+      return {
+        playerId,
+        playerIds,
+        suggesterIds: playerIds.filter((id) => id !== playerId),
+        coins,
+        bid: step === 'bid' ? null : bid,
+        isDone: step === 'pick' && !isFirst,
+        availableAttributes: keys.filter((key) => !filled.includes(key)),
+      };
+    };
+    const sides = [
+      { ...side(0, isTeams ? [me, kabir] : [me], 62, 23), ...mine },
+      { ...side(1, isTeams ? [long, mei] : [kabir], 47, 18), ...other },
+    ];
+    const taken = step === 'place' ? ('open' as const) : null;
+    const round: RoundState = {
+      stepId: (number - 1) * 3 + ['bid', 'pick', 'place'].indexOf(step) + 1,
+      number,
+      roundCount: count,
+      step,
+      remainingMs: 11_900,
+      paused: false,
+      open: character(0),
+      faceDown: { anime: hint, character: step === 'place' ? character(1) : null },
+      sides,
+      firstId: step === 'bid' ? null : sides[0]!.playerId,
+      isTie: false,
+      taken,
+      ...changes,
+    };
+    return { ...room, status: 'in_progress', selections, round };
+  }
+  function bidLong(step: RoundState['step']): RoomState {
+    const other = { playerId: long, playerIds: [long], coins: step === 'bid' ? 100 : 12, bid: step === 'bid' ? null : 88, isDone: false };
+    const mine = { coins: 100, bid: step === 'bid' ? null : 88, isDone: step === 'pick' };
+    const firstId = step === 'bid' ? null : long;
+    const room = { ...bidRoom, players: [players[0]!, players[2]!], settings: { ...bidSettings, howToWin: 'lowest-score' as const } };
+    return bidding(room, step, { number: 1, mine, other, firstId, isTie: step !== 'bid', open: character(1) });
+  }
+  const secretOf = (state: RoomState, changes: Partial<SideState> = {}): SideState => ({ roomCode, matchNumber: 1, stepId: state.round!.stepId, bid: 0, slot: null, suggestion: null, ...changes });
+  /** A screen of a Bid war's round, with what the player's own side may see. */
+  const bidScreen = (name: string, state: RoomState, secret: Partial<SideState> = {}, more: Partial<Screen> = {}): Screen => ({ name, myId: me, state, sideState: secretOf(state, secret), ...more });
+  /** Kabir's first round is the second one, so in an odd round Archit plays for their team. */
+  const freeSlot = (state: RoomState) => state.round!.sides[0]!.availableAttributes[1] ?? '';
+  const bidPlace = bidding(bidRoom, 'place');
+  const bidTeamPlace = bidding(bidTeams, 'place', { number: 4 });
+  const bidTeamMine = bidding(bidTeams, 'place', { number: 5 });
+  const bidResults: RoomState = {
+    ...megaResults,
+    settings: bidSettings,
+    openCards: null,
+    rematch: { readyIds: [kabir], settings: bidSettings, modes: ['bid-war', 'mega-draft', 'normal'], teams: null },
+  };
+  const bidTeamResults: RoomState = {
+    ...megaTeamResults({}, { settings: bidTeamSettings, modes: ['bid-war', 'mega-draft', 'normal', 'team-duel'] }),
+    settings: bidTeamSettings,
+    openCards: null,
+  };
 
   // --- How to win: Clash -------------------------------------------------------------
   const clashSettings = { ...base.settings, howToWin: 'clash' as const };
@@ -652,6 +734,38 @@ export function makeScreens(count: number): Screen[] {
       state: megaTeamResults({ players: otherTeamLeft }, { modes: ['mega-draft', 'normal'], teams: nextTeams.filter(({ team }) => team === 1) }),
       then: 'change the rematch',
     },
+    // Bid war
+    { name: 'lobby-bid-host', myId: me, state: bidRoom },
+    { name: 'lobby-bid-teams', myId: kabir, state: { ...bidTeams, players: teamPlayers.slice(0, 3) } },
+    { name: 'lobby-bid-few-anime', myId: me, state: { ...bidRoom, settings: { ...bidSettings, animeCategories: ['naruto'] } } },
+    bidScreen('bid-set', bidding(bidRoom, 'bid'), { bid: 23 }, { everyCount: true }),
+    bidScreen('bid-first-round', bidding(bidRoom, 'bid', { number: 1, hint: null, mine: { coins: 100 }, other: { coins: 100 } })),
+    bidScreen('bid-other-locked', bidding(bidRoom, 'bid', { hint: null, remainingMs: 2_400, other: { isDone: true } }), { bid: 23 }),
+    bidScreen('bid-locked', bidding(bidRoom, 'bid', { mine: { isDone: true } }), { bid: 23 }),
+    bidScreen('bid-no-coins', bidding(bidRoom, 'bid', { mine: { coins: 0, isDone: true } })),
+    bidScreen('bid-other-no-coins', bidding(bidRoom, 'bid', { other: { coins: 0, isDone: true } }), { bid: 1 }),
+    bidScreen('bid-away', bidding({ ...bidRoom, players: bidRoom.players.map((player) => (player.playerId === kabir ? { ...player, connection: 'reconnecting', graceRemainingMs: 7_900 } : player)) }, 'bid', { paused: true }), { bid: 23 }),
+    bidScreen('bid-pick', bidding(bidRoom, 'pick', { mine: { coins: 39 } })),
+    bidScreen('bid-pick-other', bidding(bidRoom, 'pick', { firstId: kabir, mine: { isDone: true, bid: 12 }, other: { isDone: false, coins: 29 } })),
+    bidScreen('bid-pick-tie', bidding(bidRoom, 'pick', { isTie: true, mine: { coins: 44, bid: 18 } })),
+    bidScreen('bid-pick-nobody-has-coins', bidding(bidRoom, 'pick', { isTie: true, mine: { coins: 0, bid: 0 }, other: { coins: 0, bid: 0 } })),
+    bidScreen('bid-place', bidPlace, {}, { everyCount: true }),
+    bidScreen('bid-placed', bidding(bidRoom, 'place', { mine: { isDone: true } }), { slot: freeSlot(bidPlace) }),
+    bidScreen('bid-last-look', bidding(bidRoom, 'place', { number: count, mine: { isDone: true }, other: { isDone: true } })),
+    // The longest name, every slot free, and the longest line about the bids.
+    bidScreen('bid-long-name', bidLong('place')),
+    bidScreen('bid-long-name-bid', bidLong('bid')),
+    bidScreen('bid-long-name-pick', bidLong('pick')),
+    bidScreen('bid-lowest', bidding({ ...bidRoom, settings: { ...bidSettings, howToWin: 'lowest-score' } }, 'bid'), { bid: 23 }),
+    bidScreen('bid-team-set', bidding(bidTeams, 'bid', { number: 3 }), { bid: 10, suggestion: { playerId: kabir, choice: { step: 'bid', amount: 23 } } }),
+    bidScreen('bid-team-suggest', bidding(bidTeams, 'bid')),
+    bidScreen('bid-team-pick', bidding(bidTeams, 'pick', { number: 3 }), { suggestion: { playerId: kabir, choice: { step: 'pick', card: 'face-down' } } }, { everyCount: true }),
+    bidScreen('bid-team-pick-suggest', bidding(bidTeams, 'pick'), { suggestion: { playerId: me, choice: { step: 'pick', card: 'open' } } }),
+    bidScreen('bid-team-place', bidTeamMine, { suggestion: { playerId: kabir, choice: { step: 'place', attributeKey: freeSlot(bidTeamMine) } } }),
+    bidScreen('bid-team-place-suggest', bidTeamPlace, { suggestion: { playerId: me, choice: { step: 'place', attributeKey: freeSlot(bidTeamPlace) } } }),
+    { name: 'results-bid-win', myId: me, state: bidResults },
+    { name: 'results-bid-team', myId: me, state: bidTeamResults },
+    { name: 'results-bid-flag', myId: me, state: bidResults, then: 'flag a card' },
     // --- How to win: Clash. Rounds 2, 3 and 5 are a Neg diff, Dead even and an Extreme diff. ---
     { name: 'lobby-clash-host', myId: me, state: lobby({ settings: clashSettings }) },
     { name: 'draft-clash-your-turn', myId: me, state: draft(me, 11_900, { settings: clashSettings }) },
@@ -692,6 +806,7 @@ export function makeScreens(count: number): Screen[] {
     { name: 'reactions-team', myId: me, state: duelDraft(long, 8_900, { selections: duelPicks(6) }, mei), reactions: [{ playerId: long, emoji: '😱' }, { playerId: kabir, emoji: '💀' }] },
     { name: 'reactions-mega', myId: me, state: megaDraft(mega, megaOrder, 6, 14_900), reactions: [{ playerId: kabir, emoji: '😭' }] },
     { name: 'reactions-mega-open', myId: me, state: megaDraft(megaTeams, duelOrder, 8, 14_900, {}, kabir), then: 'open reactions' },
+    bidScreen('reactions-bid', bidding(bidRoom, 'bid'), { bid: 23 }, { reactions: [{ playerId: kabir, emoji: '😭' }] }),
     { name: 'reactions-vote', myId: me, state: voting([kabir]), reactions: [{ playerId: kabir, emoji: '😂' }, { playerId: mei, emoji: '👏' }] },
     { name: 'reactions-clash', myId: me, state: clashing(fourDone, solo([me, kabir, long, mei]), 4, 'result'), reactions: [{ playerId: long, emoji: '💀' }, { playerId: me, emoji: '🔥' }] },
     { name: 'reactions-clash-team', myId: me, state: clashing(duelDone, teamSides, 4, 'result'), reactions: [{ playerId: mei, emoji: '😱' }] },
@@ -711,6 +826,9 @@ export function makeScreens(count: number): Screen[] {
   for (const onlySky of ['painted', 'plain'] as const) {
     for (const [name, state] of skies) screens.push({ name: `sky-${onlySky}-${name}`, onlySky, state, ...(state && { myId: me }) });
   }
-  for (const { state } of screens) if (state) roomStateSchema.parse(state);
+  for (const { state, sideState } of screens) {
+    if (state) roomStateSchema.parse(state);
+    if (sideState) sideStateSchema.parse(sideState);
+  }
   return screens;
 }

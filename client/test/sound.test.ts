@@ -71,6 +71,35 @@ test('a Mega draft lays out its cards with one card-reveal, and its turns have n
   assert.ok(eventsIn(results.state, results.myId).some(({ key, sound }) => key === 'match-1:cards' && sound === 'card-reveal'));
 });
 
+test('a round of a Bid war: its cards, your turn to bid and to pick first, the card turning over, and only your own side’s picks', () => {
+  const ofRound = (name: string) => {
+    const { state, myId } = room(name);
+    return eventsIn(state, myId).filter(({ key }) => key.includes(':round-')).map(({ key, sound }) => `${key.split(':').at(-1)} ${sound}`);
+  };
+  assert.deepEqual(ofRound('bid-set'), ['cards card-reveal', 'bid your-turn']);
+  assert.deepEqual(ofRound('bid-locked'), ['cards card-reveal']);
+  assert.deepEqual(ofRound('bid-no-coins'), ['cards card-reveal'], 'nothing to do without coins');
+  assert.deepEqual(ofRound('bid-team-suggest'), ['cards card-reveal'], 'a teammate only suggests');
+  assert.deepEqual(ofRound('bid-pick'), ['cards card-reveal', 'first your-turn']);
+  assert.deepEqual(ofRound('bid-pick-other'), ['cards card-reveal', 'first friend-pick']);
+  assert.deepEqual(ofRound('bid-place'), ['cards card-reveal', 'turned-over card-reveal']);
+
+  const { state, myId } = room('bid-place');
+  const picks = eventsIn(state, myId).filter(({ key }) => key.includes(':pick:'));
+  assert.equal(picks.length, state.selections.filter(({ playerId }) => playerId === myId).length);
+  assert.ok(picks.every(({ sound }) => sound !== 'friend-pick'));
+});
+
+test('a Bid war ticks only for a player who still has to choose, and never while it is paused', () => {
+  const tick = (name: string) => {
+    const { state, myId } = room(name);
+    return tickEvent(state, myId, 3, true);
+  };
+  assert.deepEqual(tick('bid-set'), { key: 'match-1:tick:step-10:3', sound: 'timer-tick' });
+  assert.ok(tick('bid-place'));
+  for (const name of ['bid-locked', 'bid-no-coins', 'bid-away', 'bid-pick-other', 'bid-team-suggest', 'bid-last-look']) assert.equal(tick(name), null, name);
+});
+
 test('my own pick made by the timer sounds as time up', () => {
   const { state, myId } = room('draft-your-turn');
   const selections = state.selections.map((pick) => (pick.playerId === myId ? { ...pick, source: 'auto' as const } : pick));

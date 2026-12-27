@@ -332,3 +332,30 @@ test('my vote is kept once the server saved it, survives a refresh, and the late
 function optionsWith(storage: Storage, server: ReturnType<typeof makeServer>): RoomStoreOptions {
   return { socket: server.socket, storage, inviteCode: '', loadConfig: async () => ({}) as PublicConfig, showPath: () => {}, now: () => 0 };
 }
+
+test("a Bid war: what only this side may see comes from side_state, and goes when the room does", async () => {
+  const { server, store } = setUp({ saved: true });
+  server.connect();
+  server.send('room_state', stateOf(3));
+  assert.equal(store.read().sideState, null);
+  const side = { roomCode: 'K7MPQ2', matchNumber: 1, stepId: 4, bid: 12, slot: null, suggestion: null };
+  server.send('side_state', { ...side, roomCode: 'W4XYZ9' });
+  assert.equal(store.read().sideState, null, 'another room’s says nothing');
+  server.send('side_state', side);
+  assert.deepEqual(store.read().sideState, side);
+
+  void store.actions.setBid(4, 20);
+  void store.actions.lockChoice(4, { step: 'bid', amount: 20 });
+  void store.actions.suggestChoice(4, null);
+  assert.deepEqual(
+    server.sent.slice(-3).map(({ event, payload }) => ({ event, payload })),
+    [
+      { event: 'set_bid', payload: { stepId: 4, amount: 20 } },
+      { event: 'lock_choice', payload: { stepId: 4, choice: { step: 'bid', amount: 20 } } },
+      { event: 'suggest_choice', payload: { stepId: 4, choice: null } },
+    ],
+  );
+
+  server.send('session_ended', { reason: 'ROOM_CLOSED' });
+  assert.equal(store.read().sideState, null);
+});

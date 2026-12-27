@@ -44,7 +44,7 @@ export function SlotPicture({ character, badge, placer }: SlotPictureProps) {
       <CharacterPicture character={character} shape="face" />
       {badge}
       {placer && (
-        <span aria-hidden className="absolute right-0 bottom-0 max-w-[70%] truncate bg-bg/85 px-1 text-[13px] leading-tight font-bold text-text">
+        <span aria-hidden className="absolute right-0 bottom-0 max-w-[70%] [@container(height<66px)]:hidden truncate bg-bg/85 px-1 text-[13px] leading-tight font-bold text-text">
           {placer}
         </span>
       )}
@@ -63,7 +63,7 @@ export function FilledSlot({ name, pick, className, badge, placer }: FilledSlotP
         {name}
         <span className="sr-only">: </span>
       </p>
-      <p className={`${slotText} text-text-2 [@container(height<130px)]:line-clamp-1 [@container(height<130px)]:break-all`}>{pick.character.name}</p>
+      <p className={`${slotText} text-text-2 [@container(height<130px)]:line-clamp-1 [@container(height<130px)]:break-all [@container(height<76px)]:hidden`}>{pick.character.name}</p>
       {pick.source === 'auto' && <p className="sr-only"> (picked by the server)</p>}
       {placer && <p className="sr-only">, placed by {placer === 'You' ? 'you' : placer}</p>}
     </div>

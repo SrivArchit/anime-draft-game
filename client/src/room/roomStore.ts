@@ -11,12 +11,14 @@ import type {
   FlagDirection,
   JoinRoom,
   PublicConfig,
+  RoundChoice,
   RoomNotice,
   RoomReply,
   RoomState,
   ServerToClientEvents,
   Session,
   SessionEnded,
+  SideState,
   UpdateLobbySettings,
 } from '@anime-draft/shared';
 import type { Socket } from 'socket.io-client';
@@ -36,6 +38,8 @@ export type RoomView = {
   session: Session | null;
   /** The newest room_state. Null until the first one arrives. */
   state: RoomState | null;
+  /** In a Bid war: what only this player's side may see, such as the bid it has set. It belongs to the step it names. */
+  sideState: SideState | null;
   /** This player's flags and vote in the match on screen. Null when it is in no room. */
   choices: Choices | null;
   /** When it arrived, for countdowns. */
@@ -92,6 +96,7 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     isConnected: false,
     session: loadSession(storage),
     state: null,
+    sideState: null,
     choices: null,
     stateAt: 0,
     ended: null,
@@ -131,6 +136,11 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     // Some notices come just before the state they belong to, so each one stays for one more.
     const isOld = view.notice !== null && state.version > view.notice.version + 1;
     change({ state, choices: choicesFor(state), stateAt: now(), notice: isOld ? null : view.notice });
+  });
+
+  // Always right behind the room_state of its step.
+  socket.on('side_state', (sideState) => {
+    if (sideState.roomCode === view.session?.roomCode) change({ sideState });
   });
 
   socket.on('room_notice', (notice) => {
@@ -194,7 +204,7 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     clearTimeout(categoryTimer);
     // An invite to another room still counts. One to this room would lead back here.
     const inviteCode = view.inviteCode === view.session?.roomCode ? '' : view.inviteCode;
-    const empty = { session: null, state: null, choices: null, notice: null, reactions: [], chosenCategories: null, categoryProblem: null };
+    const empty = { session: null, state: null, sideState: null, choices: null, notice: null, reactions: [], chosenCategories: null, categoryProblem: null };
     change({ ...empty, inviteCode, ...changes });
   }
 
@@ -232,7 +242,7 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
       const { session, state } = reply.data;
       saveSession(storage, session);
       acceptAnyVersion = false;
-      change({ session, state, choices: choicesFor(state), stateAt: now(), ended: null, leftOut: null, notice: null, inviteCode: '' });
+      change({ session, state, sideState: null, choices: choicesFor(state), stateAt: now(), ended: null, leftOut: null, notice: null, inviteCode: '' });
       showPath(pathTo(session.roomCode));
       return done;
     });
@@ -321,6 +331,12 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     takeCard: (turnId: number, characterId: string, attributeKey: string) => request('take_card', { turnId, characterId, attributeKey }),
     /** In a Mega draft of 2 against 2, while your teammate picks: suggest an open card, or null to take it back. */
     suggestCard: (turnId: number, characterId: string | null) => request('suggest_card', { turnId, characterId }),
+    /** In a Bid war: the amount you have set so far, which counts if the time runs out. */
+    setBid: (stepId: number, amount: number) => request('set_bid', { stepId, amount }),
+    /** In a Bid war: your bid, the card you take, or its slot. It can't be changed. */
+    lockChoice: (stepId: number, choice: RoundChoice) => request('lock_choice', { stepId, choice }),
+    /** In a Bid war of 2 against 2, in your teammate's round: suggest any of these, or null to take it back. */
+    suggestChoice: (stepId: number, choice: RoundChoice | null) => request('suggest_choice', { stepId, choice }),
     /** Play again, or undo it. */
     setReady: (ready: boolean) => request('set_rematch_ready', { ready }),
     /** Sends any waiting ticks first, as startGame does. */

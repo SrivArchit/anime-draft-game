@@ -21,7 +21,7 @@ export function moonFor(turn: { remainingMs: number; paused: boolean }, turnSeco
   return { shadow: between0And1(1 - left / turnSeconds), ending: between0And1(1 - left / lastSeconds) };
 }
 
-/** mega: a Mega draft, with its open cards. */
+/** mega: a Mega draft, with its open cards, and a Bid war, with its two cards. */
 export type Place = 'landing' | 'lobby' | 'draft' | 'mega' | 'results';
 
 /** All are parts of the window, from 0 to 1. `x` goes from the left, the others from the top. */
@@ -56,8 +56,8 @@ const phone: Record<Place, Spot> = {
 };
 
 /**
- * A Mega draft below a laptop's width has no room for a large card. Its moon stands in a
- * square at the left end of the status line, at the top of the page. MegaDraftPage.tsx
+ * A Mega draft or a Bid war below a laptop's width has no room for a large card. Its moon stands in a
+ * square at the left end of the status line, at the top of the page. StatusLine.tsx
  * makes that square from these numbers, so the two always agree. In pixels: the page's
  * padding and the square's side. A phone held sideways has the status across the top too.
  */

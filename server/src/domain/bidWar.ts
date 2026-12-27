@@ -8,7 +8,7 @@
 // locked in, and a slot until both sides have placed. publicView.ts leaves them out until
 // then, and sideView.ts shows a side only its own.
 
-import { bidWarSettings, timing } from '../config/game.ts';
+import { bidWarSettings } from '../config/game.ts';
 import { deal } from './deck.ts';
 import {
   buildOf,
@@ -125,7 +125,7 @@ export function findHint({ pool, deck }: Match, faceDown: DraftCharacter): strin
 function beginStep(match: Match, round: Round, step: RoundStep, now: number): void {
   round.step = step;
   round.stepId = stepIdOf(round.number, step);
-  const isShowing = step === 'place' && isLastRound(match, round);
+  const isShowing = isLastLook(match, round);
   for (const [index, side] of round.sides.entries()) {
     side.suggestion = null;
     side.pause = 'unused';
@@ -138,9 +138,9 @@ function beginStep(match: Match, round: Round, step: RoundStep, now: number): vo
   for (const side of round.sides) holdIfAway(match, round, side, now);
 }
 
-/** The last cards are only shown for a moment, before the server places them. */
-const fullTime = (match: Match, round: Round) =>
-  round.step === 'place' && isLastRound(match, round) ? bidWarSettings.lastLookMs + timing.turnBufferMs : match.turnMs;
+/** The last cards are only shown for a moment, before the server places them. Nobody chooses, so late clicks need no extra time. */
+export const isLastLook = (match: Match, round: Round): boolean => round.step === 'place' && isLastRound(match, round);
+const fullTime = (match: Match, round: Round) => (isLastLook(match, round) ? bidWarSettings.lastLookMs : match.turnMs);
 
 /** Every side is done, or the time is up and the server has chosen for the others. */
 function finishStep(match: Match, round: Round, now: number, randomInt: RandomInt): void {

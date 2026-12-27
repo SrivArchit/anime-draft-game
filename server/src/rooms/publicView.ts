@@ -6,7 +6,7 @@
 import type { RoomSettings, RoomState } from '@anime-draft/shared';
 import { timing, type Attribute } from '../config/game.ts';
 import { clashSides, countRoundsWon, type Clash } from '../domain/clash.ts';
-import { roundCountOf, suggestersOfSide } from '../domain/bidWar.ts';
+import { isLastLook, roundCountOf, suggestersOfSide } from '../domain/bidWar.ts';
 import { buildOf, unfilledAttributes, type DraftCharacter, type Match, type MatchPlayer, type Round, type Turn } from '../domain/match.ts';
 import { modeOf, rematchModes } from '../domain/modes/index.ts';
 import { countVotes, type Vote } from '../domain/vote.ts';
@@ -160,7 +160,8 @@ function viewRound(match: Match, round: Round, now: number): RoomState['round'] 
     number,
     roundCount: roundCountOf(match),
     step,
-    remainingMs: Math.max(0, timeLeft - timing.turnBufferMs), // players never see the buffer
+    // Players never see the buffer. The look at the last cards has none.
+    remainingMs: Math.max(0, timeLeft - (isLastLook(match, round) ? 0 : timing.turnBufferMs)),
     paused: deadlineAt === null,
     open: viewCharacter(open),
     faceDown: { anime: hint, character: taken === null ? null : viewCharacter(faceDown) },
