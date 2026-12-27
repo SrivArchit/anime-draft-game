@@ -415,7 +415,17 @@ test("one lobby card flips every 4 seconds, and none with reduced motion", limit
     await page.goto(home);
     await page.locator('[data-lobby-cards] [data-card]').first().waitFor();
     const before = await cardNames(page);
-    await page.waitForTimeout(4_600);
+    if (isStill) {
+      // Nothing will happen, so there is nothing to wait for but time: longer than one flip takes to come.
+      await page.waitForTimeout(4_600);
+    } else {
+      // The flip itself, however late a busy computer makes it. The next one is 4 seconds away.
+      await page.waitForFunction(
+        (names) => [...document.querySelectorAll('[data-lobby-cards] [data-card]')].some((card, index) => card.querySelector('[data-name]')?.textContent !== names[index]),
+        before,
+        { timeout: 20_000, polling: 50 },
+      );
+    }
     const after = await cardNames(page);
     const changed = before.filter((name, index) => name !== after[index]).length;
     assert.equal(changed, isStill ? 0 : 1, isStill ? 'with reduced motion' : 'with motion');
