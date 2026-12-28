@@ -115,6 +115,7 @@ test('a walkover winner has no score or pick labels, even with a full profile', 
     ],
     teams: null,
     rounds: null,
+    luckOrSkill: null,
   });
 });
 

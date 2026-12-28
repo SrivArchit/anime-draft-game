@@ -15,9 +15,11 @@ import { buildCatalogue, type CharacterCatalogue } from '../../src/persistence/c
 import type { buildRoomState } from '../../src/rooms/publicView.ts';
 import { createMongoMatchStore } from '../../src/persistence/matchStore.ts';
 import type { SavedMatch } from '../../src/persistence/savedMatch.ts';
+import { createLuckTable } from '../../src/rooms/luckTable.ts';
 import { createMatchSaver, type MatchStore } from '../../src/rooms/matchSaver.ts';
 import { readProxyList } from '../../src/sockets/clientAddress.ts';
 import { createSocketServer, scheduleWithTimeout } from '../../src/sockets/socketServer.ts';
+import { seededRandom } from '../domain/simulateMatch.ts';
 import { makeFakeClock, type FakeClock } from '../rooms/fakeClock.ts';
 import { makeFakeCollection, makeFakeFlagStore } from '../rooms/fakeStores.ts';
 
@@ -60,6 +62,8 @@ const privateNames = [
   ...['deck', 'recentlyDealt', 'lookEndsAt', 'order'],
   // A Bid war's round, as the server keeps it.
   ...['hint', 'isAutoSlot', 'pause', 'pausedRemainingMs'],
+  // "Luck or skill?": how strong the cards were, and the best score they could reach.
+  ...['best', 'exact', 'total', 'strength', 'strengths', 'randomStrengths'],
   // Who voted for whom stays on the server, during the vote and after it.
   ...['ballots', 'voterId', 'choiceId', 'endsAt', 'endedAt'],
 ];
@@ -234,7 +238,9 @@ export function socketTest(name: string, run: (world: World) => Promise<void>, t
     const flags = makeFakeFlagStore();
     const trustedProxies = trustedProxy === undefined ? null : readProxyList(trustedProxy);
     const time = { now: () => clock.now, schedule: clock.schedule };
-    const options = { ...numbers, saver, flags: flags.store, ...time, randomInt, limits, trustedProxies };
+    // Few random cards, and with a chance of its own, so that it never changes a match.
+    const luck = createLuckTable({ randomInt: seededRandom(1), sets: 60, failed: (action, error) => void errors.push(`${action}: ${error}`) });
+    const options = { ...numbers, saver, flags: flags.store, ...time, randomInt, luck, limits, trustedProxies };
     const server = createSocketServer(httpServer, buildState ? { ...options, buildState } : options);
     await new Promise<void>((resolve) => httpServer.listen(0, resolve));
     const url = `http://localhost:${(httpServer.address() as AddressInfo).port}`;
@@ -367,7 +373,7 @@ function checkNoUpcomingCharacters(records: ClientRecord[], characters: Characte
  * winner, best or weakest pick, and no count of the votes.
  */
 function checkVoteKeepsResultsBack(records: ClientRecord[]): void {
-  const resultNames = ['results', 'score', 'rank', 'winnerIds', 'bestAttribute', 'weakestAttribute', 'counts', 'verdict'];
+  const resultNames = ['results', 'score', 'rank', 'winnerIds', 'bestAttribute', 'weakestAttribute', 'luckOrSkill', 'placing', 'luck', 'counts', 'verdict'];
   for (const { client } of records) {
     for (const { event, payload } of client.messages) {
       const state = event === null ? (payload as Reply | undefined)?.data?.state : event === 'room_state' ? (payload as RoomState) : undefined;
@@ -386,7 +392,7 @@ function checkVoteKeepsResultsBack(records: ClientRecord[]): void {
  * that round's winner and label only once its look is over. The points count only those.
  */
 function checkClashShowsOneRoundAtATime(records: ClientRecord[], saved: SavedMatch[]): void {
-  const resultNames = ['results', 'score', 'rank', 'winnerIds', 'bestAttribute', 'weakestAttribute', 'roundsWon', 'rounds', 'counts', 'verdict'];
+  const resultNames = ['results', 'score', 'rank', 'winnerIds', 'bestAttribute', 'weakestAttribute', 'roundsWon', 'rounds', 'luckOrSkill', 'placing', 'luck', 'counts', 'verdict'];
   const savedRounds = new Map(saved.map(({ roomCode, matchNumber, clashRounds }) => [`${roomCode}:${matchNumber}`, clashRounds]));
   for (const { client } of records) {
     for (const { event, payload } of client.messages) {

@@ -8,6 +8,7 @@ import type { Room } from '../../src/rooms/room.ts';
 import { createRoomService } from '../../src/rooms/roomService.ts';
 import { makeFakeClock } from './fakeClock.ts';
 import { noSaver } from './fakeStores.ts';
+import { noLuck } from './noLuck.ts';
 
 const catalogue = buildCatalogue(
   Array.from({ length: 12 }, (_, index) => ({
@@ -36,6 +37,7 @@ function setUp() {
     now: () => clock.now,
     schedule: clock.schedule,
     saver: noSaver,
+    luck: noLuck,
     randomInt: (max) => {
       if (random.isBroken) throw new Error('broken on purpose');
       random.next += 1;

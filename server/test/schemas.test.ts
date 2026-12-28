@@ -89,6 +89,7 @@ const finished: RoomState = {
     ],
     teams: null,
     rounds: null,
+    luckOrSkill: null,
   },
 };
 
@@ -104,10 +105,32 @@ const afterVote: RoomState = {
   vote: { isOpen: false, counts: [{ playerId: host, votes: 1 }, { playerId: guest, votes: 1 }], verdict: 'split' },
 };
 
+/** Both players finished, so the match can be explained. */
+const explained: RoomState = {
+  ...finished,
+  results: {
+    endReason: 'completed',
+    winnerIds: [host],
+    ranking: [
+      { playerId: host, rank: 1, score: 7342, bestAttribute: 'speed', weakestAttribute: 'speed', roundsWon: null },
+      { playerId: guest, rank: 2, score: 6100, bestAttribute: 'speed', weakestAttribute: 'speed', roundsWon: null },
+    ],
+    teams: null,
+    rounds: null,
+    luckOrSkill: {
+      sides: [
+        { playerIds: [host], placing: 100, luck: 'average' },
+        { playerIds: [guest], placing: 0, luck: 'very-lucky' },
+      ],
+      verdict: 'placing',
+    },
+  },
+};
+
 const abandoned: RoomState = {
   ...finished,
   status: 'abandoned',
-  results: { endReason: 'abandoned', winnerIds: [], ranking: [], teams: null, rounds: null },
+  results: { endReason: 'abandoned', winnerIds: [], ranking: [], teams: null, rounds: null, luckOrSkill: null },
 };
 
 type Checkable = { safeParse: (value: unknown) => { success: boolean } };
@@ -131,7 +154,7 @@ function findObjects(value: unknown, path: Path = []): { path: Path; object: obj
 // --- room_state -------------------------------------------------------------
 
 test('room_state is accepted in every status', () => {
-  for (const state of [lobby, inProgress, voting, finished, afterVote, abandoned]) accepts(roomStateSchema, state);
+  for (const state of [lobby, inProgress, voting, finished, explained, afterVote, abandoned]) accepts(roomStateSchema, state);
 });
 
 test('the vote holds back the results, and never says who voted for whom', () => {
@@ -165,6 +188,32 @@ test('the rematch names its own mode first, and only a Team duel rematch has tea
   rejects(roomStateSchema, { ...afterVote, rematch: { readyIds: [], settings: duel, modes: ['team-duel'], teams: [{ ...teams[0], rating: 1 }] } });
 });
 
+test('"Luck or skill?" fits the results: whole percentages, every side in order, and luck only for dealt cards', () => {
+  const { results } = explained;
+  assert.ok(results?.luckOrSkill);
+  const { luckOrSkill } = results;
+  const [first, second] = luckOrSkill.sides;
+  assert.ok(first && second);
+  const withPart = (change: object) => ({ ...explained, results: { ...results, luckOrSkill: { ...luckOrSkill, ...change } } });
+  accepts(roomStateSchema, withPart({}));
+  accepts(roomStateSchema, { ...explained, results: { ...results, luckOrSkill: null } });
+
+  for (const placing of [-1, 101, 42.5, null, '50']) rejects(roomStateSchema, withPart({ sides: [{ ...first, placing }, second] }));
+  for (const luck of ['great', 'close', 87, undefined]) rejects(roomStateSchema, withPart({ sides: [{ ...first, luck }, second] }));
+  for (const verdict of ['luck', null, undefined]) rejects(roomStateSchema, withPart({ verdict }));
+  rejects(roomStateSchema, withPart({ sides: [second, first] }));
+  rejects(roomStateSchema, withPart({ sides: [first] }));
+  // Never for only one of them, and never in a mode where players choose their cards.
+  rejects(roomStateSchema, withPart({ sides: [first, { ...second, luck: null }] }));
+  const chosen = { sides: [{ ...first, luck: null }, { ...second, luck: null }] };
+  const inMode = (mode: 'normal' | 'bid-war', change: object) => ({ ...withPart(change), settings: { ...explained.settings, mode, maxPlayers: 2 } });
+  accepts(roomStateSchema, inMode('bid-war', chosen));
+  rejects(roomStateSchema, inMode('bid-war', {}));
+  rejects(roomStateSchema, inMode('normal', chosen));
+  // Nothing to explain after a walkover.
+  rejects(roomStateSchema, { ...explained, results: { ...results, endReason: 'walkover' } });
+});
+
 test('a vote names one player and holds nothing else', () => {
   accepts(castVoteSchema, { choiceId: guest });
   rejects(castVoteSchema, { choiceId: 'Rin' });
@@ -176,10 +225,11 @@ test('a private field is rejected in every object inside room_state', () => {
   const privateFields = [
     ...['rating', 'ratings', 'ratingVersion', 'weight'],
     ...['token', 'tokenHash', 'poolTotals', 'poolSize'],
+    ...['best', 'exact', 'total', 'strength'],
   ];
   const visited = new Set<string>();
 
-  for (const state of [inProgress, finished]) {
+  for (const state of [inProgress, explained]) {
     for (const [index, { path }] of findObjects(state).entries()) {
       const place = path.join('.') || 'the top level';
       visited.add(place);
@@ -206,6 +256,7 @@ test('a private field is rejected in every object inside room_state', () => {
   const expected = [
     ...['the top level', 'settings', 'attributes.0', 'players.0', 'turn', 'turn.character'],
     ...['selections.0', 'selections.0.character', 'results', 'results.ranking.0'],
+    ...['results.luckOrSkill', 'results.luckOrSkill.sides.0'],
   ];
   assert.deepEqual(expected.filter((place) => !visited.has(place)), []);
 });

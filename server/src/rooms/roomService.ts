@@ -48,6 +48,7 @@ import {
   startClash,
   type Clash,
 } from '../domain/clash.ts';
+import { describeResult, explainMatch, hasDealtCards } from '../domain/luckOrSkill.ts';
 import { buildOf, findPlayer, type ActionResult, type Match, type RandomInt, type RuleErrorCode } from '../domain/match.ts';
 import { findMode, modeOf, rematchModes, teamSizeOf, type Mode } from '../domain/modes/index.ts';
 import { findWinRule } from '../domain/winRules/index.ts';
@@ -56,6 +57,7 @@ import { castBallot, isInVote, isVoteOver, shouldHoldVote, startVote, type Vote 
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
 import type { Flag } from '../persistence/flagStore.ts';
 import { hashToken, makeGameId, makePlayerId, makeRoomCode, makeToken, tokenMatches } from './identity.ts';
+import type { LuckTable } from './luckTable.ts';
 import type { MatchSaver } from './matchSaver.ts';
 import type { Rematch, Room, RoomPlayer, TeamSeat } from './room.ts';
 
@@ -87,6 +89,8 @@ export type RoomServiceOptions = {
   schedule: Schedule;
   randomInt: RandomInt;
   saver: MatchSaver;
+  /** How strong random cards are, for "Luck or skill?" on the results page. */
+  luck: LuckTable;
   events: RoomEvents;
 };
 
@@ -120,7 +124,7 @@ const done: RoomResult = { ok: true };
 const refuse = (code: ErrorCode): Failure => ({ ok: false, code });
 
 export function createRoomService(options: RoomServiceOptions) {
-  const { catalogue, attributes, now, schedule, randomInt, saver, events } = options;
+  const { catalogue, attributes, now, schedule, randomInt, saver, luck, events } = options;
   const rooms = new Map<string, Room>();
   /** Each room has at most one timer, set for its next deadline. The value cancels it. */
   const timers = new Map<Room, () => void>();
@@ -313,6 +317,7 @@ export function createRoomService(options: RoomServiceOptions) {
     const players = room.players.map(({ playerId, team }, seat) => ({ playerId, seat, team }));
     const { turnSeconds, howToWin } = room.settings;
     const match = startMatch({ mode: mode.key, howToWin, players, attributes, pool, turnSeconds }, time, randomInt);
+    luck.prepare(match);
 
     // Someone who is reconnecting plays too, with a fresh 10 seconds to return.
     for (const player of reconnecting) {
@@ -378,6 +383,7 @@ export function createRoomService(options: RoomServiceOptions) {
     const { turnSeconds, howToWin } = rematch.settings;
     const { recentlyDealt } = match;
     const next = startMatch({ mode: mode.key, howToWin, players, attributes, pool, turnSeconds, recentlyDealt }, time, randomInt);
+    luck.prepare(next);
     const isPlaying = (playerId: string) => playing.some((player) => player.playerId === playerId);
     const leftOut = room.players.filter(({ playerId }) => !isPlaying(playerId)).map(({ playerId }) => playerId);
 
@@ -835,6 +841,7 @@ export function createRoomService(options: RoomServiceOptions) {
       if (match?.status === 'in_progress') {
         const result = changeMatch(room, 'Resuming a match', () => resumeAfterRestart(match, now()));
         if (!result) continue; // the room is closed again
+        luck.prepare(match);
       }
       if (match?.status === 'finished') {
         // Everyone in the vote or on the results page gets 2 minutes to return, and the host 10 seconds to keep the role.
@@ -854,6 +861,7 @@ export function createRoomService(options: RoomServiceOptions) {
   /** For when the server shuts down. From here on, only a player's request can change a match. */
   function stop(): void {
     isStopped = true;
+    luck.stop();
     for (const room of [...timers.keys()]) clearTimer(room);
   }
 
@@ -915,9 +923,46 @@ export function createRoomService(options: RoomServiceOptions) {
   function endMatch(room: Room, match: Match): void {
     const time = now();
     room.matchEndedAt = time;
+    explainResults(room, match);
     if (shouldHoldVote(match)) room.vote = startVote(time, timing.voteMs);
     else if (shouldHoldClash(match)) room.clash = startClash(match, time, randomInt);
     else if (match.status === 'finished') offerRematch(room, match, time);
+  }
+
+  /**
+   * Adds "Luck or skill?" to the results. Cards that were dealt are compared with random
+   * ones, whose strengths were worked out during the match. A mistake in here may only cost
+   * the players this part, never their results.
+   */
+  function explainResults(room: Room, match: Match): void {
+    let isLate = false;
+    try {
+      const { results } = match;
+      const explanation = explainMatch(match);
+      if (!results || !explanation) return;
+      if (!hasDealtCards(match)) {
+        results.luckOrSkill = describeResult(explanation, null);
+        return;
+      }
+      luck.whenKnown(match, (randomStrengths) => {
+        results.luckOrSkill = describeResult(explanation, randomStrengths);
+        // Late only when the match was over almost at once, or a restart came just before its end.
+        if (isLate) announceLate(room, match);
+      });
+    } catch (error) {
+      events.failed('Explaining a result', error);
+    }
+    isLate = true;
+  }
+
+  /** Something was added to the results after they were sent. The room may have moved on since. */
+  function announceLate(room: Room, match: Match): void {
+    if (isStopped || rooms.get(room.roomCode) !== room || room.match !== match) return;
+    try {
+      announceChange(room);
+    } catch (error) {
+      failRoom(room, 'Adding to the results', error);
+    }
   }
 
   /** The results are shown now, with the rematch. */

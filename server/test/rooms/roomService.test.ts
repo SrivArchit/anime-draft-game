@@ -9,6 +9,7 @@ import type { Room } from '../../src/rooms/room.ts';
 import { createRoomService, type EnterResult } from '../../src/rooms/roomService.ts';
 import { makeFakeClock } from './fakeClock.ts';
 import { noSaver } from './fakeStores.ts';
+import { noLuck } from './noLuck.ts';
 
 const makeCharacters = (anime: string, count: number) =>
   Array.from({ length: count }, (_, index) => ({
@@ -47,6 +48,7 @@ function setUp(randomInt: RandomInt = makeRandomInt()) {
     now: () => clock.now,
     schedule: clock.schedule,
     saver: noSaver,
+    luck: noLuck,
     randomInt,
     events: {
       roomChanged: (room) => announced.push(`state ${room.version}`),
@@ -464,6 +466,7 @@ test('if closing one room fails, the other rooms still close', () => {
     now: () => clock.now,
     schedule: clock.schedule,
     saver: noSaver,
+    luck: noLuck,
     randomInt: makeRandomInt(),
     events: {
       roomChanged: () => {},

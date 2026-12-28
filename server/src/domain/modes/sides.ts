@@ -133,6 +133,7 @@ export function rankSides(match: Match, endReason: EndReason): MatchResults {
     ranking: [...ranking, ...forfeited.map(({ playerId }) => unscoredEntry(playerId, null))],
     teams: results,
     rounds,
+    luckOrSkill: null, // the room service adds it, see luckOrSkill.ts
   };
 }
 

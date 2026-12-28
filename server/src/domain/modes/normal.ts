@@ -68,5 +68,6 @@ function buildResults(match: Match, endReason: EndReason): MatchResults {
     ranking: [...ranked, ...forfeited.map(({ playerId }) => unscoredEntry(playerId, null))],
     teams: null,
     rounds,
+    luckOrSkill: null, // the room service adds it, see luckOrSkill.ts
   };
 }

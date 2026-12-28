@@ -10,6 +10,7 @@ import { createMatchSaver, type MatchStore } from '../../src/rooms/matchSaver.ts
 import { createRoomService } from '../../src/rooms/roomService.ts';
 import { makeFakeClock } from './fakeClock.ts';
 import { makeFakeCollection, makeManualStore } from './fakeStores.ts';
+import { noLuck } from './noLuck.ts';
 
 const catalogue = buildCatalogue(
   Array.from({ length: 12 }, (_, index) => ({
@@ -44,6 +45,7 @@ function setUp(t: TestContext, store: MatchStore) {
       return nextNumber % max;
     },
     saver,
+    luck: noLuck,
     events: { roomChanged: () => void (states += 1), notice: () => {}, roomClosed: () => {}, leftOut: () => {}, failed: () => {} },
   });
 

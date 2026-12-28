@@ -13,6 +13,7 @@ import type { Room } from '../../src/rooms/room.ts';
 import { createRoomService, type RoomService } from '../../src/rooms/roomService.ts';
 import { makeFakeClock } from './fakeClock.ts';
 import { makeFakeCollection } from './fakeStores.ts';
+import { noLuck } from './noLuck.ts';
 
 const { restartGraceMs, turnBufferMs } = timing;
 
@@ -51,6 +52,7 @@ function setUp(t: TestContext) {
         return next % max;
       },
       saver: createMatchSaver({ store, now: () => clock.now, schedule: makeFakeClock().schedule }),
+      luck: noLuck,
       events: {
         roomChanged: () => {},
         notice: () => {},

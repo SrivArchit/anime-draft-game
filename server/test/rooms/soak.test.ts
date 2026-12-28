@@ -78,7 +78,9 @@ test(`${tableCount} tables of random matches leave no room, timer or memory behi
   if (process.env.SOAK_TABLES) for (const [situation, times] of [...seen].sort()) t.diagnostic(`${String(times).padStart(7)}  ${situation}`);
   for (const mode of modeKeys) {
     for (const howToWin of waysToWin) assert.ok(seen.get(`${mode}, ${howToWin}: completed`), `${mode} with ${howToWin} was never played to the end`);
+    assert.ok(seen.get(`${mode}: explained`), `no result of a ${mode} was explained`);
   }
+  assert.ok(seen.get('explained late'), 'every explanation was ready when its match ended');
   assert.ok(restarts > 0 && failedSaves.length > 0, 'it needs restarts and failed saves');
   const other = failedSaves.filter((text) => !/could not save|could not mark/.test(text));
   assert.deepEqual(other, [], 'something else went wrong too');

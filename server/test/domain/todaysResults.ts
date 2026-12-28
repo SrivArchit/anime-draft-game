@@ -7,7 +7,7 @@ import { isTeamMatch, picksOf, type EndReason, type Match, type MatchPlayer, typ
 // The results as they were then, before Clash rounds were counted.
 type RankingEntry = Omit<NewEntry, 'roundsWon'>;
 type TeamResult = Omit<NewTeamResult, 'roundsWon'>;
-export type MatchResults = Omit<NewResults, 'ranking' | 'teams' | 'rounds'> & { ranking: RankingEntry[]; teams: TeamResult[] | null };
+export type MatchResults = Omit<NewResults, 'ranking' | 'teams' | 'rounds' | 'luckOrSkill'> & { ranking: RankingEntry[]; teams: TeamResult[] | null };
 
 const unscoredEntry = (playerId: string, rank: number | null): RankingEntry => ({ playerId, rank, score: null, bestAttribute: null, weakestAttribute: null });
 

@@ -39,9 +39,15 @@ export const winRuleKeySchema = z.enum(['highest-score', 'clash', 'lowest-score'
 export const clashLabelKeySchema = z.enum(['neg', 'low', 'mid', 'high', 'extreme', 'even']);
 
 /**
+ * How lucky the cards were that a side was dealt, compared with random cards from the same
+ * choice of anime, from the unluckiest. The limits are in server/src/config/game.ts.
+ */
+export const luckLabelKeySchema = z.enum(['very-unlucky', 'unlucky', 'average', 'lucky', 'very-lucky']);
+
+/**
  * What the checks below need to know about a match's mode and way to win: whether it is
- * played in two teams, whether players choose from open cards, whether it is played in
- * rounds with bids, whether it has a vote, and
+ * played in two teams, whether chance deals each card, whether players choose from open
+ * cards, whether it is played in rounds with bids, whether it has a vote, and
  * whether it has a Clash. The rules themselves are in the server's mode and way-to-win files,
  * and a test there checks that the two agree. A Mega draft and a Bid war have teams only as 2 against 2.
  * A Clash has no vote, because it shows who won.
@@ -49,6 +55,7 @@ export const clashLabelKeySchema = z.enum(['neg', 'low', 'mid', 'high', 'extreme
 export function shapeOf({ mode, maxPlayers, howToWin }: { mode: ModeKey; maxPlayers: number; howToWin: WinRuleKey }) {
   return {
     hasTeams: mode === 'team-duel' || ((mode === 'mega-draft' || mode === 'bid-war') && maxPlayers === 4),
+    hasDealtCards: mode === 'normal' || mode === 'team-duel',
     hasOpenCards: mode === 'mega-draft',
     hasRounds: mode === 'bid-war',
     hasVote: mode === 'normal' && howToWin !== 'clash',
@@ -318,16 +325,55 @@ const teamResultSchema = z.strictObject({
   roundsWon: wholeNumber.nullable(),
 });
 
-const matchResultsSchema = z.strictObject({
-  endReason: endReasonSchema,
-  /** Two or more IDs mean a draw, except in a mode with teams, where teammates win together. */
-  winnerIds: z.array(playerIdSchema),
-  ranking: z.array(rankingEntrySchema),
-  /** Each team, best first. Null in a mode without teams. */
-  teams: z.array(teamResultSchema).nullable(),
-  /** After a Clash, every round in the order it was fought. Null otherwise, and after a walkover. */
-  rounds: z.array(clashRoundSchema).nullable(),
-});
+/**
+ * "Luck or skill?": what explains the result. The server works it out from the ratings, so
+ * only this may leave it. The best score that was possible never does, and neither does how
+ * strong the cards were.
+ */
+export const luckOrSkillSchema = z
+  .strictObject({
+    /** Each player, or each team, in the order of the results. */
+    sides: z
+      .array(
+        z.strictObject({
+          playerIds: z.array(playerIdSchema).min(1),
+          /** In percent: 0 is what random placing gets on average, and 100 the best possible placing of the same cards. */
+          placing: wholeNumber.max(100),
+          /** Null in a mode where players choose their cards, because then it isn't luck. */
+          luck: luckLabelKeySchema.nullable(),
+        }),
+      )
+      .min(2),
+    /** What put the winner ahead of second place: better cards, better placing or both. close: too close to call. */
+    verdict: z.enum(['cards-and-placing', 'cards', 'placing', 'close']),
+  })
+  .refine(({ sides }) => sides.every(({ luck }) => (luck === null) === (sides[0]?.luck === null)), {
+    message: 'either every side has a label for its luck or none has',
+    path: ['sides'],
+  });
+
+const matchResultsSchema = z
+  .strictObject({
+    endReason: endReasonSchema,
+    /** Two or more IDs mean a draw, except in a mode with teams, where teammates win together. */
+    winnerIds: z.array(playerIdSchema),
+    ranking: z.array(rankingEntrySchema),
+    /** Each team, best first. Null in a mode without teams. */
+    teams: z.array(teamResultSchema).nullable(),
+    /** After a Clash, every round in the order it was fought. Null otherwise, and after a walkover. */
+    rounds: z.array(clashRoundSchema).nullable(),
+    /** Null after a walkover, when a side has empty slots, and for the moment that it takes to work out. */
+    luckOrSkill: luckOrSkillSchema.nullable(),
+  })
+  .refine(
+    ({ endReason, ranking, teams, luckOrSkill }) => {
+      if (luckOrSkill === null) return true;
+      const inResults = teams?.map(({ playerIds }) => playerIds) ?? ranking.map(({ playerId }) => [playerId]);
+      const explained = luckOrSkill.sides.map(({ playerIds }) => playerIds);
+      return endReason === 'completed' && JSON.stringify(explained) === JSON.stringify(inResults);
+    },
+    { message: 'only a match played to the end is explained, with every side in the order of the results', path: ['luckOrSkill'] },
+  );
 
 export const roomStateSchema = z
   .strictObject({
@@ -392,6 +438,10 @@ export const roomStateSchema = z
     message: 'only a mode with teams has team results, and only a mode with a vote has one',
     path: ['results'],
   })
+  .refine(({ settings, results }) => results?.luckOrSkill?.sides.every(({ luck }) => (luck !== null) === shapeOf(settings).hasDealtCards) ?? true, {
+    message: 'cards can be lucky only in a mode that deals them',
+    path: ['results'],
+  })
   .refine(({ settings, status, results, clash }) => (clash !== null) === (status === 'clash') && (clash === null || shapeOf(settings).hasClash) && (results?.rounds == null || shapeOf(settings).hasClash), {
     message: 'only a Clash has rounds, and its stage shows only while it runs',
     path: ['clash'],
@@ -422,6 +472,8 @@ export type RoomSettings = z.infer<typeof roomSettingsSchema>;
 export type ModeKey = z.infer<typeof modeKeySchema>;
 export type WinRuleKey = z.infer<typeof winRuleKeySchema>;
 export type ClashLabelKey = z.infer<typeof clashLabelKeySchema>;
+export type LuckLabelKey = z.infer<typeof luckLabelKeySchema>;
+export type LuckOrSkill = z.infer<typeof luckOrSkillSchema>;
 export type ClashRound = z.infer<typeof clashRoundSchema>;
 export type ClashState = z.infer<typeof clashSchema>;
 export type Team = z.infer<typeof teamSchema>;

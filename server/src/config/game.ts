@@ -78,6 +78,30 @@ export const clashLabels = [
 ] as const;
 
 /**
+ * "Luck or skill?" on the results page. A side's cards get one of these labels, by where
+ * they stand among random sets of cards from the same choice of anime. From the unluckiest
+ * sets to the luckiest, `share` percent of them get each label.
+ */
+export const luckLabels = [
+  { key: 'very-unlucky', share: 10 },
+  { key: 'unlucky', share: 20 },
+  { key: 'average', share: 40 },
+  { key: 'lucky', share: 20 },
+  { key: 'very-lucky', share: 10 },
+] as const;
+
+export const luckSettings = {
+  /** How many random sets a side's cards are compared with. */
+  sets: 2_000,
+  /** They are worked out this many at a time, about half a millisecond, so no other match has to wait. */
+  setsPerStep: 6,
+  /** For how many choices of anime the server remembers them. */
+  maxChoices: 200,
+  /** Two scores less than this far apart are too close to call: half a point, as players see it. */
+  tooClose: 50,
+};
+
+/**
  * The emoji a player can send during a match and on its results. Nothing is saved or sent
  * again later. A player can send one every gapMs, and the page shows each for about 3 seconds.
  */

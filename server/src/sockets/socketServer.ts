@@ -7,6 +7,7 @@ import { attributes as configuredAttributes, limits as configuredLimits, roomTim
 import type { RandomInt } from '../domain/match.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
 import type { FlagStore } from '../persistence/flagStore.ts';
+import { createLuckTable, type LuckTable } from '../rooms/luckTable.ts';
 import type { MatchSaver } from '../rooms/matchSaver.ts';
 import { buildRoomState } from '../rooms/publicView.ts';
 import type { Room } from '../rooms/room.ts';
@@ -28,6 +29,7 @@ type SocketServerOptions = {
   now?: () => number;
   schedule?: Schedule;
   randomInt?: RandomInt;
+  luck?: LuckTable;
   buildState?: typeof buildRoomState;
   limits?: Limits;
 };
@@ -57,6 +59,7 @@ export function createSocketServer(
     now = Date.now,
     schedule = scheduleWithTimeout,
     randomInt = (max) => cryptoRandomInt(max),
+    luck = createLuckTable({ randomInt: (max) => cryptoRandomInt(max), failed: logError }),
     buildState = buildRoomState,
     limits = configuredLimits,
   }: SocketServerOptions,
@@ -105,7 +108,7 @@ export function createSocketServer(
     failed: logError,
   };
 
-  const rooms = createRoomService({ catalogue, attributes, now, schedule, randomInt, saver, events });
+  const rooms = createRoomService({ catalogue, attributes, now, schedule, randomInt, saver, luck, events });
 
   function sendState(socket: GameSocket, room: Room): boolean {
     const state = checkState(room);

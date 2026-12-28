@@ -197,7 +197,7 @@ export function makeScreens(count: number): Screen[] {
       weakestAttribute: keys[2] ?? null,
       roundsWon: null,
     }));
-    const state = { endReason: 'completed' as const, winnerIds: [me], ranking, teams: null, rounds: null, ...changes };
+    const state = { endReason: 'completed' as const, winnerIds: [me], ranking, teams: null, rounds: null, luckOrSkill: null, ...changes };
     const isAbandoned = state.endReason === 'abandoned';
     // Only a match played to the end has a vote.
     const counts = players.map(({ playerId }, index) => ({ playerId, votes: [2, 1, 1, 0][index] ?? 0 }));
@@ -309,7 +309,7 @@ export function makeScreens(count: number): Screen[] {
       { team: 2 as const, playerIds: [long, mei], rank: 2, score: 7018, bestAttribute: keys[1] ?? null, weakestAttribute: keys[4] ?? null, roundsWon: null },
     ];
     const ranking = teams.flatMap(({ playerIds, team, ...entry }) => playerIds.map((playerId) => ({ playerId, ...entry })));
-    const results = { endReason: 'completed' as const, winnerIds: [me, kabir], ranking, teams, rounds: null, ...changes };
+    const results = { endReason: 'completed' as const, winnerIds: [me, kabir], ranking, teams, rounds: null, luckOrSkill: null, ...changes };
     return {
       ...duel,
       status: 'finished',
@@ -381,6 +381,7 @@ export function makeScreens(count: number): Screen[] {
       ],
       teams: null,
       rounds: null,
+      luckOrSkill: null,
     },
     rematch: { readyIds: [kabir], settings: megaSettings, modes: ['mega-draft', 'normal'], teams: null },
   };
@@ -539,7 +540,7 @@ export function makeScreens(count: number): Screen[] {
       turn: null,
       clash: null,
       vote: null,
-      results: { endReason: 'completed', winnerIds: ranking.filter(({ rank }) => rank === 1).map(({ playerId }) => playerId), ranking, teams: teams as NonNullable<RoomState['results']>['teams'], rounds },
+      results: { endReason: 'completed', winnerIds: ranking.filter(({ rank }) => rank === 1).map(({ playerId }) => playerId), ranking, teams: teams as NonNullable<RoomState['results']>['teams'], rounds, luckOrSkill: null },
       rematch: { readyIds: [], settings, modes: isTeams ? ['team-duel', 'normal'] : ['normal'], teams: isTeams ? nextTeams : null },
     };
   }

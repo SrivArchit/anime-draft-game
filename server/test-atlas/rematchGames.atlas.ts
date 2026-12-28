@@ -16,6 +16,7 @@ import { buildCatalogue } from '../src/persistence/characterCatalogue.ts';
 import { createGameIndexes, createMongoMatchStore } from '../src/persistence/matchStore.ts';
 import type { SavedMatch } from '../src/persistence/savedMatch.ts';
 import { loadRooms } from '../src/rooms/loadRooms.ts';
+import { createLuckTable } from '../src/rooms/luckTable.ts';
 import { createMatchSaver } from '../src/rooms/matchSaver.ts';
 import type { Room } from '../src/rooms/room.ts';
 import { createRoomService, type RoomService } from '../src/rooms/roomService.ts';
@@ -77,6 +78,9 @@ function startServer(firstNumber: number) {
   assertThrowaway();
   const store = createMongoMatchStore();
   const saver = createMatchSaver({ store, now: Date.now, schedule: scheduleWithTimeout });
+  const failed = (action: string, error: unknown) => assert.fail(`${action}: ${error}`);
+  // Knows at once how strong random cards are, because this match is over at once too.
+  const luck = createLuckTable({ randomInt: () => 0, sets: 10, runSoon: (run) => run(), failed });
   let next = firstNumber;
   const service = createRoomService({
     catalogue,
@@ -88,13 +92,8 @@ function startServer(firstNumber: number) {
       return next % max;
     },
     saver,
-    events: {
-      roomChanged: () => {},
-      notice: () => {},
-      roomClosed: () => {},
-      leftOut: () => {},
-      failed: (action, error) => assert.fail(`${action}: ${error}`),
-    },
+    luck,
+    events: { roomChanged: () => {}, notice: () => {}, roomClosed: () => {}, leftOut: () => {}, failed },
   });
   servers.push({ saver, service });
   return { store, saver, service };
@@ -137,6 +136,7 @@ test('Atlas stores a rematch next to the finished match with the same room code'
       [room.gameId, 'in_progress', 2],
     ],
   );
+  assert.equal(stored[0]?.luckOrSkill?.sides.length, 2, 'the finished match has its "Luck or skill?"');
 
   // The index still refuses a second live match with the same code.
   const [, rematch] = stored;

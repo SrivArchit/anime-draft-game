@@ -7,6 +7,7 @@ import type { RoomSettings, RoomState } from '@anime-draft/shared';
 import { clashTiming, timing, type Attribute } from '../config/game.ts';
 import { clashSides, countRoundsWon, type Clash } from '../domain/clash.ts';
 import { isLastLook, roundCountOf, suggestersOfSide } from '../domain/bidWar.ts';
+import { copyLuckOrSkill } from '../domain/luckOrSkill.ts';
 import { buildOf, unfilledAttributes, type DraftCharacter, type Match, type MatchPlayer, type Round, type Turn } from '../domain/match.ts';
 import { modeOf, rematchModes } from '../domain/modes/index.ts';
 import { countVotes, type Vote } from '../domain/vote.ts';
@@ -208,7 +209,7 @@ function viewLook(match: Match, now: number): RoomState['look'] {
   return { remainingMs: countdown(match.lookEndsAt, now, cards.lookSeconds * 1_000), starterId: nextPlayer(match, null).playerId };
 }
 
-const viewResults = ({ endReason, winnerIds, ranking, teams, rounds }: NonNullable<Match['results']>): RoomState['results'] => ({
+const viewResults = ({ endReason, winnerIds, ranking, teams, rounds, luckOrSkill }: NonNullable<Match['results']>): RoomState['results'] => ({
   endReason,
   winnerIds: [...winnerIds],
   ranking: ranking.map(({ playerId, rank, score, bestAttribute, weakestAttribute, roundsWon }) => ({
@@ -230,4 +231,5 @@ const viewResults = ({ endReason, winnerIds, ranking, teams, rounds }: NonNullab
       roundsWon,
     })) ?? null,
   rounds: rounds?.map(({ attributeKey, wonBy, label }) => ({ attributeKey, wonBy: [...wonBy], label })) ?? null,
+  luckOrSkill: luckOrSkill && copyLuckOrSkill(luckOrSkill),
 });

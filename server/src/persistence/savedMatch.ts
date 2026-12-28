@@ -3,10 +3,11 @@
 // It holds private ratings, weights and token hashes. It is never sent to a
 // player and never logged.
 
-import { clashLabelKeySchema, modeKeySchema, roundCardSchema, roundChoiceSchema, roundStepSchema, teamSchema, winRuleKeySchema } from '@anime-draft/shared';
+import { clashLabelKeySchema, luckOrSkillSchema, modeKeySchema, roundCardSchema, roundChoiceSchema, roundStepSchema, teamSchema, winRuleKeySchema } from '@anime-draft/shared';
 import { z } from 'zod';
 import { lobbyOptions, timing } from '../config/game.ts';
 import { roundCountOf } from '../domain/bidWar.ts';
+import { copyLuckOrSkill } from '../domain/luckOrSkill.ts';
 import { buildOf, freeCards, findPlayer, hasFullProfile, unfilledAttributes, type DraftCharacter, type Match, type MatchPlayer } from '../domain/match.ts';
 import { modeOf } from '../domain/modes/index.ts';
 import type { Room } from '../rooms/room.ts';
@@ -165,6 +166,9 @@ const savedMatchFields = z.strictObject({
     .array(z.strictObject({ attributeKey: text, wonBy: z.array(text), label: clashLabelKeySchema }))
     .nullable()
     .default(null),
+  // "Luck or skill?", as the results page shows it. Null when there was nothing to explain,
+  // and in matches saved before there was one.
+  luckOrSkill: luckOrSkillSchema.nullable().default(null),
 
   startedAt: z.date(),
   updatedAt: z.date(),
@@ -350,6 +354,7 @@ export function buildSavedMatch(room: Room, now: number): SavedMatch {
       })) ?? null,
     clashRounds:
       match.results?.rounds?.map(({ attributeKey, wonBy, label }) => ({ attributeKey, wonBy: [...wonBy], label })) ?? null,
+    luckOrSkill: match.results?.luckOrSkill ? copyLuckOrSkill(match.results.luckOrSkill) : null,
     startedAt: new Date(matchStartedAt),
     updatedAt: new Date(now),
     completedAt: toDate(matchEndedAt),
@@ -459,6 +464,7 @@ export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): 
       ranking: record.results,
       teams: record.teamResults,
       rounds: record.clashRounds,
+      luckOrSkill: record.luckOrSkill,
     },
   };
 

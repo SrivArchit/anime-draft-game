@@ -682,6 +682,7 @@ function checkResults(sim: Simulation): void {
     ranking: [...ranking, ...gone],
     teams: null,
     rounds: null,
+    luckOrSkill: null, // the room service adds it
   };
   // Compared first by itself, so that a wrong score is named as one.
   const scores = (results: MatchResults | null) =>

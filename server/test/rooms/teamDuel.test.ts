@@ -11,6 +11,7 @@ import type { Room } from '../../src/rooms/room.ts';
 import { createRoomService } from '../../src/rooms/roomService.ts';
 import { makeFakeClock } from './fakeClock.ts';
 import { noSaver } from './fakeStores.ts';
+import { noLuck } from './noLuck.ts';
 
 const makeCharacters = (anime: string, count: number) =>
   Array.from({ length: count }, (_, index) => ({
@@ -41,6 +42,7 @@ function setUp() {
     now: () => clock.now,
     schedule: clock.schedule,
     saver: noSaver,
+    luck: noLuck,
     randomInt: (max) => {
       next += 7;
       return next % max;

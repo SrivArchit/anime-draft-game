@@ -21,6 +21,7 @@ import type { Room } from '../../src/rooms/room.ts';
 import { createRoomService, type EnterResult } from '../../src/rooms/roomService.ts';
 import { makeFakeClock } from './fakeClock.ts';
 import { noSaver } from './fakeStores.ts';
+import { noLuck } from './noLuck.ts';
 
 const file = new URL('./teamDuelBaseline.json', import.meta.url);
 
@@ -74,6 +75,8 @@ function withoutNewFields(state: Json): Json {
   takeOut(copy, 'clash', null);
   if (copy.results) {
     takeOut(copy.results, 'rounds', null);
+    // This test has nothing that says how lucky cards are. See luckOrSkill.test.ts.
+    takeOut(copy.results, 'luckOrSkill', null);
     for (const entry of [...copy.results.ranking, ...(copy.results.teams ?? [])]) takeOut(entry, 'roundsWon', null);
   }
   // New modes join the list the host can choose from, so only the first is fixed.
@@ -94,6 +97,7 @@ function playBaseline(): string[] {
     now: () => clock.now,
     schedule: clock.schedule,
     saver: noSaver,
+    luck: noLuck,
     randomInt: makeSeededRandom(),
     events: {
       roomChanged: (room) => lines.push(`state ${JSON.stringify(withoutNewFields(buildRoomState(room, attributes, clock.now) as unknown as Json))}`),

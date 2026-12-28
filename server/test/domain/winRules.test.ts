@@ -1,64 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { leaveMatch } from '../../src/domain/connection.ts';
-import type { Match, MatchResults, ModeKey, RandomInt, TeamResult, WinRuleKey } from '../../src/domain/match.ts';
-import { completeStep } from '../../src/domain/bidWar.ts';
-import { completeTurn, openFirstTurn, startMatch } from '../../src/domain/turns.ts';
+import type { MatchResults, TeamResult } from '../../src/domain/match.ts';
+import { startMatch } from '../../src/domain/turns.ts';
 import { shouldHoldVote } from '../../src/domain/vote.ts';
 import { attributes, makeCharacter, startTime } from './helpers.ts';
-import { seededRandom } from './simulateMatch.ts';
+import { playRandomMatch, shapes } from './playRandomMatch.ts';
 import { todaysResults, type MatchResults as OldResults } from './todaysResults.ts';
 
-/** Checks that results without a Clash count no rounds, and takes those fields out, as the old results had none. */
-function withoutClash({ rounds, ranking, teams, ...rest }: MatchResults): OldResults {
-  assert.equal(rounds, null);
+/**
+ * Checks that results without a Clash count no rounds, and takes those fields out, as the old
+ * results had none. They had no "Luck or skill?" either, which the room service adds later.
+ */
+function withoutNewFields({ rounds, luckOrSkill, ranking, teams, ...rest }: MatchResults): OldResults {
+  assert.deepEqual([rounds, luckOrSkill], [null, null]);
   return {
     ...rest,
     ranking: ranking.map(({ roundsWon, ...entry }) => (assert.equal(roundsWon, null), entry)),
     teams: teams?.map(({ roundsWon, ...team }) => (assert.equal(roundsWon, null), team)) ?? null,
   };
-}
-
-const shapes: { mode: ModeKey; seats: number }[] = [
-  { mode: 'normal', seats: 2 },
-  { mode: 'normal', seats: 3 },
-  { mode: 'normal', seats: 4 },
-  { mode: 'team-duel', seats: 4 },
-  { mode: 'mega-draft', seats: 2 },
-  { mode: 'mega-draft', seats: 4 },
-  { mode: 'bid-war', seats: 2 },
-  { mode: 'bid-war', seats: 4 },
-];
-
-/**
- * A match in this shape, where every turn times out and the server picks at random, and
- * now and then someone leaves. The seed decides everything except the way to win, so two
- * ways to win with the same seed see exactly the same picks.
- */
-function playRandomMatch(seed: number, { mode, seats }: (typeof shapes)[number], howToWin: WinRuleKey): Match {
-  const randomInt: RandomInt = seededRandom(seed);
-  // Coarse ratings in half of the matches, so that equal scores and draws come up.
-  const rate = () => (seed % 2 === 0 ? randomInt(101) : randomInt(3) * 50);
-  const pool = Array.from({ length: 30 + randomInt(10) }, (_, index) => makeCharacter(`c${index}`, rate(), rate(), rate()));
-  const hasTeams = mode === 'team-duel' || ((mode === 'mega-draft' || mode === 'bid-war') && seats === 4);
-  const players = ['a', 'b', 'c', 'd'].slice(0, seats).map((playerId, seat) => ({ playerId, seat, team: hasTeams ? (seat < seats / 2 ? (1 as const) : (2 as const)) : null }));
-  const match = startMatch({ mode, howToWin, players, attributes, pool, turnSeconds: 10 }, startTime, randomInt);
-  let now = startTime;
-  while (match.status === 'in_progress') {
-    now += 20_000;
-    if (match.lookEndsAt !== null) {
-      openFirstTurn(match, now, randomInt);
-    } else if (randomInt(12) === 0) {
-      const active = match.players.filter(({ status }) => status === 'active');
-      leaveMatch(match, active[randomInt(active.length)]!.playerId, now, randomInt);
-    } else if (match.round) {
-      completeStep(match, { source: 'auto', stepId: match.round.stepId }, now, randomInt);
-    } else {
-      assert.ok(match.turn);
-      completeTurn(match, { source: 'auto', turnId: match.turn.turnId }, now, randomInt);
-    }
-  }
-  return match;
 }
 
 test('Highest score gives exactly the results the game gave before there were ways to win, in every mode', () => {
@@ -67,7 +26,7 @@ test('Highest score gives exactly the results the game gave before there were wa
     for (let seed = 1; seed <= 400; seed += 1) {
       const match = playRandomMatch(seed, shape, 'highest-score');
       assert.ok(match.results, `${shape.mode} ${seed}`);
-      assert.deepEqual(withoutClash(match.results), todaysResults(match, match.results.endReason), `${shape.mode} with ${shape.seats}, seed ${seed}`);
+      assert.deepEqual(withoutNewFields(match.results), todaysResults(match, match.results.endReason), `${shape.mode} with ${shape.seats}, seed ${seed}`);
       seen.add(match.results.endReason);
       if (match.results.winnerIds.length > 1 && !match.results.teams) seen.add('draw');
       if (match.results.teams?.every(({ rank }) => rank === 1)) seen.add('team draw');

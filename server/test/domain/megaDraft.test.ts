@@ -410,6 +410,7 @@ test('the page’s idea of each mode agrees with the server’s rule list', () =
     for (const seats of mode.seats) {
       const shape = shapeOf({ mode: mode.key, maxPlayers: seats, howToWin: 'highest-score' });
       assert.equal(shape.hasTeams, mode.hasTeams(seats), `${mode.key} with ${seats}: teams`);
+      assert.equal(shape.hasDealtCards, mode.cards.from === 'deck', `${mode.key}: dealt cards`);
       assert.equal(shape.hasOpenCards, mode.cards.from === 'open', `${mode.key}: open cards`);
       assert.equal(shape.hasVote, mode.hasVote, `${mode.key}: vote`);
     }

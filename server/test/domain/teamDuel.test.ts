@@ -236,6 +236,7 @@ test('if both players of a team forfeit, the other team wins by walkover, with n
       { team: 1, playerIds: ['a', 'b'], rank: null, ...nothing },
     ],
     rounds: null,
+    luckOrSkill: null,
   });
 });
 

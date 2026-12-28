@@ -37,11 +37,13 @@ import type { RandomInt } from '../../src/domain/match.ts';
 import { buildCatalogue, type CharacterCatalogue } from '../../src/persistence/characterCatalogue.ts';
 import { createMongoMatchStore } from '../../src/persistence/matchStore.ts';
 import { loadRooms } from '../../src/rooms/loadRooms.ts';
+import { createLuckTable } from '../../src/rooms/luckTable.ts';
 import { createMatchSaver, type MatchStore } from '../../src/rooms/matchSaver.ts';
 import { buildRoomState } from '../../src/rooms/publicView.ts';
 import type { Room } from '../../src/rooms/room.ts';
 import { createRoomService, type Member, type RoomResult, type RoomService } from '../../src/rooms/roomService.ts';
 import { buildSideState } from '../../src/rooms/sideView.ts';
+import { seededRandom } from '../domain/simulateMatch.ts';
 import { makeFakeClock } from './fakeClock.ts';
 import { makeFakeCollection } from './fakeStores.ts';
 
@@ -231,13 +233,15 @@ type Options = {
   attributes?: Attribute[];
   /** One in this many saves fails. 0 for none. */
   failedSaves?: number;
+  /** How strong random cards are is known after two of these. */
+  luckStepMs?: number;
   /** Hears of everything that is sent, for a test that compares two runs. */
   onSent?: (to: string, message: unknown) => void;
 };
 
 export type Tables = Awaited<ReturnType<typeof openTables>>;
 
-export async function openTables({ random, matchRandom, catalogue, attributes = configured, failedSaves = 0, onSent = () => {} }: Options) {
+export async function openTables({ random, matchRandom, catalogue, attributes = configured, failedSaves = 0, luckStepMs = 20_000, onSent = () => {} }: Options) {
   const tables = new Map<string, Table>();
   /** Every code there ever was, to check at the end that no room is left. */
   const codes = new Set<string>();
@@ -279,6 +283,12 @@ export async function openTables({ random, matchRandom, catalogue, attributes = 
         const ended = room.match?.results?.endReason;
         count(`${state.settings.mode}, ${state.settings.howToWin}: ${ended}`);
       }
+      const explained = state.results?.luckOrSkill;
+      if (explained && !before.results?.luckOrSkill) {
+        count(`${state.settings.mode}: explained`);
+        count(`explained as ${explained.verdict}`);
+        if (before.results && before.matchNumber === state.matchNumber) count('explained late');
+      }
     },
     notice(room: Room, notice: RoomNotice) {
       onSent(room.roomCode, roomNoticeSchema.parse(notice));
@@ -306,7 +316,11 @@ export async function openTables({ random, matchRandom, catalogue, attributes = 
     clock = own;
     const time = { now: () => own.now, schedule: own.schedule };
     const saver = createMatchSaver({ store, ...time });
-    const service = createRoomService({ catalogue, attributes, ...time, randomInt: matchRandom, saver, events });
+    // So slow and forgetful that some matches end before it is done. Its chance is its own, so
+    // that it never changes a match.
+    const runSoon = (run: () => void) => void own.schedule(run, luckStepMs);
+    const luck = createLuckTable({ randomInt: seededRandom(1), sets: 12, maxChoices: 2, runSoon, failed: events.failed });
+    const service = createRoomService({ catalogue, attributes, ...time, randomInt: matchRandom, saver, luck, events });
     return { saver, service };
   }
   let server = startServer(clock.now);

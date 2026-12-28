@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { attributes as realAttributes, limits, lobbyOptions, timing } from '../../src/config/game.ts';
 import { buildCatalogue, type CharacterCatalogue } from '../../src/persistence/characterCatalogue.ts';
 import { buildRoomState } from '../../src/rooms/publicView.ts';
-import { expectResults, withoutScore } from './expectedResults.ts';
+import { expectResults, withoutLuck, withoutScore } from './expectedResults.ts';
 import { codeOf, comeBack, countMessages, done, drop, firstOf, playerIn, since, sync } from './players.ts';
 import { attributes, catalogue, socketTest, type World } from './socketTest.ts';
 import {
@@ -197,7 +197,7 @@ socketTest('match A: two players with equal profiles draw', async (world) => {
   think(world);
   await vote(table);
   const { results, selections } = await look(table);
-  assert.deepEqual(results, expectFor(table, [], twins.characters));
+  assert.deepEqual(withoutLuck(results), expectFor(table, [], twins.characters));
   assert.deepEqual(results?.winnerIds, table.players.map(({ session }) => session.playerId));
   assert.deepEqual(results?.ranking.map(({ rank }) => rank), [1, 1]);
   assert.equal(new Set(selections.map(({ character }) => character.characterId)).size, 2 * attributes.length);
@@ -331,7 +331,7 @@ socketTest('matches B and C: an auto-pick, a return, a closed tab, a forfeit and
 
   // Room B: all three are ranked, also the one who closed the tab.
   const endOfB = await look(b);
-  assert.deepEqual(endOfB.results, expectFor(b));
+  assert.deepEqual(withoutLuck(endOfB.results), expectFor(b));
   const entry = endOfB.results?.ranking.find(({ playerId }) => playerId === archit.session.playerId);
   assert.ok(entry?.score && entry.rank);
   assert.deepEqual(endOfB.players.map(({ status, connection }) => [status, connection]), [
@@ -377,7 +377,7 @@ function checkSavedNumbers(world: World, table: Table, results: object | null): 
     assert.deepEqual([rating, ratingVersion], [original?.ratings[attributeKey], original?.ratingVersion]);
     assert.ok(rating > 100);
   }
-  const asSaved = { endReason: saved.endReason, winnerIds: saved.winnerIds, ranking: saved.results, teams: saved.teamResults, rounds: saved.clashRounds };
+  const asSaved = { endReason: saved.endReason, winnerIds: saved.winnerIds, ranking: saved.results, teams: saved.teamResults, rounds: saved.clashRounds, luckOrSkill: saved.luckOrSkill };
   assert.deepEqual(asSaved, results);
   // Above this, a normal number can't hold every whole number exactly.
   for (const { score } of saved.results) assert.ok(Number.isSafeInteger(score));
@@ -416,6 +416,7 @@ socketTest('match D: the host clicks nine anime in a second, and a Leave halfway
     ranking: [withoutScore(winner, 1), withoutScore(loser, null)],
     teams: null,
     rounds: null,
+    luckOrSkill: null,
   });
   await checkPicks(table);
   checkMessages(table);

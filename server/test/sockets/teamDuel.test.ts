@@ -3,7 +3,7 @@
 
 import type { RoomState } from '@anime-draft/shared';
 import assert from 'node:assert/strict';
-import { expectTeamResults } from './expectedResults.ts';
+import { expectTeamResults, withoutLuck } from './expectedResults.ts';
 import { codeOf, done, type Player } from './players.ts';
 import { attributes, catalogue, socketTest } from './socketTest.ts';
 import { checkNoEarlyResults, checkNothingBlocked, checkSameStates, look, lookAtTurn, openTable, start, takeTurn, think } from './table.ts';
@@ -85,7 +85,7 @@ socketTest('a Team duel: two players swap teams, 20 turns in team order, a forfe
     forfeitedIds: ids([mei]),
     picks: table.picks,
   });
-  assert.deepEqual(state.results, expected);
+  assert.deepEqual(withoutLuck(state.results), expected);
   assert.deepEqual(state.results?.winnerIds.includes(mei.session.playerId), false);
 
   // Nobody ever saw a vote, and the results came only at the end.
