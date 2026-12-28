@@ -224,7 +224,7 @@ The rest of the game asks the match's mode whenever these differ. Everything els
 
 | Rule | Normal | Team duel | Mega draft | Bid war |
 | --- | --- | --- | --- | --- |
-| Name and description in the lobby | "2 to 4 players. Each builds their own character." | "2 against 2. Each team builds one character, and teammates take turns." | "30 cards lie open. 1 against 1 or 2 against 2." | "Bid coins in secret for the first pick. 1 against 1 or 2 against 2." |
+| Name and description in the lobby | "2 to 4 players. Each builds their own character." | "2 against 2. Each team builds one character, and teammates take turns." | "30 cards lie open. 1 against 1 or 2 against 2." | "Bid in secret for the first pick. 1 against 1 or 2 against 2." |
 | Seats | The host chooses 2, 3 or 4 | Always 4 | The host chooses 1 against 1 (2 seats) or 2 against 2 (4 seats), never 3 | As in a Mega draft |
 | Players a match needs | At least 2 connected | Exactly 4 connected, 2 on each team | Every seat filled by a connected player, 2 on each team in 2 against 2 | As in a Mega draft |
 | Characters a match needs | 10 in the chosen anime | 10 | 30 | 30 |

@@ -11,7 +11,7 @@ import type { Mode } from './types.ts';
 export const bidWar: Mode = {
   key: 'bid-war',
   name: 'Bid war',
-  description: 'Bid coins in secret for the first pick. 1 against 1 or 2 against 2.',
+  description: 'Bid in secret for the first pick. 1 against 1 or 2 against 2.',
   seats: [2, 4], // never 3
   fillsEverySeat: true,
   players: { min: 2, max: 4 },

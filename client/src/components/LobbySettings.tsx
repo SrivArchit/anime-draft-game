@@ -21,18 +21,20 @@ const segmentInput =
   "absolute inset-0 m-0 size-full cursor-pointer scroll-mb-32 opacity-0 disabled:cursor-not-allowed";
 /**
  * How the modes, and the ways to win, look. In the lobby: one row of choices from tablets up,
- * with the description beside them, and on phones a list, one per row, so that more fit later.
- * The Next match window is narrow on every screen, so there they are always a list. The label
- * ("Mode") lines up with the first choice, and the description goes under the list.
+ * with the description beside them, or under them where less than 120px is left. On phones a
+ * list, one per row, so that more fit later. The Next match window is narrow on every screen,
+ * so there they are always a list. The label ("Mode") lines up with the first choice, and the
+ * description goes under the list.
  */
 const listLooks = {
   lobby: {
     row: `${row} max-tablet:items-start`,
     label: "max-tablet:py-2.5",
-    choiceAndDescription: "tablet:flex tablet:items-center tablet:gap-x-4",
+    choiceAndDescription: "tablet:flex tablet:flex-wrap tablet:items-center tablet:gap-x-4 tablet:gap-y-1",
     choices: `${segments} max-tablet:w-full max-tablet:flex-col max-tablet:divide-x-0 max-tablet:divide-y-[1.5px] tablet:shrink-0`,
-    choice: "text-center max-tablet:justify-items-start max-tablet:text-left",
-    description: "tablet:mt-0",
+    // Four modes in a row leave little room beside them, so the names stand closer together below 1280px.
+    choice: "text-center whitespace-nowrap max-tablet:justify-items-start max-tablet:text-left tablet:max-[1279.98px]:px-2.5",
+    description: "tablet:mt-0 tablet:flex-[1_1_120px]",
   },
   window: {
     row: `${rowGrid} items-start`,

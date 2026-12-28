@@ -51,11 +51,11 @@ function describeStep(state: RoomState, round: RoundState, myId: string, secret:
     if (mine.isDone) return { title: 'Bid locked in', text: `Waiting for ${rival}.` };
     const tip = suggester && choice?.step === 'bid' ? `${suggester} ${choice.amount}.` : null;
     if (!isMyRound) return { title: 'Suggest a bid', text: tip ?? `${teammate} bids this round.` };
-    return { title: 'Set your bid', text: tip ?? (other.coins === 0 ? `${sideName(state, myId, other)} can’t bid: no coins left.` : 'The higher bid picks first.') };
+    return { title: 'Set your bid', text: tip ?? (other.coins === 0 ? `${sideName(state, myId, other)} can’t bid: no coins left.` : 'Top bid picks first.') };
   }
 
   if (round.step === 'pick') {
-    if (round.firstId !== mine.playerId) return { title: 'They pick first', text: `${rival} is choosing a card. You get the other one.` };
+    if (round.firstId !== mine.playerId) return { title: 'They pick first', text: `${rival} chooses. You get the other card.` };
     const tip = suggester && choice?.step === 'pick' ? `${suggester} ${choice.card === 'open' ? round.open.name : 'the face-down card'}.` : null;
     if (!isMyRound) return { title: 'Suggest a card', text: tip ?? `You pick first. ${teammate} takes the card.` };
     return { title: 'You pick first', text: tip ?? `${tap} the card you want.` };

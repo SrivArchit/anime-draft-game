@@ -431,7 +431,7 @@ export function makeScreens(count: number): Screen[] {
       };
     };
     const sides = [
-      { ...side(0, isTeams ? [me, kabir] : [me], 62, 23), ...mine },
+      { ...side(0, isTeams ? [me, kabir] : [me], step === 'bid' ? 62 : 39, 23), ...mine },
       { ...side(1, isTeams ? [long, mei] : [kabir], 47, 18), ...other },
     ];
     const taken = step === 'place' ? ('open' as const) : null;
@@ -746,7 +746,7 @@ export function makeScreens(count: number): Screen[] {
     bidScreen('bid-other-no-coins', bidding(bidRoom, 'bid', { other: { coins: 0, isDone: true } }), { bid: 1 }),
     bidScreen('bid-away', bidding({ ...bidRoom, players: bidRoom.players.map((player) => (player.playerId === kabir ? { ...player, connection: 'reconnecting', graceRemainingMs: 7_900 } : player)) }, 'bid', { paused: true }), { bid: 23 }),
     bidScreen('bid-pick', bidding(bidRoom, 'pick', { mine: { coins: 39 } })),
-    bidScreen('bid-pick-other', bidding(bidRoom, 'pick', { firstId: kabir, mine: { isDone: true, bid: 12 }, other: { isDone: false, coins: 29 } })),
+    bidScreen('bid-pick-other', bidding(bidRoom, 'pick', { firstId: kabir, mine: { isDone: true, coins: 62, bid: 12 }, other: { isDone: false, coins: 29 } })),
     bidScreen('bid-pick-tie', bidding(bidRoom, 'pick', { isTie: true, mine: { coins: 44, bid: 18 } })),
     bidScreen('bid-pick-nobody-has-coins', bidding(bidRoom, 'pick', { isTie: true, mine: { coins: 0, bid: 0 }, other: { coins: 0, bid: 0 } })),
     bidScreen('bid-place', bidPlace, {}, { everyCount: true }),

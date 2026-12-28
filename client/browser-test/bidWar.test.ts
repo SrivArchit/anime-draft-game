@@ -110,7 +110,7 @@ test('1 against 1 on a laptop and a phone: secret bids, a refresh while bidding,
 
   // The lobby: one short line about the mode, 15-second turns, and at least 30 characters.
   await archit.getByRole('radio', { name: 'Bid war' }).click();
-  for (const page of pages) await sees(page, 'Bid coins in secret for the first pick. 1 against 1 or 2 against 2.');
+  for (const page of pages) await sees(page, 'Bid in secret for the first pick. 1 against 1 or 2 against 2.');
   await sees(setting(kabir, 'Turn time'), /^15 seconds$/);
   await archit.getByRole('radio', { name: '1 against 1' }).click();
   await sees(setting(kabir, 'Players'), /^1 against 1$/);
