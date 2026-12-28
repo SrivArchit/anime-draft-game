@@ -52,6 +52,11 @@ before(async () => {
 });
 
 after(async () => {
+  // A test that failed halfway may still have saves waiting. They would go on forever.
+  for (const { saver, service } of servers) {
+    service.stop();
+    await saver.saveAll();
+  }
   try {
     if (mongoose.connection.readyState === mongoose.ConnectionStates.connected) {
       assertThrowaway();
@@ -65,11 +70,14 @@ after(async () => {
   }
 });
 
-function startServer() {
+const servers: { saver: ReturnType<typeof createMatchSaver>; service: RoomService }[] = [];
+
+/** The first number decides the room code. Both tests share one database, and live matches there can't share a code. */
+function startServer(firstNumber: number) {
   assertThrowaway();
   const store = createMongoMatchStore();
   const saver = createMatchSaver({ store, now: Date.now, schedule: scheduleWithTimeout });
-  let next = 0;
+  let next = firstNumber;
   const service = createRoomService({
     catalogue,
     attributes,
@@ -88,6 +96,7 @@ function startServer() {
       failed: (action, error) => assert.fail(`${action}: ${error}`),
     },
   });
+  servers.push({ saver, service });
   return { store, saver, service };
 }
 
@@ -101,7 +110,7 @@ function playToTheEnd(service: RoomService, room: Room): void {
 }
 
 test('Atlas stores a rematch next to the finished match with the same room code', async () => {
-  const { store, saver, service } = startServer();
+  const { store, saver, service } = startServer(0);
   const host = service.createRoom({ username: 'Archit' });
   assert.ok(host.ok);
   const { room } = host;
@@ -111,8 +120,9 @@ test('Atlas stores a rematch next to the finished match with the same room code'
   playToTheEnd(service, room);
   const firstGameId = room.gameId;
 
-  service.setRematchReady(host.session, { ready: true });
-  service.setRematchReady(guest.session, { ready: true });
+  // The results, and with them the rematch, come once everyone has voted.
+  for (const { session } of [host, guest]) assert.deepEqual(service.castVote(session, { choiceId: host.session.playerId }), { ok: true });
+  for (const { session } of [host, guest]) assert.deepEqual(service.setRematchReady(session, { ready: true }), { ok: true });
   assert.deepEqual(service.startRematch(host.session), { ok: true });
   assert.notEqual(room.gameId, firstGameId);
   await saver.saveAll();
@@ -140,11 +150,10 @@ test('Atlas stores a rematch next to the finished match with the same room code'
   const rooms = await loadRooms({ store, catalogue, now: Date.now() });
   const loaded = rooms.filter(({ roomCode }) => roomCode === room.roomCode);
   assert.deepEqual(loaded.map(({ gameId, matchNumber }) => [gameId, matchNumber]), [[room.gameId, 2]]);
-  service.stop();
 });
 
 test('Atlas keeps the newest secret bid of a Bid war, and a slow old save never undoes it', async () => {
-  const { store, saver, service } = startServer();
+  const { store, saver, service } = startServer(100);
   const host = service.createRoom({ username: 'Archit' });
   assert.ok(host.ok);
   const { room } = host;
@@ -185,5 +194,4 @@ test('Atlas keeps the newest secret bid of a Bid war, and a slow old save never 
   const rooms = await loadRooms({ store, catalogue, now: Date.now() });
   const loaded = rooms.find(({ gameId }) => gameId === room.gameId);
   assert.deepEqual(loaded?.match?.round?.sides.map(({ playerId, bid, isDone }) => [playerId === host.session.playerId, bid, isDone]).sort(), [[false, 0, false], [true, 38, true]]);
-  service.stop();
 });
