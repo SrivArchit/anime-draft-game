@@ -122,3 +122,12 @@ socketTest('no odd message stops the server, logs anything or changes a room', a
   assert.equal(version(), before);
   assert.equal(connectionsOf(world), 2, 'only the two players are left');
 });
+
+socketTest('the server doesn’t hand out Socket.IO’s own browser file, because the page brings its own', async (world) => {
+  await makeRoom(world, 'Archit');
+  for (const file of ['socket.io.js', 'socket.io.min.js', 'socket.io.esm.min.js', 'socket.io.js.map']) {
+    const { status, body } = await world.visit(`/socket.io/${file}`);
+    assert.equal(status, 400, file);
+    assert.ok(body.length < 100, `${file} has ${body.length} characters`);
+  }
+});

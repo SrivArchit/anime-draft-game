@@ -1101,6 +1101,7 @@ A new lobby starts in Normal, with 4 seats, 15-second turns and every category s
 The numbers are in `config/game.ts`. Each count starts with the first event and ends when its time is up. Asking again while blocked doesn't make the wait longer.
 
 - **One connect per connection:** a page connects to the game once on each network connection. A second connect on the same one ends it. It would start a new count of events, and thousands of them fit into one message, each taking the server's memory.
+- **Socket.IO's own browser file:** the server doesn't hand it out (`serveClient: false`), because the page brings its own.
 - **A blocked event** gets `RATE_LIMITED` and changes nothing: no disconnect, no countdown, no forfeit. For the two limits per address, the message is "Too many requests from your network. Try again in a few minutes."
 - **What counts as a join attempt:** only a valid `join_room` from a player who isn't in a room. Reconnecting never counts, so a whole hostel can return at once after a restart.
 - **What counts as one address:** one IPv4 address, or one IPv6 /64 block, which is normally one home or network. An IPv4 address written as `::ffff:203.0.113.5` is turned into plain IPv4 first. Otherwise all IPv4 players would share one count.
