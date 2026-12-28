@@ -122,7 +122,7 @@ export type Match = {
   poolSize: number; // PRIVATE
   /** PRIVATE. The Ids of the characters still to be dealt, next first. See deck.ts. */
   deck: string[];
-  /** PRIVATE. The last few Ids dealt, newest last, which a new deck doesn't start with. */
+  /** PRIVATE. The last few Ids dealt, newest last. A new deck doesn't start with the last 5 of them. */
   recentlyDealt: string[];
   /**
    * With open cards: the Ids of the cards laid out at the start, in the order they're shown.

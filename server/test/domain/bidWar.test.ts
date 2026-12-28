@@ -18,9 +18,9 @@ const refused = (code: string) => ({ ok: false, code });
 const pool = Array.from({ length: 30 }, (_, index) => makeCharacter(`c${index}`, index, index, index));
 
 /** a against b, or a and b against c and d. With `first`, a's side is the first one and a and c have round 1. */
-function start(count: 2 | 4 = 2, characters: DraftCharacter[] = pool): Match {
+function start(count: 2 | 4 = 2, characters: DraftCharacter[] = pool, recentlyDealt: string[] = []): Match {
   const players = ['a', 'b', 'c', 'd'].slice(0, count).map((playerId, seat) => ({ playerId, seat, team: count === 4 ? (seat < 2 ? (1 as const) : (2 as const)) : null }));
-  return startMatch({ mode: 'bid-war', players, attributes, pool: characters, turnSeconds: 10 }, startTime, first);
+  return startMatch({ mode: 'bid-war', players, attributes, pool: characters, turnSeconds: 10, recentlyDealt }, startTime, first);
 }
 
 function roundOf(match: Match): Round {
@@ -287,14 +287,14 @@ test('after a restart the step waits, keeps what was set, and starts again with 
 
 // --- The anime on the face-down card ----------------------------------------------
 
-/** What the card says, given how many characters of each anime haven't appeared yet. */
+/** What the card says in a later round, given how many characters of each anime haven't appeared yet. */
 function hintFor(anime: string, unseen: Record<string, number>): string | null {
   const characters = Object.entries(unseen).flatMap(([name, count]) => Array.from({ length: count }, (_, index) => ({ ...makeCharacter(`${name}${index}`, 1, 1, 1), anime: name })));
   const faceDown = characters.find((character) => character.anime === anime);
   assert.ok(faceDown);
   const appeared = Array.from({ length: 9 }, (_, index) => ({ ...makeCharacter(`gone${index}`, 1, 1, 1), anime }));
   const deck = characters.map(({ slug }) => slug).filter((slug) => slug !== faceDown.slug);
-  return findHint({ ...start(), pool: [...characters, ...appeared], deck }, faceDown);
+  return findHint({ ...start(), pool: [...characters, ...appeared], deck }, faceDown, 3);
 }
 
 test('the face-down card names its anime only while it could be 5 or more characters', () => {
@@ -305,4 +305,26 @@ test('the face-down card names its anime only while it could be 5 or more charac
   assert.equal(hintFor('X', { X: 1, Y: 20, Z: 8 }), null);
   assert.equal(hintFor('Z', { X: 1, Y: 20, Z: 8 }), null);
   assert.equal(hintFor('Y', { X: 1, Y: 20, Z: 8 }), 'Y');
+});
+
+test('in the first rounds of a rematch, characters that the deck keeps away from its start don’t count', () => {
+  // The face-down cards are x0, x1 and x2. The deck stays in this order, because `first` shuffles nothing.
+  const of = (anime: string, count: number) => Array.from({ length: count }, (_, index) => ({ ...makeCharacter(`${anime}${index}`, 1, 1, 1), anime }));
+  const [xs, ys] = [of('x', 8), of('y', 30)];
+  const characters = ys.flatMap((y, index) => [y, ...xs.slice(index, index + 1)]);
+  const hintsAfter = (recentlyDealt: string[]) => {
+    const match = start(2, characters, recentlyDealt);
+    return [1, 2, 3].map((number) => {
+      playUntil(match, number);
+      const { faceDown, hint } = roundOf(match);
+      assert.equal(faceDown.slug, `x${number - 1}`);
+      return hint;
+    });
+  };
+  assert.deepEqual(hintsAfter([]), ['x', 'x', 'x'], 'a first match keeps nothing away');
+  // The match before ended with four of the x. So only x0 to x3 can be the first card, which
+  // is too few. The deck's first 5 cards end before the face-down card of round 3.
+  assert.deepEqual(hintsAfter(['x4', 'x5', 'x6', 'x7', 'y29']), [null, null, 'x']);
+  // Only the last 5 are kept away, however many more the match remembers.
+  assert.deepEqual(hintsAfter(['x3', 'x4', 'x5', 'x6', 'x7', 'y25', 'y26', 'y27', 'y28', 'y29']), ['x', 'x', 'x']);
 });

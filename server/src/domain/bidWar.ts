@@ -9,7 +9,7 @@
 // then, and sideView.ts shows a side only its own.
 
 import { bidWarSettings } from '../config/game.ts';
-import { deal } from './deck.ts';
+import { deal, keptAwayAt } from './deck.ts';
 import {
   buildOf,
   findPlayer,
@@ -74,7 +74,7 @@ function startRound(match: Match, number: number, [one, two]: Round['sides'], no
     pausedRemainingMs: null,
     open,
     faceDown,
-    hint: findHint(match, faceDown),
+    hint: findHint(match, faceDown, number),
     sides: [sideOf(one), sideOf(two)],
     first: null,
     isTie: false,
@@ -96,16 +96,19 @@ function findPlayerOfRound(match: Match, playerId: string, number: number): stri
 }
 
 /**
- * The anime shown on the face-down card, or null for "?". It counts the characters it
- * could still be: those that haven't appeared in this match. An anime with too few of them
- * would give the card away, so it says "?". If all of those together are too few as well,
- * the next smallest anime says "?" too, until there are enough.
+ * The anime shown on this round's face-down card, or null for "?". It counts the characters
+ * it could be: those that haven't appeared in this match, and that a rematch's deck doesn't
+ * keep away from its first cards. An anime with too few of them would give the card away, so
+ * it says "?". If all of those together are too few as well, the next smallest anime says
+ * "?" too, until there are enough.
  */
-export function findHint({ pool, deck }: Match, faceDown: DraftCharacter): string | null {
+export function findHint(match: Match, faceDown: DraftCharacter, round: number): string | null {
   const { hintFrom } = bidWarSettings;
-  const unseen = new Set([...deck, faceDown.slug]);
+  const possible = new Set([...match.deck, faceDown.slug]);
+  // The face-down card is the second one that its round takes from the deck.
+  for (const slug of keptAwayAt(2 * round, match)) possible.delete(slug);
   const counts = new Map<string, number>();
-  for (const { slug, anime } of pool) if (unseen.has(slug)) counts.set(anime, (counts.get(anime) ?? 0) + 1);
+  for (const { slug, anime } of match.pool) if (possible.has(slug)) counts.set(anime, (counts.get(anime) ?? 0) + 1);
 
   const bySize = [...counts].sort(([a, inA], [b, inB]) => inA - inB || a.localeCompare(b, 'en'));
   const hidden = new Set<string>();

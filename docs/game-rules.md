@@ -293,7 +293,7 @@ Each round has three steps, and each step has the full turn time:
 2. **Pick.** Both bids show. The higher bid pays its coins and picks first: the open card or the face-down one. The other side pays nothing and gets the other card. Equal bids are decided by the server with a coin flip, and the winner of the flip picks first and pays.
 3. **Place.** The face-down card has turned over for everyone. Both sides place their card at the same time in one of their own free attributes. Nobody sees where the other side placed until both have, so waiting gives no advantage.
 
-- **The hint:** the face-down card names its anime. It counts only the characters it could still be, which are those that haven't appeared in this match. If fewer than 5 of an anime are left, it shows "?" instead, because the anime would give the card away. If all the anime shown as "?" have fewer than 5 left together, the next smallest anime shows "?" too.
+- **The hint:** the face-down card names its anime. It counts only the characters it could still be, which are those that haven't appeared in this match. In the first two rounds of a rematch that also leaves out the last 5 dealt before it, because the deck keeps them away from its start, and players know which ones they were. If fewer than 5 of an anime are left, it shows "?" instead, because the anime would give the card away. If all the anime shown as "?" have fewer than 5 left together, the next smallest anime shows "?" too.
 - **No coins left:** a side with 0 coins is locked in at 0 at once, and the page says "No coins left", so nobody waits for them. The other side can then win every round for 1 coin. That is meant: it makes overspending risky. If neither side has coins, there is no bid step, and a coin flip decides who picks first.
 - **The last round:** each side has one free attribute left, so there is nothing to choose. After the pick everyone sees both cards for 3 seconds, and the server places them. This look has no hidden extra time.
 - **Teams:** the two players share the coins and the build, and take turns by round. The one whose round it is bids, picks and places. If one forfeits, the other plays every round.
@@ -724,7 +724,7 @@ The import script prints each anime with its character count. A spelling slip su
   poolTotals: { strength: 18420 },   // PRIVATE, all ratings in the pool added up. Used for best and weakest pick.
   poolSize: 300,                     // PRIVATE, how many characters are in the pool
   deck: ["17", "204"],               // PRIVATE, the Ids still to be dealt, next first
-  recentlyDealt: ["5", "88"],        // PRIVATE, the last 5 Ids dealt, or taken from open cards. A new deck doesn't start with them.
+  recentlyDealt: ["5", "88"],        // PRIVATE, the last 10 Ids dealt, or taken from open cards. A new deck doesn't start with the last 5.
   openCards: ["12", "40"],           // a Mega draft's 30 open cards, in the order shown. Empty in other modes.
   lookEndsAt: null,                  // a Mega draft: when the look at the cards ends. Null once the first turn starts.
   order: ["p_8fK2mQx1Zb"],           // PRIVATE, who plays first, second and so on in the first round

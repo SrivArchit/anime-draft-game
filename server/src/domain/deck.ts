@@ -8,6 +8,11 @@ import type { DraftCharacter, Match, RandomInt } from './match.ts';
 
 /** A new deck never starts with any of the last this many characters dealt. */
 export const freshStart = 5;
+/**
+ * How many of the last characters dealt a match remembers. Twice as many, so that it still
+ * knows the ones that a deck keeps away while the first cards of that deck come up.
+ */
+const remembered = 2 * freshStart;
 
 /**
  * How many of the last characters dealt a new deck keeps away from its start. Fewer in a
@@ -58,6 +63,21 @@ export function newDeck(ids: readonly string[], recentlyDealt: readonly string[]
   return [...start, ...shuffle(rest, randomInt)];
 }
 
+/**
+ * The characters that can't be the card at this place in a match's first deck, because
+ * newDeck kept them away from its start. The first card is at place 1, and it and the cards
+ * after it have been dealt. Players saw these characters at the end of the match before.
+ */
+export function keptAwayAt(place: number, { pool, recentlyDealt }: Match): string[] {
+  const keepAway = freshStartFor(pool.length);
+  return place > keepAway ? [] : recentlyDealt.slice(-(place + keepAway), -place);
+}
+
+/** Counts a character as dealt, so that the next deck doesn't start with it. */
+export function countAsDealt(match: Match, slug: string): void {
+  match.recentlyDealt = [...match.recentlyDealt, slug].slice(-remembered);
+}
+
 /** The next character from the deck. A finished deck is replaced by a newly shuffled one. */
 export function deal(match: Match, randomInt: RandomInt): DraftCharacter {
   if (match.deck.length === 0) {
@@ -71,6 +91,6 @@ export function deal(match: Match, randomInt: RandomInt): DraftCharacter {
   const character = match.pool.find((candidate) => candidate.slug === slug);
   // A restored match keeps only the Ids that are still in its pool, so this is a bug.
   if (!character) throw new Error('The deck holds a character that is not in the pool.');
-  match.recentlyDealt = [...match.recentlyDealt, character.slug].slice(-freshStart);
+  countAsDealt(match, character.slug);
   return character;
 }
