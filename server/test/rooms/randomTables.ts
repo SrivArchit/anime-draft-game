@@ -32,7 +32,7 @@ import {
 import assert from 'node:assert/strict';
 import { setImmediate as nextTick } from 'node:timers/promises';
 import type { z } from 'zod';
-import { attributes, reactions } from '../../src/config/game.ts';
+import { attributes as configured, reactions, roomTimes, type Attribute } from '../../src/config/game.ts';
 import type { RandomInt } from '../../src/domain/match.ts';
 import { buildCatalogue, type CharacterCatalogue } from '../../src/persistence/characterCatalogue.ts';
 import { createMongoMatchStore } from '../../src/persistence/matchStore.ts';
@@ -60,7 +60,7 @@ export function makeCatalogue(rate: (index: number, column: number) => number): 
           title: 'The Tester',
           anime,
           imageUrl: 'https://example.com/a.png',
-          ratings: Object.fromEntries(attributes.map(({ key }, column) => [key, rate(row, column)])),
+          ratings: Object.fromEntries(configured.map(({ key }, column) => [key, rate(row, column)])),
           ratingVersion: 1,
         };
       }),
@@ -185,10 +185,10 @@ function wrongMove(state: RoomState, random: RandomInt): { event: string; payloa
   const base: Record<string, unknown> = {
     turnId: (turn?.turnId ?? 1) + random(3) - 1,
     stepId: (round?.stepId ?? 1) + random(3) - 1,
-    attributeKey: pickOne(attributes, random).key,
+    attributeKey: pickOne(configured, random).key,
     characterId: state.openCards?.length ? pickOne(state.openCards, random).characterId : (turn?.character?.characterId ?? 'naruto-0'),
     amount: random(120),
-    choice: pickOne([{ step: 'bid', amount: random(120) }, { step: 'pick', card: 'open' }, { step: 'place', attributeKey: pickOne(attributes, random).key }], random),
+    choice: pickOne([{ step: 'bid', amount: random(120) }, { step: 'pick', card: 'open' }, { step: 'place', attributeKey: pickOne(configured, random).key }], random),
     choiceId: pickOne([...others, 'p_nobody'], random),
     ready: random(2) === 0,
     wants: random(2) === 0,
@@ -227,6 +227,8 @@ type Options = {
   /** The match's own chance. Apart from `random`, so that a test can keep the two the same. */
   matchRandom: RandomInt;
   catalogue: CharacterCatalogue;
+  /** For a test that changes the weights. */
+  attributes?: Attribute[];
   /** One in this many saves fails. 0 for none. */
   failedSaves?: number;
   /** Hears of everything that is sent, for a test that compares two runs. */
@@ -235,7 +237,7 @@ type Options = {
 
 export type Tables = Awaited<ReturnType<typeof openTables>>;
 
-export async function openTables({ random, matchRandom, catalogue, failedSaves = 0, onSent = () => {} }: Options) {
+export async function openTables({ random, matchRandom, catalogue, attributes = configured, failedSaves = 0, onSent = () => {} }: Options) {
   const tables = new Map<string, Table>();
   /** Every code there ever was, to check at the end that no room is left. */
   const codes = new Set<string>();
@@ -313,6 +315,18 @@ export async function openTables({ random, matchRandom, catalogue, failedSaves =
   const settle = async () => {
     for (let round = 0; round < 3; round += 1) await nextTick();
   };
+
+  let nextCleanUp = clock.now;
+  /** In steps of at most a second, so that saves land in between, as they do in real time. */
+  async function wait(milliseconds: number): Promise<void> {
+    for (let left = milliseconds; left > 0; left -= 1_000) {
+      clock.advance(Math.min(left, 1_000));
+      await settle();
+    }
+    if (clock.now < nextCleanUp) return;
+    server.service.closeExpiredRooms(); // once a minute, as on the real server
+    nextCleanUp = clock.now + roomTimes.checkEveryMs;
+  }
 
   const roomOf = ({ roomCode }: Table): Room => {
     const room = server.service.findRoom(roomCode);
@@ -417,9 +431,8 @@ export async function openTables({ random, matchRandom, catalogue, failedSaves =
   }
 
   return {
-    ...{ tables, codes, seen, documents, count, settle, roomOf, sideOf, open, join, ask, play, cheat, drop, comeBack, leave, restart },
+    ...{ tables, codes, seen, documents, count, settle, wait, roomOf, sideOf, open, join, ask, play, cheat, drop, comeBack, leave, restart },
     clock: () => clock,
-    service: () => server.service,
     hasRoom: (roomCode: string) => server.service.findRoom(roomCode) !== undefined,
   };
 }
@@ -447,4 +460,53 @@ function checkNamesNoHiddenCard(state: RoomState, { characters }: CharacterCatal
   if (round && round.firstId === null) assert.ok(round.sides.every(({ bid }) => bid === null));
   const text = JSON.stringify(state);
   for (const { slug } of characters) assert.ok(shown.has(slug) || !text.includes(`"${slug}"`), `${slug} is still secret`);
+}
+
+// --- What happens at a table ----------------------------------------------------
+
+/** One thing happens at this table: a move, a wrong request, a lost connection, or time passes. */
+export async function act(world: Tables, table: Table, random: RandomInt): Promise<void> {
+  const { wait } = world;
+  const here = table.seats.filter(({ isOnline }) => isOnline);
+  const away = table.seats.filter(({ isOnline }) => !isOnline);
+  const seat = here[random(here.length)];
+  const roll = random(100);
+
+  // Someone who dropped usually comes back. If everyone has gone for good, only time is left.
+  const missing = away[random(away.length)];
+  if (missing && (roll < 25 || !seat)) return random(12) === 0 ? wait(random(12_000)) : world.comeBack(table, missing);
+  if (!seat) return wait(random(60_000));
+  if (roll < 40) return world.cheat(table, seat);
+  if (roll < 42) return world.drop(seat);
+  if (roll === 42 && random(8) === 0) return world.leave(table, seat);
+  if (roll === 43) return world.comeBack(table, seat); // a second tab of someone who is here
+  if (roll === 44) return void world.ask(seat, { event: 'send_reaction', payload: { emoji: reactions.emoji[random(reactions.emoji.length)] } });
+  if (roll < 50) return wait(random(4_000));
+  if (roll === 50) return world.clock().pending().length > 0 ? world.clock().fireEarly(random(20)) : undefined;
+
+  const { status, hostId } = table.state;
+  const host = here.find(({ session }) => session.playerId === hostId);
+  if (status === 'lobby') return void (host && random(3) === 0 && world.ask(host, { event: 'start_game', payload: {} }));
+  if (status === 'finished') return onResults(world, table, seat, host, random);
+  // If nobody here has a move, the match waits for its timer, or for someone away.
+  const players = [...here].sort(() => random(3) - 1);
+  if (!players.some((player) => world.play(table, player))) await wait(random(3_000));
+}
+
+/** The results page: play again with other settings, flag a pick, or go. */
+function onResults(world: Tables, table: Table, seat: Seat, host: Seat | undefined, random: RandomInt): void {
+  const { state } = table;
+  const roll = random(12);
+  if (state.matchNumber >= 3 || roll === 0) return world.leave(table, seat);
+  if (roll < 6) return assert.deepEqual(world.ask(seat, { event: 'set_rematch_ready', payload: { ready: random(6) > 0 } }), { ok: true });
+  if (roll === 6) return void world.ask(seat, { event: 'switch_team', payload: { wants: random(3) > 0 } });
+  if (roll === 7) return void world.ask(seat, { event: 'flag_pick', payload: { turnId: 1 + random(20), direction: 'worse' } });
+  if (!host || !state.rematch) return;
+  if (roll < 10) {
+    const { modes } = state.rematch;
+    const { howToWin, turnSeconds, animeCategories } = randomSettings(random, 'mega-draft');
+    const payload = { mode: modes[random(modes.length)], howToWin, turnSeconds, animeCategories };
+    return assert.deepEqual(world.ask(host, { event: 'update_lobby_settings', payload }), { ok: true }, 'a mode on offer must work');
+  }
+  world.ask(host, { event: 'start_rematch', payload: {} });
 }
