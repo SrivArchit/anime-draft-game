@@ -313,6 +313,27 @@ test('"Archit" and "Archit" plus an invisible character count as the same name',
   assert.notEqual(usernameKey('Archie'), usernameKey('Archit'));
 });
 
+test('a name that shows nothing is refused, even when Unicode calls its characters letters', () => {
+  // Korean "fillers" are letters that draw nothing.
+  for (const code of [0x115f, 0x1160, 0x3164, 0xffa0]) rejects(usernameSchema, char(code).repeat(3));
+  accepts(usernameSchema, `A${char(0x3164)}`);
+});
+
+test('nothing invisible, and no second space, makes a new name out of a taken one', () => {
+  // A soft hyphen, joiners, Khmer and Mongolian marks, a filler, variation selectors and a blank Braille cell.
+  for (const code of [0x00ad, 0x034f, 0x200d, 0x17b4, 0x180b, 0x3164, 0xffa0, 0xfe0f, 0xe0100, 0x2800]) {
+    const mark = char(code);
+    for (const name of [`Archit${mark}`, `${mark}Archit`, `Arc${mark}hit`]) {
+      assert.equal(usernameKey(name), usernameKey('Archit'), `U+${code.toString(16)}`);
+    }
+  }
+  // The page shows two spaces as one.
+  assert.equal(usernameKey('Tony   Tony'), usernameKey('Tony Tony'));
+  assert.notEqual(usernameKey('TonyTony'), usernameKey('Tony Tony'));
+  // An é made of two characters is the same é, also with something invisible between them.
+  assert.equal(usernameKey(`Zoe${char(0x034f)}${char(0x0301)}`), usernameKey('Zoé'));
+});
+
 test('a Hindi name keeps its invisible joiner, but cannot be copied by leaving it out', () => {
   const withoutJoiner = hindiName.replace(zeroWidthJoiner, '');
   assert.notEqual(withoutJoiner, hindiName);
