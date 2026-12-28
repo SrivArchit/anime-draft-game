@@ -154,6 +154,8 @@ function readPacket(data: string): Message | null {
 
 export type World = {
   server: ReturnType<typeof createSocketServer>;
+  /** Where the server listens, for a test that talks to it without our client. */
+  url: string;
   clock: FakeClock;
   /** Makes every random number the same from now on. */
   repeatRandomNumbers: () => void;
@@ -257,6 +259,7 @@ export function socketTest(name: string, run: (world: World) => Promise<void>, t
     try {
       await run({
         server,
+        url,
         clock,
         connect,
         visit,

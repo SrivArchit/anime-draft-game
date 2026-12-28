@@ -145,6 +145,18 @@ export function createSocketServer(
     console.warn(warning);
   }
 
+  // The page connects once on each connection. A second time would start a new count of
+  // events, and thousands of them fit into one message, so it ends the whole connection.
+  const connections = new WeakSet<object>();
+  io.use(({ conn }, next) => {
+    if (!connections.has(conn)) {
+      connections.add(conn);
+      return next();
+    }
+    conn.close(true); // at once, without waiting for an answer
+    next(new Error('already connected')); // Socket.IO then forgets the extra one
+  });
+
   io.on('connection', (socket) => {
     const { address: remoteAddress, headers } = socket.handshake;
     const forwardedFor = headers['x-forwarded-for'];
