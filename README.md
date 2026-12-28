@@ -2,7 +2,7 @@
 
 A real-time multiplayer game where 2 to 4 players draft single attributes from random anime characters.
 
-**Status:** you can play whole matches in the browser. The visual design is being added now (Phase 5b), so most pages still look plain.
+**Status:** you can play whole matches in all four modes, on phones and on computers. It isn't on a public host yet.
 
 ## Set up
 
@@ -89,7 +89,7 @@ Columns: `Id`, `Anime Name`, `Name`, `Title`, `Strength`, `Speed`, `Durability`,
 | `npm run dev` | Starts the server and the page, and restarts them when you edit code |
 | `npm run dev:phone` | Starts the server and the finished page, for phones and for a friend far away |
 | `npm test` | Runs the tests |
-| `npm run test:browser` | Plays the game in real Chrome. Takes about 2 minutes |
+| `npm run test:browser` | Plays the game in real Chrome. Takes about 5 minutes |
 | `npm run screens` | Takes a picture of every page at five sizes |
 | `npm run fonts:kanji` | Makes the small kanji font again, after a kanji changed |
 | `npm run typecheck` | Finds type mistakes in all three folders |

@@ -74,7 +74,7 @@ The game rules are plain functions with no sockets, database or clock inside the
 | --- | --- | --- |
 | Live matches in memory, MongoDB as the backup | A turn completes in one step, with no database wait in the middle | Limits you to one server process. Reading and writing MongoDB on every action would need atomic updates instead. |
 | All characters loaded at startup | Starting a game needs no query, so two fast clicks on Start cannot race | Rating edits need a server restart |
-| One full `room_state` after every change | Refresh, reconnect and normal play all use the same path | About 12 KB for the largest update and 235 KB per player for a full 4-player match. Separate small events are lighter, but missing one leaves a screen wrong. |
+| One full `room_state` after every change | Refresh, reconnect and normal play all use the same path | About 17 KB for the largest update, and 200 to 800 KB per player for a full 4-player match, depending on the mode. Separate small events are lighter, but missing one leaves a screen wrong. |
 | Broadcast first, then save | Players never wait for the database | A crash can lose the latest turn, which is then replayed |
 | Zod checks every incoming payload | Mongoose alone let `{"$ne": null}` through as a query in testing | One added library, the only one the running app needs beyond your stack |
 | No Nginx, no Redis | The host handles HTTPS and WebSockets, and one process needs no shared store | Add Redis only when one process is no longer enough |
