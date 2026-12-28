@@ -12,17 +12,6 @@ const directionControl = /[\u202A-\u202E\u2066-\u2069]/u;
  */
 const invisible = /[\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/gu;
 
-// Other invisible characters are allowed, because some Indian-language names
-// need them. usernameKey stops them being used to copy someone's name.
-export const usernameSchema = z
-  .string()
-  .trim()
-  .min(2)
-  .max(16)
-  .refine((name) => letterOrNumber.test(name.replace(invisible, '')), 'must contain a letter or a number')
-  .refine((name) => !controlOrLineBreak.test(name), 'must not contain control characters or line breaks')
-  .refine((name) => !directionControl.test(name), 'must not contain direction-control characters');
-
 /**
  * The form used to compare two names: equal keys mean the name is taken.
  * Never show it to players.
@@ -33,3 +22,18 @@ export const usernameSchema = z
  */
 export const usernameKey = (name: string): string =>
   name.replace(invisible, '').normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim();
+
+// Other invisible characters are allowed, because some Indian-language names
+// need them. usernameKey stops them being used to copy someone's name.
+//
+// Every page calls its own player "You". If a player with that name won, the others would
+// read "You win".
+export const usernameSchema = z
+  .string()
+  .trim()
+  .min(2)
+  .max(16)
+  .refine((name) => letterOrNumber.test(name.replace(invisible, '')), 'must contain a letter or a number')
+  .refine((name) => !controlOrLineBreak.test(name), 'must not contain control characters or line breaks')
+  .refine((name) => !directionControl.test(name), 'must not contain direction-control characters')
+  .refine((name) => usernameKey(name) !== 'you', 'can’t be “You”, because the game already calls you that');

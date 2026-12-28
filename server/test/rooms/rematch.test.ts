@@ -279,7 +279,7 @@ test('two rematches in a row', () => {
 test('a rematch shuffles the whole pool again, but never starts with the last 5 dealt', () => {
   const { service, finishMatch, ready } = setUp();
   const { room, as } = finishMatch('Archit', 'Rin');
-  const lastDealt = room.match?.recentlyDealt ?? [];
+  const lastDealt = (room.match?.recentlyDealt ?? []).slice(-freshStart);
   assert.equal(lastDealt.length, freshStart);
 
   ready(as('Archit'));

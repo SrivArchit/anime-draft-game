@@ -71,6 +71,8 @@ export function createSocketServer(
     pingTimeout: 5_000,
     // No game message comes near 10 KB. The default limit is 1 MB.
     maxHttpBufferSize: 10_000,
+    // Socket.IO would also hand out its own script for browsers. The page brings its own.
+    serveClient: false,
   });
 
   const viewRoom = (room: Room) => buildState(room, attributes, now());

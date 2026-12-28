@@ -84,7 +84,7 @@ test('each turn deals the next character from the deck, and a used-up deck is sh
   }
   // In a group of 3, the second deck doesn't start with the last one dealt, which was two.
   assert.deepEqual(dealt, ['three', 'one', 'two', 'one', 'three', 'two']);
-  assert.deepEqual(match.recentlyDealt, ['one', 'two', 'one', 'three', 'two'], 'the last 5');
+  assert.deepEqual(match.recentlyDealt, dealt, 'it remembers up to 10');
 });
 
 test('a pick takes no random numbers until the deck runs out', () => {

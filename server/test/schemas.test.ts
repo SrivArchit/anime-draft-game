@@ -353,6 +353,14 @@ test('usernames are trimmed and need a letter or number in any language', () => 
   }
 });
 
+test('nobody can be called "You", because "You win" would then tell the others that they won', () => {
+  const fullWidth = [...'You'].map((letter) => char((letter.codePointAt(0) ?? 0) + 0xfee0)).join('');
+  for (const name of ['You', 'you', 'YOU', ' yOu ', fullWidth, `Y${zeroWidthSpace}ou`, `You${char(0x3164)}`]) {
+    rejects(usernameSchema, name);
+  }
+  for (const name of ['Youssef', 'You 2', 'Yo', 'Bayou', 'Y o u']) accepts(usernameSchema, name);
+});
+
 test('usernames cannot contain line breaks, control or direction-control characters', () => {
   const controlsAndLineBreaks = [0x00, 0x09, 0x0a, 0x0d, 0x7f, 0x2028, 0x2029];
   const directionControls = [0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069];

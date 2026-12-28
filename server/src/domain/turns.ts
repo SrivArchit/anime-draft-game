@@ -18,7 +18,7 @@ import {
   type WinRuleKey,
 } from './match.ts';
 import { startFirstRound } from './bidWar.ts';
-import { deal, freshStart, layOut, newDeck } from './deck.ts';
+import { countAsDealt, deal, layOut, newDeck } from './deck.ts';
 import { modeOf } from './modes/index.ts';
 import { recordPick } from './picks.ts';
 import { finishIfOver } from './results.ts';
@@ -166,7 +166,7 @@ export function completeTurn(match: Match, request: PickRequest, now: number, ra
 
   recordPick(match, { turnId: turn.turnId, playerId: turn.playerId, attribute, character, source: request.source }, now);
   // A card taken from the open ones counts as dealt, so a rematch's first deck doesn't start with it.
-  if (!turn.character) match.recentlyDealt = [...match.recentlyDealt, character.slug].slice(-freshStart);
+  if (!turn.character) countAsDealt(match, character.slug);
 
   endTurn(match, turn, now, randomInt);
   return { ok: true, changed: true };

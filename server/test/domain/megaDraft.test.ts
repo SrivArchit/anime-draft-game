@@ -289,12 +289,12 @@ test('when time runs out, a random open card goes into a random free attribute',
   assert.deepEqual([pick?.playerId, pick?.attributeKey, pick?.character.characterId, pick?.source], ['a', 'speed', match.openCards[3], 'auto']);
 });
 
-test('the last 5 cards taken count as dealt, so a rematch’s deck doesn’t start with them', () => {
+test('the cards taken count as dealt, so a rematch’s deck doesn’t start with the last 5', () => {
   const match = makeDraft();
   endLook(match);
   playToTheEnd(match);
   const taken = match.selections.map(({ character }) => character.characterId);
-  assert.deepEqual(match.recentlyDealt, taken.slice(-5));
+  assert.deepEqual(match.recentlyDealt, taken.slice(-10));
 });
 
 // --- Suggestions (2 against 2) -------------------------------------------------------

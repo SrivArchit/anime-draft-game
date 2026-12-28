@@ -2,7 +2,7 @@
 
 A real-time multiplayer game where 2 to 4 players draft single attributes from random anime characters.
 
-**Status:** you can play whole matches in all four modes, on phones and on computers. It isn't on a public host yet.
+**Status:** you can play whole matches in all four modes, on phones and on computers. It isn't on a public host yet. What to do before that is in `docs/going-online.md`.
 
 ## Set up
 
