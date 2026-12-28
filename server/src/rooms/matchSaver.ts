@@ -170,9 +170,11 @@ export function createMatchSaver({ store, now, schedule }: Options) {
             unsaved.delete(room);
             resolve();
           };
-          // Try now, instead of waiting for the next retry.
+          // Try now, instead of waiting for the next retry. If that fails, the next one comes
+          // after a second again, not after the 30 seconds it may have grown to.
           queue.cancelRetry?.();
           queue.cancelRetry = null;
+          queue.failures = 0;
           startNext(room, queue);
         }),
     );

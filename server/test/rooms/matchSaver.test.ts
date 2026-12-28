@@ -322,6 +322,27 @@ test('shutting down does not wait for the next retry', async (t) => {
   assert.equal(progress.isDone, true);
 });
 
+test('shutting down tries several times in its 10 seconds, also when the database has been away for long', async (t) => {
+  const { store, saves } = makeManualStore();
+  const { saver, start, saverClock } = setUp(t, store);
+  start();
+  for (let failures = 0; failures < 8; failures += 1) {
+    at(saves, -1).fail(unreachable());
+    await nextTick();
+    saverClock.advance(saving.longestRetryMs); // by now it tries only every 30 seconds
+  }
+
+  const progress = finishSaving(saver);
+  at(saves, -1).fail(unreachable());
+  await nextTick();
+  const tries = saves.length;
+  saverClock.advance(saving.firstRetryMs);
+  assert.equal(saves.length, tries + 1, 'the next try comes after a second, not after 30');
+  at(saves, -1).finish();
+  await nextTick();
+  assert.equal(progress.isDone, true);
+});
+
 test('shutting down gives up after 10 seconds and names the rooms it could not save', async (t) => {
   const { store } = makeManualStore();
   const { saver, room, start, saverClock, logs } = setUp(t, store);

@@ -509,7 +509,7 @@ If a pick, a leave, a lost connection or a timer throws an error while changing 
 
 ### Server restart
 
-1. On shutdown, the server stops taking requests and saves every match before it exits. It waits 10 seconds at most. Closing the connections starts no countdowns.
+1. On shutdown, the server stops taking requests and saves every match before it exits. It waits 10 seconds at most, and tries a failed save again after 1, 2 and 4 seconds. Closing the connections starts no countdowns.
 2. On startup, it loads matches still in progress that were saved in the last 10 minutes, and finished matches whose results page had a change in the last 10 minutes, so their results and rematch stay open. Older live matches are marked abandoned. Abandoned matches are not loaded. A room that played a rematch has a document for each match, and only its newest comes back.
 3. Each loaded live match starts paused, and every player who still has attributes to fill gets 60 seconds to return. On a finished match's results page, everyone gets 2 minutes, and the host 10 seconds to keep the role. A vote that was still open gets 30 seconds again, with the votes cast so far. A Mega draft still in its look at the cards gets the 15 seconds again. A Bid war's step waits for the players it needs, then has its full time again, with the bids already set or locked in.
 4. When the active player returns, their turn restarts with full time. It has used its one pause.
