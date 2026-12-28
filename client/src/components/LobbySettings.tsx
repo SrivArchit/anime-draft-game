@@ -218,7 +218,7 @@ export function HostSettings({ state, config }: Props) {
           <Choice
             label={fillsEverySeat ? "Players" : "Seats"}
             options={seatOptions}
-            nameOf={(seats) => seatsName(seats, fillsEverySeat)}
+            nameOf={fillsEverySeat ? (seats) => seatsName(seats, true) : undefined}
             value={settings.maxPlayers}
             isAllowed={isSeatsAllowed}
             onChoose={(maxPlayers) =>
@@ -314,14 +314,19 @@ function Choice({
   onChoose,
 }: ChoiceProps) {
   const id = useId();
+  // Every choice stays on one line. On a phone, names such as "1 against 1" share the whole
+  // width for that, and numbers stand a little closer to their borders.
+  const [frameLook, optionLook] = nameOf
+    ? ["max-tablet:w-full", "max-tablet:flex-1 max-tablet:px-0"]
+    : ["", "max-tablet:px-3"];
   return (
-    <div role="radiogroup" aria-labelledby={id} className={row}>
+    <div role="radiogroup" aria-labelledby={id} className={`${row} max-tablet:w-full`}>
       <span id={id} className="font-bold">
         {label}
       </span>
-      <div className={segments}>
+      <div className={`${segments} ${frameLook}`}>
         {options.map((option) => (
-          <label key={option} className={segment}>
+          <label key={option} className={`${segment} whitespace-nowrap ${optionLook}`}>
             <input
               type="radio"
               name={id}

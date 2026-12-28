@@ -395,6 +395,39 @@ test("the modes and the ways to win are lists on a phone and in the Next match w
   }
 });
 
+test('the players, the seats and the turn time stay on one line inside their buttons, also on a 360px phone', limit, async () => {
+  for (const [screen, group] of [
+    ['lobby-mega-host', 'Players'],
+    ['lobby-bid-host', 'Players'],
+    ['results-mega-win', 'Players'],
+    ['lobby-host', 'Seats'],
+    ['lobby-host', 'Turn time'],
+    ['results-mega-win', 'Turn time'],
+  ] as const) {
+    const page = await openRoom(screen, 10);
+    await resize(page, 360, 740);
+    if (screen.startsWith('results')) await page.getByRole('button', { name: 'Change' }).click();
+    for (const width of [360, 375, 390, 430, 619, 620, 1528]) {
+      await resize(page, width, 740);
+      const wrong = await page.getByRole('radiogroup', { name: group }).evaluate((choice) => {
+        const panel = choice.closest('dialog, .punched')!.getBoundingClientRect();
+        return [...choice.querySelectorAll('label')].flatMap((label) => {
+          // The text after the radio button, which fills the whole label.
+          const text = document.createRange();
+          text.setStartAfter(label.querySelector('input')!);
+          text.setEndAfter(label.lastChild!);
+          const lines = new Set([...text.getClientRects()].map(({ top }) => Math.round(top))).size;
+          const [inner, outer] = [text.getBoundingClientRect(), label.getBoundingClientRect()];
+          const isInside = inner.left >= outer.left + 4 && inner.right <= outer.right - 4 && outer.right <= panel.right - 16;
+          return lines === 1 && isInside ? [] : [`"${label.textContent}" on ${lines} lines, ${Math.round(inner.width)}px in a button of ${Math.round(outer.width)}px`];
+        });
+      });
+      assert.deepEqual(wrong, [], `${group} in ${screen} at ${width}px`);
+    }
+    await page.context().close();
+  }
+});
+
 // --- The lobby's cards -------------------------------------------------------------
 
 /** The showcase answers with characters named after the anime they were asked for. */
