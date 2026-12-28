@@ -1,6 +1,7 @@
 // A rematch saves a second match with the same room code. This checks, against real
 // MongoDB on Atlas, that the unique index on the room code allows that, and still
-// refuses two live matches with one code. Uses a new throwaway database on the same
+// refuses two live matches with one code. It also checks that a Bid war's secret bid is
+// saved, though it has no version of its own. Uses a new throwaway database on the same
 // cluster, never the game's own, and deletes it afterwards. Not part of npm test,
 // because it needs the network:
 //
@@ -13,6 +14,7 @@ import { attributes } from '../src/config/game.ts';
 import { readMongoUri } from '../src/config/env.ts';
 import { buildCatalogue } from '../src/persistence/characterCatalogue.ts';
 import { createGameIndexes, createMongoMatchStore } from '../src/persistence/matchStore.ts';
+import type { SavedMatch } from '../src/persistence/savedMatch.ts';
 import { loadRooms } from '../src/rooms/loadRooms.ts';
 import { createMatchSaver } from '../src/rooms/matchSaver.ts';
 import type { Room } from '../src/rooms/room.ts';
@@ -30,9 +32,9 @@ function assertThrowaway(): void {
   assert.notEqual(mongoose.connection.name, gameDatabase());
 }
 
-// Made-up characters, so no real rating is ever written anywhere.
+// Made-up characters, so no real rating is ever written anywhere. A Bid war needs 30.
 const catalogue = buildCatalogue(
-  Array.from({ length: 12 }, (_, index) => ({
+  Array.from({ length: 40 }, (_, index) => ({
     slug: `test-${index}`,
     name: `Test ${index}`,
     title: '',
@@ -138,5 +140,50 @@ test('Atlas stores a rematch next to the finished match with the same room code'
   const rooms = await loadRooms({ store, catalogue, now: Date.now() });
   const loaded = rooms.filter(({ roomCode }) => roomCode === room.roomCode);
   assert.deepEqual(loaded.map(({ gameId, matchNumber }) => [gameId, matchNumber]), [[room.gameId, 2]]);
+  service.stop();
+});
+
+test('Atlas keeps the newest secret bid of a Bid war, and a slow old save never undoes it', async () => {
+  const { store, saver, service } = startServer();
+  const host = service.createRoom({ username: 'Archit' });
+  assert.ok(host.ok);
+  const { room } = host;
+  assert.ok(service.joinRoom({ roomCode: room.roomCode, username: 'Rin' }).ok);
+  assert.deepEqual(service.updateSettings(host.session, { mode: 'bid-war', maxPlayers: 2 }), { ok: true });
+  assert.deepEqual(service.startGame(host.session), { ok: true });
+  await saver.saveAll();
+
+  assertThrowaway();
+  const games = mongoose.connection.collection<SavedMatch>('games');
+  const read = async () => {
+    const record = await games.findOne({ _id: room.gameId ?? '' });
+    assert.ok(record?.round);
+    return { record, version: record.version, bid: record.round.sides.find(({ playerId }) => playerId === host.session.playerId)?.bid };
+  };
+  const before = await read();
+  assert.equal(before.bid, 0);
+
+  // The other side could count new versions, so a bid being set doesn't get one.
+  const stepId = room.match?.round?.stepId ?? 0;
+  assert.deepEqual(service.setBid(host.session, { stepId, amount: 37 }), { ok: true });
+  await saver.saveAll();
+  const after = await read();
+  assert.deepEqual([after.version, after.bid], [before.version, 37]);
+
+  // The save from before the bid arrives late.
+  await store.save(before.record);
+  assert.equal((await read()).bid, 37);
+
+  // Locking in gets a new version, as everyone sees it.
+  assert.deepEqual(service.lockChoice(host.session, { stepId, choice: { step: 'bid', amount: 38 } }), { ok: true });
+  await saver.saveAll();
+  const locked = await read();
+  assert.deepEqual([locked.version > after.version, locked.bid], [true, 38]);
+  await store.save(after.record);
+  assert.equal((await read()).bid, 38);
+
+  const rooms = await loadRooms({ store, catalogue, now: Date.now() });
+  const loaded = rooms.find(({ gameId }) => gameId === room.gameId);
+  assert.deepEqual(loaded?.match?.round?.sides.map(({ playerId, bid, isDone }) => [playerId === host.session.playerId, bid, isDone]).sort(), [[false, 0, false], [true, 38, true]]);
   service.stop();
 });
