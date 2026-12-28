@@ -438,6 +438,8 @@ A small per-room queue is still useful for saving. It allows one MongoDB write a
 
 These rules were run as a throwaway model through 60,000 random matches with repeated requests, late timers, disconnects and leaves. No turn took two picks, no attribute was filled twice, and every match ended.
 
+`server/test/rooms/soak.test.ts` does the same with the real rooms, timers and saves, in every mode and with every way to win. It adds wrong requests, second tabs, saves that fail, rematches and restarts at any moment. Every state must fit its strict schema, a refused request may change nothing, and at the end no room, timer or memory may be left. `npm test` plays 90 tables. `SOAK_TABLES=1200` plays over a thousand matches in about a minute.
+
 ### Steps of a Bid war
 
 `completeStep` in `server/src/domain/bidWar.ts` is the only way a step ends, for clicks and timeouts alike. It has no `await`, for the same reason. Each step has a `stepId` that goes up by one with every step, and every request and timer carries the one it was made for.
@@ -1159,9 +1161,10 @@ A wide spread also makes an attribute count for more. In the same simulation, Au
 1. **Database:** `ratings` is excluded from queries unless code asks for it by name.
 2. **Public view:** one function builds `room_state` by copying named fields. It never sends a database document. In a test, Mongoose still printed `ratings` from a loaded document despite `select: false`.
 3. **Outgoing check:** on the server, before sending, a strict Zod schema rejects any `room_state` with an unexpected field.
-4. **Two automated checks** on whole matches:
+4. **Three automated checks** on whole matches:
    - Record every socket message and HTTP reply, and search them for private fields, ratings, weights, pool totals, token hashes and other players' tokens.
-   - Play the same match twice with different ratings and weights. Every message before the results must be the same. This finds a leak with no private number in it, such as a list in order of strength. A Bid war is also played twice with a different face-down character, and twice with different bids: see [What stays on the server](#what-stays-on-the-server).
+   - Play the same match twice with different ratings and weights, in every mode and with every way to win. Every message before the results must be the same. This finds a leak with no private number in it, such as a list in order of strength. A Bid war is also played twice with a different face-down character, and twice with different bids: see [What stays on the server](#what-stays-on-the-server).
+   - In random matches at many tables, no state may name a card that hasn't been dealt, laid open or turned over.
 5. **Repository:** keep the real ratings file out of git and commit a small sample instead. The rating sheet must not be open to anyone with the link.
 6. **Logs:** error messages never include ratings or weights. MongoDB and Mongoose quote saved data in theirs, so for those the log gets only the error's name and code.
 
