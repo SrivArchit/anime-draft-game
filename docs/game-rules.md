@@ -238,6 +238,7 @@ The rest of the game asks the match's mode whenever these differ. Everything els
 | When the match ends | Every player left has a full profile, one player is left (walkover), or nobody (abandoned) | Both teams' builds are full, one team is left (walkover), or nobody (abandoned) | As in Normal in 1 against 1, and as in a Team duel in 2 against 2 | As in a Mega draft |
 | Results | Each player ranked by score | Each team ranked by its build's score | As in Normal in 1 against 1, and as in a Team duel in 2 against 2 | As in a Mega draft |
 | Vote | Yes | No. The results come straight after the last pick. | No | As in a Mega draft |
+| [Luck or skill?](#luck-or-skill) on the results page | How well each player placed their cards, and how lucky the cards were | The same for each team | Only the placing, because players choose their cards | As in a Mega draft |
 | The next match may change to it on the results page | Always | When exactly 4 players are still here | When 2 or 4 players are still here | As in a Mega draft |
 
 "How a player gets a card" has two values: dealt one at a time from a deck, or chosen from open cards. A mode with open cards also says how many lie open, and how long everyone looks at them before the first turn.
@@ -343,6 +344,7 @@ The host chooses how a match is won, in the lobby under the mode, and for a rema
 | Ranks | Highest first: 1, 1, 3 | Most rounds first, then the higher score: 1, 1, 3 | Lowest first: 1, 1, 3 |
 | Best pick | The pick that raised the score most compared with the pool | As in Highest score | The pick that lowered the score most |
 | Weakest pick | The pick that lowered it most | As in Highest score | The pick that raised it most |
+| [Luck or skill?](#luck-or-skill) | The best placing is the highest possible score, and strong cards are lucky | As in Highest score | The best placing is the lowest possible score, and weak cards are lucky |
 | The friends' vote, in a mode that has one | Yes | No. The Clash shows who won. | Yes. It asks for the team that scored lowest. |
 
 - **The score** is worked out the same way in every way of winning. Only the comparison changes.
@@ -777,6 +779,10 @@ The import script prints each anime with its character count. A spelling slip su
   clashRounds: [                     // only with a Clash, in the order they are fought. Otherwise null.
     { attributeKey: "speed", wonBy: ["p_8fK2mQx1Zb"], label: "neg" }   // wonBy is empty when the best rating was shared
   ],
+  luckOrSkill: {                     // as the results page shows it. Null when there is nothing to explain.
+    sides: [{ playerIds: ["p_8fK2mQx1Zb"], placing: 71, luck: "lucky" }],   // luck is null in a Mega draft and a Bid war
+    verdict: "cards-and-placing"
+  },
   clash: {                           // only with a Clash, otherwise null
     round: 3,                        // the round on show, from 0
     phase: "look",                   // look | result
@@ -817,6 +823,7 @@ Older documents lack some fields, and read as follows:
 - **Saved before modes:** no `mode`, `team` or `teamResults`. They read as Normal, with no teams.
 - **Saved before Mega draft:** no `openCards`, `lookEndsAt`, `order` or `suggestedCard`. They read as no open cards, no look, the order their mode gives their seats, and no suggested card. A test loads saved Normal and Team duel matches of that age.
 - **Saved before Bid war:** no `round`, which reads as null.
+- **Saved before "Luck or skill?":** no `luckOrSkill`, which reads as null. The results page then goes without it.
 - **A rematch saved before there was a `lineup`:** it gets the finished match's players who are still in the ranking, in seat order with their teams.
 
 The turn holds the whole character, not only its ID. A Mega draft's open cards are saved as IDs: a taken one keeps its name and picture in its pick. Otherwise, importing characters before a restart could change or remove the one on the table. The time left isn't saved, because a turn restarts with full time after a restart.
@@ -1013,7 +1020,11 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
     winnerIds: [],                   // two or more means a draw, except with teams, where teammates win together
     ranking: [{ playerId, rank, score, bestAttribute, weakestAttribute, roundsWon }],   // with teams, each player has their team's. roundsWon only after a Clash.
     teams: [{ team, playerIds, rank, score, bestAttribute, weakestAttribute, roundsWon }],   // with teams, best first. Otherwise null.
-    rounds: [{ attributeKey, wonBy: [], label }]   // after a Clash, in the order they were fought. Otherwise null.
+    rounds: [{ attributeKey, wonBy: [], label }],   // after a Clash, in the order they were fought. Otherwise null.
+    luckOrSkill: {                   // null when there is nothing to explain, or for a moment until it is known
+      sides: [{ playerIds: [], placing: 71, luck: "lucky" }],   // in the order of the results. luck is null in a Mega draft and a Bid war.
+      verdict                        // cards-and-placing | cards | placing | close
+    }
   },
 
   clash: {                           // only while the Clash runs, otherwise null
@@ -1054,7 +1065,7 @@ If a `room_state` fails the check:
 - The room stays open, and the next valid `room_state` brings every screen up to date. Other rooms are not affected.
 - If it happens while someone creates or joins a room, they get `SERVER_ERROR` and are removed. They never received their token, so their name and seat would otherwise be stuck.
 
-The schema also checks that a match in progress has a turn, in a Mega draft first the look at the cards, or in a Bid war a round, and only one of them, results only after it ends and never with `voting`, an open vote exactly when the status is `voting`, a rematch only after it finished, and a `graceRemainingMs` only for a reconnecting player. Players have a team, and results have `teams`, only with teams: in a Team duel, and in a Mega draft or a Bid war of 2 against 2. Only Normal has a vote. Only a player with a team can want to switch. A Team duel teammate suggests attributes, and a Mega draft teammate suggests one of the open cards. Only a Mega draft has open cards, from the start of the match to its results, and a look, and its turns deal no card. A round shows the bids only after both are locked in, and the face-down character only after the pick. A rematch lists its own mode first, and has `teams` exactly when the next match has teams. The limit is 2 minutes, for a place held on the results page.
+The schema also checks that a match in progress has a turn, in a Mega draft first the look at the cards, or in a Bid war a round, and only one of them, results only after it ends and never with `voting`, an open vote exactly when the status is `voting`, `luckOrSkill` only in a match played to the end, with every side in the order of the results and labels only where cards are dealt, a rematch only after it finished, and a `graceRemainingMs` only for a reconnecting player. Players have a team, and results have `teams`, only with teams: in a Team duel, and in a Mega draft or a Bid war of 2 against 2. Only Normal has a vote. Only a player with a team can want to switch. A Team duel teammate suggests attributes, and a Mega draft teammate suggests one of the open cards. Only a Mega draft has open cards, from the start of the match to its results, and a look, and its turns deal no card. A round shows the bids only after both are locked in, and the face-down character only after the pick. A rematch lists its own mode first, and has `teams` exactly when the next match has teams. The limit is 2 minutes, for a place held on the results page.
 
 ### The side_state payload
 
@@ -1123,6 +1134,40 @@ The server adds up whole numbers only, so equal profiles always produce a true d
 - **Team duel:** each team's build is scored the same way, and its players share the result. See [Team duel](#team-duel).
 - **Best and weakest pick:** the highest and lowest value of (rating − pool average) × weight, the other way round in Lowest score. Ties go to the attribute listed first. An average has decimals, so the server compares (rating × `poolSize` − `poolTotals`) × weight instead. The order is the same, and whole numbers keep ties exact. Both fields are PRIVATE, like ratings.
 
+### Luck or skill?
+
+After a match played to the end, the results page explains the result: how well each side placed its cards, how lucky the cards were, and what put the winner ahead. The rules are in `server/src/domain/luckOrSkill.ts` and `placing.ts`, and the numbers they use are in `luckLabels` and `luckSettings` in `server/src/config/game.ts`.
+
+- **When:** only if every side filled all its slots. Never after a walkover or an abandoned match, and not in a Normal match that somebody left before their last pick.
+- **Placing** is a percentage. For the same 10 cards, 0% is the score that random placing gets on average, and 100% is the best score that was possible. It is a whole number, rounded down, so only the best possible placing gets 100%. Worse than random is 0% too.
+- **Finding the best placing:** 10 cards fit in 10 slots in 3.6 million ways, too many to try. `placing.ts` builds the answer up from smaller ones instead: the best way to fill a set of slots follows from the best ways to fill the sets with one slot less. 10 slots have only 1,024 sets, so it takes less than 0.1 ms. This is called dynamic programming. Tests compare it with trying every order.
+- **Luck** is only a label. The server compares the side's cards, at their best placing, with 2,000 random sets of cards. Those come from the same choice of anime and are dealt as in a match with as many sides, so with few characters a set can have the same one twice, as in a real match.
+
+  | Cards | Label |
+  | --- | --- |
+  | Among the unluckiest 10% | Very unlucky |
+  | The next 20% | Unlucky |
+  | The middle 40% | Average cards |
+  | The next 20% | Lucky |
+  | Among the luckiest 10% | Very lucky |
+
+- **No luck where players choose:** a Mega draft and a Bid war show only the placing, and the sentence says "picked stronger cards".
+- **The sentence** compares the winner with second place, or with everyone who shares it. The server sends `verdict`, and the page makes the sentence, because "you" is somebody else on every page.
+
+  | `verdict` | When | For example |
+  | --- | --- | --- |
+  | `cards-and-placing` | The winner's cards were better, and so was their percentage | "You beat Kabir with better cards and better placing." |
+  | `cards` | Only the cards were better | "You beat Kabir with better cards, not better placing." |
+  | `placing` | The cards were not better, but the placing was | "You beat Kabir with better placing, not better cards." |
+  | `close` | A draw, less than half a point between the two scores, or a winner with neither better cards nor better placing | "Too close to call." |
+
+  That last case is rare, because the score comes from those two. It needs cards that are better on average, but not at their best placing: less than 1 match in 100 between normal players. After a Clash it is more common, because the rounds decide there. If the winner won more rounds, the page then says "Cards and placing didn’t decide this one. The rounds did."
+- **Lowest score turns it around:** the best placing is the one with the lowest score, and weak cards are the lucky ones. The sentence then says "weaker cards".
+- **It never holds up a match.** 2,000 sets take about 0.15 seconds, and no other match may wait that long. So the server works them out 6 at a time, about half a millisecond, and answers everyone in between. It starts when the match starts. The server keeps the sets for the next matches with the same anime, the same number of sides and the same way of scoring, for the last 200 such combinations. If a match ends before its sets are ready, the results show at once and this part is added a moment later. The code is in `server/src/rooms/luckTable.ts`.
+- **What leaves the server:** the percentages, the labels and `verdict`, and like the rest of the results never during the vote or the Clash. The best possible score and the strength of the cards are PRIVATE. They are never sent, saved or logged.
+- **Saved** with the match as `luckOrSkill`, so a restart shows the same. If a character was removed or has new ratings since it was picked, which takes a restart in the middle of the match, that match has none.
+- **A mistake in this part** is logged and costs only this part. The results always show.
+
 ### This feels wrong
 
 On the results page, a player can flag any pick on any team as "Should be better" or "Should be worse".
@@ -1162,13 +1207,15 @@ A wide spread also makes an attribute count for more. In the same simulation, Au
 2. **Public view:** one function builds `room_state` by copying named fields. It never sends a database document. In a test, Mongoose still printed `ratings` from a loaded document despite `select: false`.
 3. **Outgoing check:** on the server, before sending, a strict Zod schema rejects any `room_state` with an unexpected field.
 4. **Three automated checks** on whole matches:
-   - Record every socket message and HTTP reply, and search them for private fields, ratings, weights, pool totals, token hashes and other players' tokens.
+   - Record every socket message and HTTP reply, and search them for private fields, ratings, weights, pool totals, token hashes, other players' tokens, and any other number made from ratings that isn't a final score, such as the best possible one.
    - Play the same match twice with different ratings and weights, in every mode and with every way to win. Every message before the results must be the same. This finds a leak with no private number in it, such as a list in order of strength. A Bid war is also played twice with a different face-down character, and twice with different bids: see [What stays on the server](#what-stays-on-the-server).
    - In random matches at many tables, no state may name a card that hasn't been dealt, laid open or turned over.
 5. **Repository:** keep the real ratings file out of git and commit a small sample instead. The rating sheet must not be open to anyone with the link.
 6. **Logs:** error messages never include ratings or weights. MongoDB and Mongoose quote saved data in theirs, so for those the log gets only the error's name and code.
 
 Final scores still leak a little, even with hidden weights. With a 15-character pool, a script playing itself could work out how characters compare in each attribute in about 75 matches. The room limit stretches that to roughly 40 minutes, so treat ratings as hidden from normal players, not as a true secret.
+
+"Luck or skill?" says a little more than the score alone, because a percentage also depends on what the cards would have brought in other slots. So a script may need fewer matches than that. To keep it small, players get only whole percentages and one of five labels, and only once a match is over.
 
 Analyze Game in Version 2.0 should be a separate endpoint with its own view function. It should only answer for finished matches, and only to their players.
 
