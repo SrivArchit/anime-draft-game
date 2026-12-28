@@ -190,7 +190,7 @@ export function createRoomService(options: RoomServiceOptions) {
     if (room.match && !rematch) return refuse('GAME_ALREADY_STARTED');
 
     const current = rematch?.settings ?? room.settings;
-    const settings = rematch ? checkRematchSettings(rematch, changes) : checkSettings(current, changes, room.players.length);
+    const settings = rematch ? checkRematchSettings(room, rematch, changes) : checkSettings(current, changes, room.players.length);
     if (!settings) return refuse('INVALID_SETTINGS');
     const mode = modeOf(settings.mode);
     // A new mode, or a Mega draft that becomes 2 against 2 or 1 against 1, makes the teams again.
@@ -238,16 +238,18 @@ export function createRoomService(options: RoomServiceOptions) {
    * must fit the players still here (see rematchModes). A mode that needs every seat filled
    * gets as many seats as there are players here, when the host chooses it, and the host can
    * set that number again later, such as a Mega draft of 2 against 2 with only 2 left.
-   * Every other mode keeps the seat count as it was.
+   * Every other mode has the seats of the match just played.
    */
-  function checkRematchSettings(rematch: Rematch, changes: UpdateLobbySettings): RoomSettings | null {
+  function checkRematchSettings(room: Room, rematch: Rematch, changes: UpdateLobbySettings): RoomSettings | null {
     const here = rematch.lineup.length;
     const mode = findMode(changes.mode ?? rematch.settings.mode);
     if (!mode) return null;
     if (changes.maxPlayers !== undefined && (!mode.fillsEverySeat || changes.maxPlayers !== here)) return null;
     const isNewMode = mode.key !== rematch.settings.mode;
-    const maxPlayers = changes.maxPlayers ?? (isNewMode && mode.fillsEverySeat ? here : undefined);
-    const settings = checkSettings(rematch.settings, maxPlayers === undefined ? changes : { ...changes, maxPlayers }, here);
+    const seats = !mode.fillsEverySeat ? room.settings.maxPlayers : isNewMode ? here : rematch.settings.maxPlayers;
+    // Not checked against the players here: someone may have come back since the host made it
+    // 1 against 1. Then only the start needs the right number, and the host can still change the rest.
+    const settings = checkSettings(rematch.settings, { ...changes, maxPlayers: changes.maxPlayers ?? seats }, 0);
     if (!settings || !rematchModes(rematch.settings.mode, here).includes(settings.mode)) return null;
     return settings;
   }

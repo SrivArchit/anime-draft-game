@@ -359,6 +359,33 @@ test('on the results page, the host can make a 2 against 2 into 1 against 1 when
   assert.deepEqual(room.match?.players.map(({ team }) => team), [null, null]);
 });
 
+test('someone who comes back to a next match made for two doesn’t lock the host out of its settings', () => {
+  const { service, clock, makeDraft, as, startAndLook, playToTheEnd, modes, lineup, readyAll } = setUp();
+  const room = makeDraft('Archit', 'Rin', 'Kabir', 'Mei');
+  startAndLook(room);
+  playToTheEnd(room);
+  for (const name of ['Kabir', 'Mei']) service.dropPlayer(as(name));
+  clock.advance(timing.resultsSeatMs);
+  assert.deepEqual(service.updateSettings(as('Archit'), { maxPlayers: 2 }), accepted);
+  assert.ok(service.reconnect(as('Kabir')).ok);
+  assert.deepEqual(lineup(room), ['Archit -', 'Rin -', 'Kabir -']);
+
+  // Three are here now, for two seats. That says nothing about the turns, the anime or how to win.
+  for (const change of [{ turnSeconds: 10 }, { howToWin: 'clash' }, { animeCategories: ['naruto', 'bleach'] }]) {
+    assert.deepEqual(service.updateSettings(as('Archit'), change), accepted, JSON.stringify(change));
+  }
+  assert.deepEqual(room.rematch?.settings, { mode: 'mega-draft', howToWin: 'clash', maxPlayers: 2, turnSeconds: 10, animeCategories: ['bleach', 'naruto'] });
+  assert.deepEqual(service.updateSettings(as('Archit'), { maxPlayers: 3 }), refused('INVALID_SETTINGS'));
+
+  // The page offers Normal, and Normal has a seat for each of them.
+  assert.deepEqual(modes(room), ['mega-draft', 'normal']);
+  assert.deepEqual(service.updateSettings(as('Archit'), { mode: 'normal' }), accepted);
+  assert.equal(room.rematch?.settings.maxPlayers, 4, 'the seats of the match just played');
+  readyAll('Archit', 'Rin', 'Kabir');
+  assert.deepEqual(service.startRematch(as('Archit')), accepted);
+  assert.equal(room.match?.players.length, 3);
+});
+
 test('a Normal rematch can become a Mega draft with 2 or 4 players here, with 20-second turns', () => {
   const { service, clock, makeRoom, as, modes, lineup, readyAll } = setUp();
   const room = makeRoom('Archit', 'Rin', 'Kabir');
