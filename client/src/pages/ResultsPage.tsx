@@ -89,7 +89,9 @@ export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = fa
 
   return (
     <div
-      className="absolute inset-x-0 top-0 grid min-h-svh grid-cols-[minmax(0,1fr)] grid-rows-[minmax(12px,1fr)_auto_minmax(236px,44svh)_48px] gap-y-2 p-3 pt-0 max-tablet:[@media(height<720px)]:grid-rows-[minmax(12px,1fr)_auto_minmax(236px,35svh)_48px] tablet:grid-rows-[minmax(28px,1fr)_auto_minmax(300px,44svh)_48px] tablet:gap-y-5 tablet:p-6 tablet:pt-0 desktop:min-h-[max(100svh,600px)] desktop:grid-rows-[auto_minmax(250px,1fr)_minmax(48px,auto)] desktop:gap-y-3 desktop:px-10 desktop:pt-[26px] desktop:pb-[22px]"
+      // On phones and tablets the cards take 44% of the height, or what the tallest panel leaves
+      // over if that is less. 440px and 556px are everything but the cards.
+      className="absolute inset-x-0 top-0 grid min-h-svh grid-cols-[minmax(0,1fr)] grid-rows-[minmax(12px,1fr)_auto_minmax(236px,min(44svh,100svh-440px))_48px] gap-y-2 p-3 pt-0 tablet:grid-rows-[minmax(28px,1fr)_auto_minmax(300px,min(44svh,100svh-556px))_48px] tablet:gap-y-5 tablet:p-6 tablet:pt-0 desktop:min-h-[max(100svh,600px)] desktop:grid-rows-[auto_minmax(250px,1fr)_minmax(48px,auto)] desktop:gap-y-3 desktop:px-10 desktop:pt-[26px] desktop:pb-[22px]"
     >
       <div className="row-start-2 desktop:row-start-1 desktop:flex desktop:gap-6">
         <div className="punched bg-card px-4 pt-7 pb-3 max-tablet:[@media(height<720px)]:pb-2 tablet:px-8 tablet:pt-10 tablet:pb-5 desktop:w-[clamp(560px,47vw,760px)] desktop:shrink-0">

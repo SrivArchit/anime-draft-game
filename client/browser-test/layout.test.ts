@@ -617,7 +617,8 @@ const findLuckProblems = (page: Page, sideCount: number) =>
     const problems: string[] = [];
     const isLaptop = innerWidth >= 1024;
     const panel = document.querySelector('aside[aria-labelledby="luck-title"]');
-    const link = [...document.querySelectorAll('button')].find(({ textContent }) => textContent === 'Luck or skill?');
+    const linkCalled = (name: string) => [...document.querySelectorAll('button')].find(({ textContent }) => textContent === name);
+    const link = linkCalled('Luck or skill?');
     if (Boolean(panel) !== isLaptop || Boolean(link) === isLaptop) return [`panel: ${Boolean(panel)}, link: ${Boolean(link)}`];
 
     if (panel) {
@@ -630,14 +631,18 @@ const findLuckProblems = (page: Page, sideCount: number) =>
         if (width > 0 && left < box.right && top < box.bottom) problems.push('it is under a button at the top right');
       }
     }
-    if (link) {
-      // A finger hits it anywhere in 44px, though the line is only as tall as its text.
-      const { left, right, top, bottom } = link.getBoundingClientRect();
-      for (const away of [-21, 21]) {
-        if (document.elementFromPoint((left + right) / 2, (top + bottom) / 2 + away) !== link) problems.push(`a tap ${away}px away from its middle misses it`);
-      }
-      link.click();
+    // A finger hits a link inside a line of text in all of its 44px, though the line is only as
+    // tall as its text. Nothing may cover a part of that.
+    for (const inline of ['Luck or skill?', 'See the rounds', 'Change'].map(linkCalled)) {
+      if (!inline) continue;
+      inline.scrollIntoView({ block: 'center' }); // in a low window it can be at the lower edge
+      const { left, right, top, bottom } = inline.getBoundingClientRect();
+      let tall = 0;
+      for (let y = top - 44; y < bottom + 44; y += 1) if (document.elementFromPoint((left + right) / 2, y) === inline) tall += 1;
+      if (tall < 43) problems.push(`"${inline.textContent}" takes a tap in only ${tall}px`);
     }
+    scrollTo(0, 0);
+    link?.click();
 
     const place = panel ?? document.querySelector('dialog[open]');
     if (!place) return [...problems, 'the link opened nothing'];
@@ -658,13 +663,25 @@ const findLuckProblems = (page: Page, sideCount: number) =>
     return [...new Set(problems)];
   }, sideCount);
 
-const scrollOf = (page: Page) => page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+/**
+ * The results fit phones from 390 x 664, tablets from 620 x 860 and laptops from 1024 x 730.
+ * A smaller window may scroll down. None scrolls sideways.
+ */
+async function checkScroll(page: Page, where: string): Promise<void> {
+  const { width, height, down, sideways } = await page.evaluate(() => {
+    const { scrollHeight, scrollWidth } = document.documentElement;
+    return { width: innerWidth, height: innerHeight, down: scrollHeight - innerHeight, sideways: scrollWidth - innerWidth };
+  });
+  const lowest = width < 620 ? 664 : width < 1024 ? 860 : 730;
+  if (width >= 390 && height >= lowest) assert.equal(down, 0, `${where} scrolls down`);
+  assert.equal(sideways, 0, `${where} scrolls sideways`);
+}
 
-test('"Luck or skill?" fits beside the scores or in its window, and never makes the page scroll, also when it comes a moment late', longLimit, async () => {
+test('"Luck or skill?" fits beside the scores or in its window, and the results only scroll in a low window, also when it comes a moment late', longLimit, async () => {
   const sizes = [
-    ...[[360, 640], [390, 664], [390, 844], [430, 932]],
-    ...[[620, 900], [768, 1024], [820, 1180], [1023, 768]],
-    ...[[1024, 768], [1280, 720], [1280, 800], [1366, 650], [1528, 732], [1920, 1080]],
+    ...[[360, 640], [390, 664], [390, 720], [412, 732], [430, 740], [390, 786], [390, 844], [430, 932]],
+    ...[[620, 860], [768, 954], [768, 1024], [820, 1180], [1023, 768]],
+    ...[[1024, 768], [1280, 730], [1280, 800], [1366, 650], [1528, 732], [1920, 1080]],
   ] as [number, number][];
   const screens = [
     ...['results-luck', 'results-luck-long-name', 'results-luck-lowest', 'results-luck-all-ready', 'results-luck-left', 'results-draw', 'results-two-players'],
@@ -682,23 +699,19 @@ test('"Luck or skill?" fits beside the scores or in its window, and never makes 
     // The server can send the results a moment before it knows how lucky the cards were.
     io.emit('room_state', { ...state, version: state.version + 1, results: { ...results, luckOrSkill: null } });
     await until('the results without it', async () => (await places.count()) === 0);
-    const before: number[] = [];
     for (const [width, height] of sizes) {
       await resize(page, width, height);
       assert.equal(await button(page, 'Luck or skill?').count(), 0);
-      before.push(await scrollOf(page));
+      await checkScroll(page, `${screen} at ${width} x ${height}, before it comes,`);
     }
 
     io.emit('room_state', { ...state, version: state.version + 2 });
     await until('the explanation', async () => (await places.count()) === explained.sides.length);
-    for (const [index, [width, height]] of sizes.entries()) {
+    for (const [width, height] of sizes) {
       await resize(page, width, height);
       const where = `${screen} at ${width} x ${height}`;
       assert.deepEqual(await findLuckProblems(page, explained.sides.length), [], where);
-      const scroll = await scrollOf(page);
-      // From 390 x 664 up, a page that fitted must still fit. The smallest phone may scroll.
-      if (width >= 390) assert.ok(scroll <= Math.max(0, before[index]!), `${where} scrolls by ${scroll}px, and by ${before[index]}px without it`);
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, `${where} scrolls sideways`);
+      await checkScroll(page, where);
     }
     await page.context().close();
   }
