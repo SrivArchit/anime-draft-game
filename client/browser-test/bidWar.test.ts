@@ -20,6 +20,7 @@ const home = `http://localhost:${await startPage(gamePort)}`;
 const { openWindow, problems } = await startChrome();
 const limit = { timeout: 300_000 };
 const rounds = attributes.length;
+const leftoverHint = 'Leftover coins are worth nothing.';
 
 afterEach(() => assert.deepEqual(problems.splice(0), [], 'the browser console has errors'));
 
@@ -110,7 +111,7 @@ test('1 against 1 on a laptop and a phone: secret bids, a refresh while bidding,
 
   // The lobby: one short line about the mode, 15-second turns, and at least 30 characters.
   await archit.getByRole('radio', { name: 'Bid war' }).click();
-  for (const page of pages) await sees(page, 'Bid in secret for the first pick. 1 against 1 or 2 against 2.');
+  for (const page of pages) await sees(page, 'Bid in secret for the first pick.');
   await sees(setting(kabir, 'Turn time'), /^15 seconds$/);
   await archit.getByRole('radio', { name: '1 against 1' }).click();
   await sees(setting(kabir, 'Players'), /^1 against 1$/);
@@ -130,6 +131,7 @@ test('1 against 1 on a laptop and a phone: secret bids, a refresh while bidding,
     assert.equal(await pictures(page, 'open'), 1);
     assert.equal(await pictures(page, 'face-down'), 0, 'the face-down picture must not load');
     await sees(coinsOf(page, 'You'), '100');
+    await sees(page, leftoverHint);
   }
   // The buttons add up, and stop at what you have.
   await button(archit, '+5').click();
@@ -173,7 +175,11 @@ test('1 against 1 on a laptop and a phone: secret bids, a refresh while bidding,
   await waitForPicks(pages, 2);
 
   // Round 2: equal bids, so a coin flip. Archit has 40 left and Kabir 100.
-  for (const page of pages) await bid(page, 30);
+  for (const page of pages) {
+    await heading(page, 'Set your bid').waitFor();
+    assert.equal(await page.getByText(leftoverHint).count(), 0, 'only the first and the last round say it');
+    await bid(page, 30);
+  }
   await sees(bidsOf(kabir), /^Equal bids\. .* won the coin flip/);
   const first = await Promise.any(pages.map((page) => heading(page, 'You pick first').waitFor().then(() => page)));
   await take(first, 'open');
@@ -206,6 +212,8 @@ test('1 against 1 on a laptop and a phone: secret bids, a refresh while bidding,
     for (const page of pages) await place(page);
     await waitForPicks(pages, 2 * round);
   }
+  await sees(other, leftoverHint);
+  assert.equal(await winner.getByText(leftoverHint).count(), 0, 'a side without coins has none left over');
   await bid(other, 1);
   await take(other, 'open');
   for (const page of pages) await heading(page, /The last cards|win|draw/).waitFor();

@@ -30,6 +30,10 @@ export function BidPanel({ state, round, myId, secret, nextFocus }: BidPanelProp
         <SideBox state={state} round={round} myId={myId} side={mine} lockedBid={round.step === 'bid' && mine.isDone ? (secret?.bid ?? null) : mine.bid} />
         <SideBox state={state} round={round} myId={myId} side={other} lockedBid={other.bid} />
       </div>
+      {/* New players don't know this, and in the last round it matters most. It has no room in the status line of a phone. */}
+      {round.step === 'bid' && mine.coins > 0 && (round.number === 1 || round.number === round.roundCount) && (
+        <p className="m-0 px-1 text-[14px] leading-tight short:text-[13px] [@media(width>=620px)_and_(500px<=height<560px)]:-my-1.5">Leftover coins are worth nothing.</p>
+      )}
       {canSet ? (
         // The key starts every bid at the server's amount, also when a teammate takes over.
         <BidControls key={`${round.stepId} ${mine.playerId}`} round={round} side={mine} secret={secret} myId={myId} isMyRound={isMyRound} nextFocus={nextFocus} />

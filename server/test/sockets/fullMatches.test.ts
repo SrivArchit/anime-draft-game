@@ -86,7 +86,7 @@ async function visitAll({ visit }: World, current: CharacterCatalogue = catalogu
       {
         key: 'bid-war',
         name: 'Bid war',
-        description: 'Bid in secret for the first pick. 1 against 1 or 2 against 2.',
+        description: 'Bid in secret for the first pick.',
         seats: [2, 4],
         fillsEverySeat: true,
         minPlayers: 2,

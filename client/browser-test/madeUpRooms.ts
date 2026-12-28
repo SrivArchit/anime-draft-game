@@ -740,6 +740,7 @@ export function makeScreens(count: number): Screen[] {
     { name: 'lobby-bid-few-anime', myId: me, state: { ...bidRoom, settings: { ...bidSettings, animeCategories: ['naruto'] } } },
     bidScreen('bid-set', bidding(bidRoom, 'bid'), { bid: 23 }, { everyCount: true }),
     bidScreen('bid-first-round', bidding(bidRoom, 'bid', { number: 1, hint: null, mine: { coins: 100 }, other: { coins: 100 } })),
+    bidScreen('bid-last-round', bidding(bidRoom, 'bid', { number: count, mine: { coins: 14 }, other: { coins: 3 } }), { bid: 4 }),
     bidScreen('bid-other-locked', bidding(bidRoom, 'bid', { hint: null, remainingMs: 2_400, other: { isDone: true } }), { bid: 23 }),
     bidScreen('bid-locked', bidding(bidRoom, 'bid', { mine: { isDone: true } }), { bid: 23 }),
     bidScreen('bid-no-coins', bidding(bidRoom, 'bid', { mine: { coins: 0, isDone: true } })),

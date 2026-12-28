@@ -224,7 +224,7 @@ The rest of the game asks the match's mode whenever these differ. Everything els
 
 | Rule | Normal | Team duel | Mega draft | Bid war |
 | --- | --- | --- | --- | --- |
-| Name and description in the lobby | "2 to 4 players. Each builds their own character." | "2 against 2. Each team builds one character, and teammates take turns." | "30 cards lie open. 1 against 1 or 2 against 2." | "Bid in secret for the first pick. 1 against 1 or 2 against 2." |
+| Name and description in the lobby | "2 to 4 players. Each builds their own character." | "2 against 2. Each team builds one character, and teammates take turns." | "30 cards lie open. 1 against 1 or 2 against 2." | "Bid in secret for the first pick." |
 | Seats | The host chooses 2, 3 or 4 | Always 4 | The host chooses 1 against 1 (2 seats) or 2 against 2 (4 seats), never 3 | As in a Mega draft |
 | Players a match needs | At least 2 connected | Exactly 4 connected, 2 on each team | Every seat filled by a connected player, 2 on each team in 2 against 2 | As in a Mega draft |
 | Characters a match needs | 10 in the chosen anime | 10 | 30 | 30 |
@@ -285,7 +285,7 @@ In every round two cards appear, one open and one face-down. Both sides bid coin
 
 - **The lobby and starting:** as in a Mega draft: 1 against 1 or 2 against 2, never 3, every seat filled, and at least 30 characters in the chosen anime. Choosing it sets 15-second turns, which is the time for each step of a round. The host can change that.
 - **Rounds:** one per attribute, so 8 to 10. Each deals two characters from the deck, so 10 rounds show 20 different ones.
-- **Coins:** each side starts with 100 (`bidWarSettings` in `server/src/config/game.ts`). Everyone sees both sides' coins. Coins left at the end are worth nothing.
+- **Coins:** each side starts with 100 (`bidWarSettings` in `server/src/config/game.ts`). Everyone sees both sides' coins. Coins left at the end are worth nothing, and the page says so in the bidding of the first and the last round.
 
 Each round has three steps, and each step has the full turn time:
 
