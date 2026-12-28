@@ -221,11 +221,12 @@ export function makeScreens(count: number): Screen[] {
     }));
     const state = { endReason: 'completed' as const, winnerIds: [me], ranking, teams: null, rounds: null, luckOrSkill: null, ...changes };
     const isAbandoned = state.endReason === 'abandoned';
-    // Only a match played to the end is explained.
-    const sides = state.ranking.map(({ playerId }) => [playerId]);
+    // Only a match played to the end is explained, and only for those who finished.
+    const finishers = state.ranking.filter(({ score }) => score !== null).map(({ playerId }) => playerId);
+    const sides = finishers.map((playerId) => [playerId]);
     const luckOrSkill = state.endReason === 'completed' ? (state.luckOrSkill ?? explain(sides, state.winnerIds.length > 1 ? 'draw' : 'both')) : null;
     // Only a match played to the end has a vote.
-    const counts = players.map(({ playerId }, index) => ({ playerId, votes: [2, 1, 1, 0][index] ?? 0 }));
+    const counts = players.filter(({ playerId }) => finishers.includes(playerId)).map(({ playerId }, index) => ({ playerId, votes: [2, 1, 1, 0][index] ?? 0 }));
     return {
       ...base,
       status: isAbandoned ? 'abandoned' : 'finished',
@@ -672,6 +673,17 @@ export function makeScreens(count: number): Screen[] {
     { name: 'results-luck-lowest', myId: me, state: lowestResults, then: 'open luck or skill' },
     // The most text a phone's panel can get: the host changes the next match, and everyone is ready.
     { name: 'results-luck-all-ready', myId: me, state: { ...lowestResults, rematch: { ...lowestResults.rematch!, readyIds: [me, kabir, long, mei] } }, then: 'open luck or skill' },
+    {
+      // Mei left a Normal match early, so only the other three are compared.
+      name: 'results-luck-left',
+      myId: me,
+      state: {
+        ...results({ ranking: rankFrom(me).map((entry) => (entry.playerId === mei ? { playerId: mei, rank: null, ...noScore } : entry)) }),
+        players: players.map((player) => (player.playerId === mei ? { ...player, status: 'forfeited', connection: 'offline' } : player)),
+        selections: picks(count).filter(({ playerId, turnId }) => playerId !== mei || turnId <= 12),
+      },
+      then: 'open luck or skill',
+    },
     { name: 'results-luck-team', myId: long, state: duelResults(), then: 'open luck or skill' },
     { name: 'results-luck-mega', myId: me, state: megaTeamResults(), then: 'open luck or skill' },
     { name: 'results-luck-bid', myId: kabir, state: bidResults, then: 'open luck or skill' },

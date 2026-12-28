@@ -89,14 +89,16 @@ test('in random matches of every mode and way to win, the numbers and the senten
         assert.ok(results, where);
         const explanation = explainMatch(match);
 
-        const hasEmptySlots = results.teams === null && results.ranking.some(({ rank }) => rank === null);
-        if (results.endReason !== 'completed' || hasEmptySlots) {
+        if (results.endReason !== 'completed') {
           assert.equal(explanation, null, where);
-          count(results.endReason === 'completed' ? 'someone left early' : results.endReason);
+          count(results.endReason);
           continue;
         }
 
-        const entries = results.teams ?? results.ranking.map((entry) => ({ ...entry, playerIds: [entry.playerId] }));
+        // In a mode without teams, a player who left early has no score, and isn't compared.
+        const finishers = results.ranking.filter(({ score }) => score !== null);
+        if (results.teams === null && finishers.length < results.ranking.length) count('someone left early');
+        const entries = results.teams ?? finishers.map((entry) => ({ ...entry, playerIds: [entry.playerId] }));
         const isLowest = howToWin === 'lowest-score';
         const expected = entries.map(({ playerIds, score, rank }) => {
           assert.ok(score !== null);
@@ -150,23 +152,32 @@ test('in random matches of every mode and way to win, the numbers and the senten
 
 // --- When there is nothing to explain -------------------------------------------
 
-test('there is no explanation after a walkover, or when a side has empty slots', () => {
+test('there is no explanation after a walkover, or before the end', () => {
   const builds: Record<string, Build> = { a: flat(80), b: flat(60) };
   const walkover = finishedMatch(builds);
   walkover.results = modeOf('normal').buildResults(walkover, 'walkover');
   assert.equal(explainMatch(walkover), null);
 
-  // c left early in a match of three, so c has empty slots, though a and b finished.
-  const ids = ['a', 'b', 'c'];
-  assert.equal(explainMatch(finishedMatch(builds, { ids, forfeited: ['c'] })), null);
-
-  // In a team, the teammate filled every slot, so nothing is empty.
-  const team = finishedMatch({ a: flat(80), c: flat(60) }, { mode: 'team-duel', ids: ['a', 'b', 'c', 'd'], forfeited: ['b'] });
-  assert.deepEqual(placingsOf(team), ['a+b 100%', 'c+d 100%']);
-
   const unfinished = finishedMatch(builds);
   unfinished.results = null;
   assert.equal(explainMatch(unfinished), null);
+});
+
+test('a player who left a Normal match early is left out, and those who finished are compared', () => {
+  // c would have been second, but left. So a is compared with b.
+  const builds: Record<string, Build> = { a: [fighter, runner, thinker], b: [fighter, thinker, runner], c: flat(85) };
+  const ids = ['a', 'b', 'c'];
+  assert.deepEqual([placingsOf(finishedMatch(builds, { ids })), verdictOf(finishedMatch(builds, { ids }))], [['a 100%', 'c 100%', 'b 25%'], 'cards']);
+  const match = finishedMatch(builds, { ids, forfeited: ['c'] });
+  match.selections = match.selections.filter(({ playerId, attributeKey }) => playerId !== 'c' || attributeKey === 'speed');
+  assert.deepEqual([placingsOf(match), verdictOf(match)], [['a 100%', 'b 25%'], 'placing']);
+
+  // Someone who left with every slot filled has no score either.
+  assert.deepEqual(placingsOf(finishedMatch(builds, { ids, forfeited: ['c'] })), ['a 100%', 'b 25%']);
+
+  // In a team, the teammate filled every slot, so the team is compared as usual.
+  const team = finishedMatch({ a: flat(80), c: flat(60) }, { mode: 'team-duel', ids: ['a', 'b', 'c', 'd'], forfeited: ['b'] });
+  assert.deepEqual(placingsOf(team), ['a+b 100%', 'c+d 100%']);
 });
 
 test('there is no explanation when a restart brought other ratings or took a character out', () => {

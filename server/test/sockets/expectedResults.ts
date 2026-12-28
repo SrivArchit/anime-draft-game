@@ -129,8 +129,8 @@ export function expectResults(match: FinishedMatch): MatchResults {
     ranking: [...ranking, ...forfeitedIds.map((playerId) => withoutScore(playerId, null))],
     teams: null,
     rounds: null,
-    // Someone who left early has empty slots, and then there is nothing to compare.
-    luckOrSkill: forfeitedIds.length > 0 ? null : expectLuckOrSkill(finished),
+    // Only those who finished are compared.
+    luckOrSkill: expectLuckOrSkill(finished),
   };
 }
 

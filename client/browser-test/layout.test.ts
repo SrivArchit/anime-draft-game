@@ -667,7 +667,7 @@ test('"Luck or skill?" fits beside the scores or in its window, and never makes 
     ...[[1024, 768], [1280, 720], [1280, 800], [1366, 650], [1528, 732], [1920, 1080]],
   ] as [number, number][];
   const screens = [
-    ...['results-luck', 'results-luck-long-name', 'results-luck-lowest', 'results-luck-all-ready', 'results-draw', 'results-two-players'],
+    ...['results-luck', 'results-luck-long-name', 'results-luck-lowest', 'results-luck-all-ready', 'results-luck-left', 'results-draw', 'results-two-players'],
     ...['results-luck-team', 'results-team-draw', 'results-team-switch', 'results-luck-mega', 'results-luck-bid'],
     ...['results-clash', 'results-clash-team', 'results-luck-rounds'],
   ];

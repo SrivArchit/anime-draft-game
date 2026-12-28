@@ -1022,7 +1022,7 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
     teams: [{ team, playerIds, rank, score, bestAttribute, weakestAttribute, roundsWon }],   // with teams, best first. Otherwise null.
     rounds: [{ attributeKey, wonBy: [], label }],   // after a Clash, in the order they were fought. Otherwise null.
     luckOrSkill: {                   // null when there is nothing to explain, or for a moment until it is known
-      sides: [{ playerIds: [], placing: 71, luck: "lucky" }],   // in the order of the results. luck is null in a Mega draft and a Bid war.
+      sides: [{ playerIds: [], placing: 71, luck: "lucky" }],   // everyone who finished, in the order of the results. luck is null in a Mega draft and a Bid war.
       verdict                        // cards-and-placing | cards | placing | close
     }
   },
@@ -1065,7 +1065,7 @@ If a `room_state` fails the check:
 - The room stays open, and the next valid `room_state` brings every screen up to date. Other rooms are not affected.
 - If it happens while someone creates or joins a room, they get `SERVER_ERROR` and are removed. They never received their token, so their name and seat would otherwise be stuck.
 
-The schema also checks that a match in progress has a turn, in a Mega draft first the look at the cards, or in a Bid war a round, and only one of them, results only after it ends and never with `voting`, an open vote exactly when the status is `voting`, `luckOrSkill` only in a match played to the end, with every side in the order of the results and labels only where cards are dealt, a rematch only after it finished, and a `graceRemainingMs` only for a reconnecting player. Players have a team, and results have `teams`, only with teams: in a Team duel, and in a Mega draft or a Bid war of 2 against 2. Only Normal has a vote. Only a player with a team can want to switch. A Team duel teammate suggests attributes, and a Mega draft teammate suggests one of the open cards. Only a Mega draft has open cards, from the start of the match to its results, and a look, and its turns deal no card. A round shows the bids only after both are locked in, and the face-down character only after the pick. A rematch lists its own mode first, and has `teams` exactly when the next match has teams. The limit is 2 minutes, for a place held on the results page.
+The schema also checks that a match in progress has a turn, in a Mega draft first the look at the cards, or in a Bid war a round, and only one of them, results only after it ends and never with `voting`, an open vote exactly when the status is `voting`, `luckOrSkill` only in a match played to the end, with everyone who finished in the order of the results and labels only where cards are dealt, a rematch only after it finished, and a `graceRemainingMs` only for a reconnecting player. Players have a team, and results have `teams`, only with teams: in a Team duel, and in a Mega draft or a Bid war of 2 against 2. Only Normal has a vote. Only a player with a team can want to switch. A Team duel teammate suggests attributes, and a Mega draft teammate suggests one of the open cards. Only a Mega draft has open cards, from the start of the match to its results, and a look, and its turns deal no card. A round shows the bids only after both are locked in, and the face-down character only after the pick. A rematch lists its own mode first, and has `teams` exactly when the next match has teams. The limit is 2 minutes, for a place held on the results page.
 
 ### The side_state payload
 
@@ -1138,7 +1138,7 @@ The server adds up whole numbers only, so equal profiles always produce a true d
 
 After a match played to the end, the results page explains the result: how well each side placed its cards, how lucky the cards were, and what put the winner ahead. The rules are in `server/src/domain/luckOrSkill.ts` and `placing.ts`, and the numbers they use are in `luckLabels` and `luckSettings` in `server/src/config/game.ts`.
 
-- **When:** only if every side filled all its slots. Never after a walkover or an abandoned match, and not in a Normal match that somebody left before their last pick.
+- **When:** after a match played to the end, never after a walkover or an abandoned match. If somebody left a Normal match early, the players who finished are compared with each other, and the one who left isn't in it.
 - **Placing** is a percentage. For the same 10 cards, 0% is the score that random placing gets on average, and 100% is the best score that was possible. It is a whole number, rounded down, so only the best possible placing gets 100%. Worse than random is 0% too.
 - **Finding the best placing:** 10 cards fit in 10 slots in 3.6 million ways, too many to try. `placing.ts` builds the answer up from smaller ones instead: the best way to fill a set of slots follows from the best ways to fill the sets with one slot less. 10 slots have only 1,024 sets, so it takes less than 0.1 ms. This is called dynamic programming. Tests compare it with trying every order.
 - **Luck** is only a label. The server compares the side's cards, at their best placing, with 2,000 random sets of cards. Those come from the same choice of anime and are dealt as in a match with as many sides, so with few characters a set can have the same one twice, as in a real match.

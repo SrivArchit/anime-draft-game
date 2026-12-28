@@ -345,9 +345,9 @@ socketTest('matches B and C: an auto-pick, a return, a closed tab, a forfeit and
   reseat(b, opened);
   assert.deepEqual(opened.state.results, endOfB.results);
 
-  // Room C: two ranked, two without a score.
+  // Room C: two ranked and explained, two without a score.
   const endOfC = await look(c);
-  assert.deepEqual(endOfC.results, expectFor(c, [lena.session.playerId, yuki.session.playerId]));
+  assert.deepEqual(withoutLuck(endOfC.results), expectFor(c, [lena.session.playerId, yuki.session.playerId]));
   assert.deepEqual(endOfC.results?.ranking.map(({ rank }) => rank), [1, 2, null, null]);
   await lena.client.flush();
   assert.deepEqual(since(lena.client, lenaMessages).filter(({ event }) => event !== null), []);

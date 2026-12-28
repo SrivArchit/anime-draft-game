@@ -33,15 +33,17 @@ function worthOf(characters: DraftCharacter[], match: Match): number[][] {
 }
 
 /**
- * How well each side placed its cards, and what decided the match. Null after a walkover, or
- * when a side has empty slots, as a player has who left early.
+ * How well each side placed its cards, and what decided the match. Null after a walkover.
+ * Players who left a Normal match early have no score, so only the others are compared. A
+ * match played to the end always has at least two of them.
  */
 export function explainMatch(match: Match): Explanation | null {
   const { results } = match;
   if (results?.endReason !== 'completed') return null;
   const entries = results.teams ?? results.ranking.map((entry) => ({ ...entry, playerIds: [entry.playerId] }));
-  const sides = entries.flatMap(({ playerIds, rank, score }) => rateSide(match, playerIds, rank, score) ?? []);
-  return sides.length === entries.length ? { sides, verdict: findVerdict(sides) } : null;
+  const finishers = entries.filter(({ score }) => score !== null);
+  const sides = finishers.flatMap(({ playerIds, rank, score }) => rateSide(match, playerIds, rank, score) ?? []);
+  return sides.length === finishers.length ? { sides, verdict: findVerdict(sides) } : null;
 }
 
 function rateSide(match: Match, playerIds: string[], rank: number | null, score: number | null): Side | null {

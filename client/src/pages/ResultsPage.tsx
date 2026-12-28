@@ -76,7 +76,7 @@ export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = fa
         flagDialog.current?.showModal();
       };
   const rounds = results.rounds && <ClashRounds state={state} rounds={results.rounds} sideOf={sideOf} flags={choices?.flags} onChoose={chooseToFlag} />;
-  // Null after a walkover, or when someone left before their last pick.
+  // Null after a walkover. Someone who left early isn't in it.
   const luckOrSkill = results.luckOrSkill && <LuckOrSkill state={state} results={results} explained={results.luckOrSkill} sideOf={sideOf} />;
   // A laptop has room for it beside the scores. Everywhere else this opens it: at the end of
   // the line under the title, or beside the title when there is no such line.

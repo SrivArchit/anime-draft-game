@@ -332,7 +332,7 @@ const teamResultSchema = z.strictObject({
  */
 export const luckOrSkillSchema = z
   .strictObject({
-    /** Each player, or each team, in the order of the results. */
+    /** Each player who finished, or each team, in the order of the results. */
     sides: z
       .array(
         z.strictObject({
@@ -362,17 +362,18 @@ const matchResultsSchema = z
     teams: z.array(teamResultSchema).nullable(),
     /** After a Clash, every round in the order it was fought. Null otherwise, and after a walkover. */
     rounds: z.array(clashRoundSchema).nullable(),
-    /** Null after a walkover, when a side has empty slots, and for the moment that it takes to work out. */
+    /** Null after a walkover, and for the moment that it takes to work out. */
     luckOrSkill: luckOrSkillSchema.nullable(),
   })
   .refine(
     ({ endReason, ranking, teams, luckOrSkill }) => {
       if (luckOrSkill === null) return true;
-      const inResults = teams?.map(({ playerIds }) => playerIds) ?? ranking.map(({ playerId }) => [playerId]);
+      // A player who left early has no score, so there is nothing to explain about them.
+      const inResults = teams?.map(({ playerIds }) => playerIds) ?? ranking.filter(({ score }) => score !== null).map(({ playerId }) => [playerId]);
       const explained = luckOrSkill.sides.map(({ playerIds }) => playerIds);
       return endReason === 'completed' && JSON.stringify(explained) === JSON.stringify(inResults);
     },
-    { message: 'only a match played to the end is explained, with every side in the order of the results', path: ['luckOrSkill'] },
+    { message: 'only a match played to the end is explained, with everyone who finished, in the order of the results', path: ['luckOrSkill'] },
   );
 
 export const roomStateSchema = z

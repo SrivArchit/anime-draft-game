@@ -161,7 +161,7 @@ test('a match that was saved before there was a "Luck or skill?" still opens', a
   assert.equal(table.state.results?.luckOrSkill, null);
 });
 
-test('there is none after a walkover, or when a player of three left early', async () => {
+test('there is none after a walkover. When a player of three left early, the other two still have it', async () => {
   const two = await start();
   await two.world.wait(untilKnown);
   const [, leaver] = two.table.seats;
@@ -177,8 +177,12 @@ test('there is none after a walkover, or when a player of three left early', asy
   three.world.leave(three.table, second);
   await playWhile('in_progress', three);
   await playWhile('voting', three);
-  assert.equal(three.table.state.results?.endReason, 'completed');
-  assert.equal(three.table.state.results.luckOrSkill, null);
+  const { results } = three.table.state;
+  assert.equal(results?.endReason, 'completed');
+  assert.deepEqual(results.ranking.map(({ rank }) => rank === null), [false, false, true]);
+  const finishers = results.ranking.slice(0, 2).map(({ playerId }) => [playerId]);
+  assert.deepEqual(results.luckOrSkill?.sides.map(({ playerIds }) => playerIds), finishers);
+  assert.ok(results.luckOrSkill.sides.every(({ luck }) => luck !== null));
 });
 
 test('a mistake while working it out never costs the players their results', () => {

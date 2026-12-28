@@ -212,6 +212,13 @@ test('"Luck or skill?" fits the results: whole percentages, every side in order,
   rejects(roomStateSchema, inMode('normal', chosen));
   // Nothing to explain after a walkover.
   rejects(roomStateSchema, { ...explained, results: { ...results, endReason: 'walkover' } });
+
+  // A player who left early has no score, and isn't in it. Everyone who finished is.
+  const leaver = { playerId: 'p_LeftEarly0', rank: null, score: null, bestAttribute: null, weakestAttribute: null, roundsWon: null };
+  const withLeaver = (change: object) => ({ ...explained, results: { ...results, ranking: [...results.ranking, leaver], luckOrSkill: { ...luckOrSkill, ...change } } });
+  accepts(roomStateSchema, withLeaver({}));
+  rejects(roomStateSchema, withLeaver({ sides: [first, second, { playerIds: [leaver.playerId], placing: 0, luck: 'average' }] }));
+  rejects(roomStateSchema, { ...explained, results: { ...results, ranking: [...results.ranking, { ...leaver, rank: 3, score: 10 }] } });
 });
 
 test('a vote names one player and holds nothing else', () => {
