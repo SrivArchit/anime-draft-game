@@ -1,7 +1,7 @@
 // Mega draft lobbies, the look at the cards, taking and suggesting cards, the timers and
 // the rematch, through the room service.
 
-import type { Session } from '@anime-draft/shared';
+import { roomStateSchema, type Session } from '@anime-draft/shared';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { attributes, timing } from '../../src/config/game.ts';
@@ -298,6 +298,24 @@ test('a teammate suggests a card, everyone sees it, and it is taken when time ru
   const [pick] = match.selections;
   assert.deepEqual([pick?.playerId, pick?.character.characterId, pick?.source], [playerId, card, 'auto']);
   assert.equal(view(room).turn?.suggestedCard, null, 'the next turn starts without it');
+});
+
+test('a teammate who leaves takes their suggested card with them, so everyone still gets the state', () => {
+  const { service, makeDraft, as, startAndLook, nameOf, view } = setUp();
+  const room = makeDraft('Archit', 'Rin', 'Kabir', 'Mei');
+  startAndLook(room);
+  const { match } = room;
+  assert.ok(match?.turn);
+  const { turnId, playerId } = match.turn;
+  const team = match.players.find((player) => player.playerId === playerId)?.team;
+  const mate = match.players.find((player) => player.team === team && player.playerId !== playerId);
+  assert.ok(mate);
+  assert.deepEqual(service.suggestCard(as(nameOf(mate.playerId)), { turnId, characterId: match.openCards[12] ?? '' }), accepted);
+  assert.deepEqual(service.leaveRoom(as(nameOf(mate.playerId))), accepted);
+
+  // A state that doesn't fit its schema is never sent, and every page would wait for the next turn.
+  const { turn } = roomStateSchema.parse(view(room));
+  assert.deepEqual([turn?.turnId, turn?.suggestedCard, turn?.suggesterIds], [turnId, null, []]);
 });
 
 test('a player who leaves a 1 against 1 during the look loses by walkover', () => {

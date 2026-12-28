@@ -1,6 +1,6 @@
 // Team duel lobbies, team switching, the start checks and the rematch, through the room service.
 
-import type { Session } from '@anime-draft/shared';
+import { roomStateSchema, type Session } from '@anime-draft/shared';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { attributes, timing } from '../../src/config/game.ts';
@@ -319,6 +319,26 @@ test('the picker’s teammate suggests, everyone sees it, and the next turn star
   const last = room.match?.selections.at(-1);
   assert.deepEqual([last?.playerId, last?.attributeKey, last?.source], [as('Kabir').playerId, tip, 'auto']);
   assert.ok(announced.includes('auto_picked Kabir'));
+});
+
+test('a teammate who leaves or stays away takes their suggestion with them, so everyone still gets the state', () => {
+  for (const isLeaving of [true, false]) {
+    const { service, clock, makeDuel, as } = setUp();
+    const room = makeDuel();
+    assert.deepEqual(service.startGame(as('Archit')), accepted);
+    assert.deepEqual(service.suggestAttribute(as('Rin'), { turnId: 1, attributeKey: 'speed' }), accepted);
+    if (isLeaving) assert.deepEqual(service.leaveRoom(as('Rin')), accepted);
+    else {
+      service.dropPlayer(as('Rin'));
+      const { turn } = roomStateSchema.parse(buildRoomState(room, attributes, clock.now));
+      assert.equal(turn?.suggestion?.attributeKey, 'speed', 'it stays while Rin may still come back');
+      clock.advance(timing.graceMs);
+    }
+
+    // A state that doesn't fit its schema is never sent, and every page would wait for the next turn.
+    const { turn } = roomStateSchema.parse(buildRoomState(room, attributes, clock.now));
+    assert.deepEqual([turn?.turnId, turn?.suggestion, turn?.suggesterIds], [1, null, []]);
+  }
 });
 
 // --- Rematch ------------------------------------------------------------------

@@ -140,6 +140,11 @@ function forfeit(match: Match, player: MatchPlayer, now: number, randomInt: Rand
   player.graceEndsAt = null;
   player.forfeitedAt = now;
 
+  // The suggestion of someone who left goes with them. A Bid war does the same in replaceInRound.
+  const { turn } = match;
+  if (turn?.suggestion?.playerId === player.playerId) turn.suggestion = null;
+  if (turn?.suggestedCard?.playerId === player.playerId) turn.suggestedCard = null;
+
   // On their own turn, the turn ends with no pick. Otherwise the current turn carries on.
   if (match.turn?.playerId === player.playerId) endTurn(match, match.turn, now, randomInt);
   // In a Bid war, a teammate takes over the round.
