@@ -918,6 +918,7 @@ A payload with the wrong shape or an extra field returns `INVALID_PAYLOAD`. A se
 
 - 2 to 16 characters after trimming, with at least one visible letter or number in any language. Some characters that show nothing, such as the Korean filler U+3164, are letters to Unicode, so they don't count.
 - No control characters, line breaks or direction-control characters (U+202A to U+202E and U+2066 to U+2069).
+- Not "You", in capital or small letters, or anything with the same simplified form as below. Every page calls its own player "You", so if that player won, the others would read "You win".
 - Other invisible characters are allowed, because some Indian-language names need them.
 - To decide whether a name is taken, the server compares a simplified form: remove everything invisible (`\p{Cf}`, `\p{Default_Ignorable_Code_Point}` and the blank Braille cell), then NFKC, lowercase, several spaces as one, and trim. "Archit" and "Archit" followed by an invisible character therefore count as the same name, and so do "Tony Tony" with one space and with two.
 
