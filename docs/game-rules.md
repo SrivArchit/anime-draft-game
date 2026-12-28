@@ -1225,6 +1225,8 @@ Showing:
 
 ## Notes for Phase 7 (deployment)
 
+What still has to be done first is in `docs/going-online.md`.
+
 - Development and the live site use separate databases.
 - The host must stop the old server before it starts the new one. Otherwise the new one loads matches that are still being played on the old one.
 - The live site probably needs `HOST=0.0.0.0`. By default, the server takes connections only from its own computer.
@@ -1232,7 +1234,6 @@ Showing:
 - Check whether the host sends addresses with a port, such as `203.0.113.5:8080`. The server can't read those, so it logs a warning and those players share one limit.
 - The host must answer `/room/CODE` with the page itself (`index.html`). Otherwise invite links, and a refresh during a match, give a 404.
 - Once the site has HTTPS, the page can keep phone screens awake during a match (Screen Wake Lock). Browsers don't allow that on plain http.
-- The game doesn't limit how many connections one address opens, or requests to the three HTTP endpoints. Use the host's own limits for those.
 
 ## Future scope
 
