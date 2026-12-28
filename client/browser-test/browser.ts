@@ -342,9 +342,11 @@ const privateKeys = [
   ...['lookEndsAt', 'order'],
   // Who voted for whom, during the vote and after it.
   ...['ballots', 'voterId', 'choiceId'],
+  // What "Luck or skill?" is worked out from: the best possible score, and how strong cards are.
+  ...['best', 'exact', 'total', 'strength', 'strengths'],
 ];
 /** Nothing that says who won may arrive while the vote is open. */
-const resultKeys = ['score', 'rank', 'winnerIds', 'bestAttribute', 'weakestAttribute', 'counts', 'verdict'];
+const resultKeys = ['score', 'rank', 'winnerIds', 'bestAttribute', 'weakestAttribute', 'counts', 'verdict', 'luckOrSkill', 'placing', 'luck'];
 
 /** Keeps every message that the page gets from the server, also after a reload. Call it before the page opens. */
 export function recordMessages(page: Page, received: string[]): void {

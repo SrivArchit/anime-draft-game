@@ -21,7 +21,7 @@ import {
   startPage,
   until,
 } from './browser.ts';
-import { enterName, pick } from './playing.ts';
+import { checkLuckOrSkill, enterName, pick } from './playing.ts';
 
 const game = await startGameServer();
 const gamePort = await game.start();
@@ -145,6 +145,7 @@ test('four players: Team duel, a swap of teams, 20 turns in team order, the resu
   await archit.locator('button[data-name="Team 2"]').waitFor();
   const states = readMessages(received).flatMap(({ content }) => content) as { status?: string }[];
   assert.ok(!states.some((state) => state?.status === 'voting'), 'a Team duel has no vote');
+  await checkLuckOrSkill(archit, received);
 
   // On the results page everyone sees the next match's teams. Kabir waits to switch, and swaps
   // with Rin when she asks too. The results keep the teams that played.

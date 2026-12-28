@@ -34,6 +34,7 @@ export type Screen = {
     | 'flag a card'
     | 'open a card'
     | 'see the rounds'
+    | 'open luck or skill'
     | 'open reactions'
     | 'slow connection';
 };
@@ -75,6 +76,27 @@ export function makeConfig(count: number): PublicConfig {
     reconnectSeconds: timing.graceMs / 1_000,
     rematchSeatSeconds: timing.resultsSeatMs / 1_000,
     voteSeconds: timing.voteMs / 1_000,
+  };
+}
+
+type LuckOrSkill = NonNullable<NonNullable<RoomState['results']>['luckOrSkill']>;
+
+/** "Luck or skill?" for up to four sides, best first. Made up, but as from the server: the numbers fit the sentence. */
+const explanations = {
+  both: { verdict: 'cards-and-placing', placing: [87, 62, 71, 0], luck: ['lucky', 'average', 'very-unlucky', 'unlucky'] },
+  cards: { verdict: 'cards', placing: [62, 71, 87, 0], luck: ['very-lucky', 'average', 'unlucky', 'very-unlucky'] },
+  placing: { verdict: 'placing', placing: [100, 62, 71, 0], luck: ['average', 'lucky', 'unlucky', 'very-unlucky'] },
+  draw: { verdict: 'close', placing: [87, 62, 71, 0], luck: ['average', 'lucky', 'unlucky', 'very-unlucky'] },
+  /** A Clash that the winner won by the rounds alone. */
+  rounds: { verdict: 'close', placing: [54, 62, 71, 0], luck: ['unlucky', 'average', 'lucky', 'very-unlucky'] },
+} as const;
+
+/** Without dealt cards, as in a Mega draft, nobody's are lucky. */
+function explain(sides: string[][], how: keyof typeof explanations, isDealt = true): LuckOrSkill {
+  const { verdict, placing, luck } = explanations[how];
+  return {
+    sides: sides.map((playerIds, index) => ({ playerIds: [...playerIds], placing: placing[index] ?? 0, luck: isDealt ? (luck[index] ?? 'average') : null })),
+    verdict,
   };
 }
 
@@ -199,13 +221,16 @@ export function makeScreens(count: number): Screen[] {
     }));
     const state = { endReason: 'completed' as const, winnerIds: [me], ranking, teams: null, rounds: null, luckOrSkill: null, ...changes };
     const isAbandoned = state.endReason === 'abandoned';
+    // Only a match played to the end is explained.
+    const sides = state.ranking.map(({ playerId }) => [playerId]);
+    const luckOrSkill = state.endReason === 'completed' ? (state.luckOrSkill ?? explain(sides, state.winnerIds.length > 1 ? 'draw' : 'both')) : null;
     // Only a match played to the end has a vote.
     const counts = players.map(({ playerId }, index) => ({ playerId, votes: [2, 1, 1, 0][index] ?? 0 }));
     return {
       ...base,
       status: isAbandoned ? 'abandoned' : 'finished',
       selections: picks(count),
-      results: state,
+      results: { ...state, luckOrSkill },
       rematch: isAbandoned ? null : { readyIds: [], settings: base.settings, modes: ['normal'], teams: null },
       // The game's own rule, so a picture can't say something the game wouldn't.
       vote: state.endReason === 'completed' ? { isOpen: false, counts, verdict: findVerdict(counts, state.winnerIds) } : null,
@@ -310,11 +335,13 @@ export function makeScreens(count: number): Screen[] {
     ];
     const ranking = teams.flatMap(({ playerIds, team, ...entry }) => playerIds.map((playerId) => ({ playerId, ...entry })));
     const results = { endReason: 'completed' as const, winnerIds: [me, kabir], ranking, teams, rounds: null, luckOrSkill: null, ...changes };
+    const sides = (results.teams ?? []).map(({ playerIds }) => playerIds);
+    const luckOrSkill = results.endReason === 'completed' ? (results.luckOrSkill ?? explain(sides, results.winnerIds.length > 2 ? 'draw' : 'placing')) : null;
     return {
       ...duel,
       status: 'finished',
       selections: duelPicks(2 * count),
-      results,
+      results: { ...results, luckOrSkill },
       rematch: { readyIds, settings: duelSettings, modes: ['team-duel', 'normal'], teams: nextTeams, ...next },
     };
   }
@@ -381,19 +408,21 @@ export function makeScreens(count: number): Screen[] {
       ],
       teams: null,
       rounds: null,
-      luckOrSkill: null,
+      luckOrSkill: explain([[me], [kabir]], 'both', false),
     },
     rematch: { readyIds: [kabir], settings: megaSettings, modes: ['mega-draft', 'normal'], teams: null },
   };
   /** A finished 2 against 2 that Team 1 won. next changes the rematch. */
   function megaTeamResults(changes: Partial<RoomState> = {}, next: Partial<NonNullable<RoomState['rematch']>> = {}): RoomState {
-    const { results: duelEnd } = duelResults();
+    const duelEnd = duelResults().results!;
+    // Players chose their cards, so nobody's are lucky.
+    const luckOrSkill = explain([[me, kabir], [long, mei]], 'cards', false);
     return {
       ...megaTeams,
       status: 'finished',
       openCards,
       selections: megaPicks(2 * count, duelOrder),
-      results: duelEnd,
+      results: { ...duelEnd, luckOrSkill },
       rematch: { readyIds: [], settings: megaTeamSettings, modes: ['mega-draft', 'normal', 'team-duel'], teams: nextTeams, ...next },
       ...changes,
     };
@@ -520,7 +549,7 @@ export function makeScreens(count: number): Screen[] {
     };
   }
   /** The results after that Clash: most rounds won first, then the higher score. */
-  function clashResults(room: RoomState, sides: string[][], scores: number[]): RoomState {
+  function clashResults(room: RoomState, sides: string[][], scores: number[], how: keyof typeof explanations = 'both'): RoomState {
     const rounds = fought(sides);
     const standings = sides.map((playerIds, index) => ({ playerIds, roundsWon: pointsOf(rounds, playerIds), score: scores[index] ?? 0 }));
     const beats = (a: (typeof standings)[number], b: (typeof standings)[number]) => a.roundsWon > b.roundsWon || (a.roundsWon === b.roundsWon && a.score > b.score);
@@ -540,7 +569,7 @@ export function makeScreens(count: number): Screen[] {
       turn: null,
       clash: null,
       vote: null,
-      results: { endReason: 'completed', winnerIds: ranking.filter(({ rank }) => rank === 1).map(({ playerId }) => playerId), ranking, teams: teams as NonNullable<RoomState['results']>['teams'], rounds, luckOrSkill: null },
+      results: { endReason: 'completed', winnerIds: ranking.filter(({ rank }) => rank === 1).map(({ playerId }) => playerId), ranking, teams: teams as NonNullable<RoomState['results']>['teams'], rounds, luckOrSkill: explain(ranked.map(({ playerIds }) => playerIds), how) },
       rematch: { readyIds: [], settings, modes: isTeams ? ['team-duel', 'normal'] : ['normal'], teams: isTeams ? nextTeams : null },
     };
   }
@@ -637,6 +666,16 @@ export function makeScreens(count: number): Screen[] {
         selections: picks(3),
       },
     },
+    // "Luck or skill?" On a laptop it is on the page, and everywhere else its link opens it.
+    { name: 'results-luck', myId: me, state: results(), then: 'open luck or skill' },
+    { name: 'results-luck-long-name', myId: me, state: results({ winnerIds: [long], ranking: rankFrom(long), luckOrSkill: explain([[long], [me], [kabir], [mei]], 'cards') }), then: 'open luck or skill' },
+    { name: 'results-luck-lowest', myId: me, state: lowestResults, then: 'open luck or skill' },
+    // The most text a phone's panel can get: the host changes the next match, and everyone is ready.
+    { name: 'results-luck-all-ready', myId: me, state: { ...lowestResults, rematch: { ...lowestResults.rematch!, readyIds: [me, kabir, long, mei] } }, then: 'open luck or skill' },
+    { name: 'results-luck-team', myId: long, state: duelResults(), then: 'open luck or skill' },
+    { name: 'results-luck-mega', myId: me, state: megaTeamResults(), then: 'open luck or skill' },
+    { name: 'results-luck-bid', myId: kabir, state: bidResults, then: 'open luck or skill' },
+    { name: 'results-luck-rounds', myId: kabir, state: clashResults(twoDone, solo([me, kabir]), [6895, 7342], 'rounds'), then: 'open luck or skill' },
     // Team duel
     { name: 'lobby-team-host', myId: me, state: { ...duel, players: teamPlayers.slice(0, 3) } },
     { name: 'lobby-team-guest', myId: long, state: { ...duel, players: teamPlayers.slice(0, 3) } },
@@ -781,7 +820,8 @@ export function makeScreens(count: number): Screen[] {
     { name: 'clash-team', myId: me, state: clashing(duelDone, teamSides, 4, 'result') },
     { name: 'clash-last-round', myId: kabir, state: clashing(twoDone, solo([me, kabir]), count, 'result') },
     { name: 'results-clash', everyCount: true, myId: me, state: clashResults(fourDone, solo([me, kabir, long, mei]), [7342, 7018, 7002, 6895]) },
-    { name: 'results-clash-two', myId: kabir, state: clashResults(twoDone, solo([me, kabir]), [6895, 7342]) },
+    // Neither better cards nor better placing: the rounds decided it.
+    { name: 'results-clash-two', myId: kabir, state: clashResults(twoDone, solo([me, kabir]), [6895, 7342], 'rounds') },
     { name: 'results-clash-team', myId: me, state: clashResults(duelDone, teamSides, [7018, 7342]) },
     { name: 'results-clash-rounds', myId: me, state: clashResults(fourDone, solo([me, kabir, long, mei]), [7342, 7018, 7002, 6895]), then: 'see the rounds' },
     // --- How to win: Lowest score. The results put the lowest score first. ---

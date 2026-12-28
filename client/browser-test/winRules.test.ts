@@ -20,7 +20,7 @@ import {
   startPage,
   voteForOwnTeams,
 } from './browser.ts';
-import { enterName, pick } from './playing.ts';
+import { checkLuckOrSkill, enterName, pick } from './playing.ts';
 
 const game = await startGameServer();
 const gamePort = await game.start();
@@ -104,6 +104,7 @@ test('Lowest score: the lobby, every turn, the vote and the results say so, the 
     await heading(page, `Results: ${title}`).waitFor();
     assert.equal(await notice(page).textContent(), 'Lowest score wins.');
     await sees(page, /Next match: Lowest score, 15-second turns, all anime/);
+    await checkLuckOrSkill(page, received);
   }
 
   // The host changes it back for the next match, and everyone sees it.
@@ -176,6 +177,9 @@ test('Clash with 2 players: the rounds come one at a time, a reload keeps the ro
   assert.equal((await tile.locator('[data-rounds]').textContent())?.replace(/ rounds? won,/, ''), String(first.roundsWon));
   await sees(tile.locator('[data-score]'), `${(first.score / 100).toFixed(2)} points`);
   await sees(archit, /rounds to \d+\.|Equal rounds won, so the higher score wins\.|Same rounds won, and the same score\./);
+
+  // The line under the title has both links on a phone.
+  await checkLuckOrSkill(archit, received);
 
   // A phone opens the rounds in a window, in the order they were fought. A face there can be flagged.
   await button(archit, 'See the rounds').click();

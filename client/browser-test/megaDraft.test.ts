@@ -30,7 +30,7 @@ import {
   waitForPicks,
   watchFlights,
 } from './browser.ts';
-import { enterName } from './playing.ts';
+import { checkLuckOrSkill, enterName } from './playing.ts';
 
 const game = await startGameServer();
 const gamePort = await game.start();
@@ -184,6 +184,7 @@ test('1 against 1: the lobby, the look at the cards, 20 turns on a laptop and a 
   for (const page of pages) await heading(page, /win|draw/).waitFor();
   const states = readMessages(received).flatMap(({ content }) => content) as { status?: string }[];
   assert.ok(!states.some((state) => state?.status === 'voting'), 'a Mega draft has no vote');
+  for (const page of pages) await checkLuckOrSkill(page, received);
   await sees(archit.getByRole('region', { name: 'Rematch' }), /Next match: 1 against 1, 20-second turns, all anime/);
 
   // A rematch deals 30 new cards from all 100.

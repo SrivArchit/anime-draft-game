@@ -12,7 +12,7 @@ import { afterEach, test } from 'node:test';
 import type { Page } from 'playwright-core';
 import { attributes } from '../../server/src/config/game.ts';
 import { button, checkNoPrivateKeys, countPicks, heading, noSidewaysScroll, pickSection, readFlights, readMessages, recordMessages, resize, sees, setting, startChrome, startGameServer, startPage, until, waitForPicks, watchFlights } from './browser.ts';
-import { enterName } from './playing.ts';
+import { checkLuckOrSkill, enterName } from './playing.ts';
 
 const game = await startGameServer();
 const gamePort = await game.start();
@@ -221,6 +221,7 @@ test('1 against 1 on a laptop and a phone: secret bids, a refresh while bidding,
   // No vote. The results have every card, with "Does this feel wrong?" on each.
   for (const page of pages) await heading(page, /win|draw/).waitFor();
   assert.ok(!statesIn(received[0]!).some(({ status }) => status === 'voting'), 'a Bid war has no vote');
+  for (const [index, page] of pages.entries()) await checkLuckOrSkill(page, received[index]!);
   await sees(archit.getByRole('region', { name: 'Rematch' }), /Next match: 1 against 1, 15-second turns, all anime/);
   const flags = archit.locator('[aria-haspopup=dialog][aria-label*="feel wrong"]');
   assert.equal(await flags.count(), rounds);

@@ -4,6 +4,7 @@ import { ClashRounds } from '../components/ClashRounds.tsx';
 import { Dialog, panelHeading } from '../components/Dialog.tsx';
 import { FlagDialog } from '../components/FlagDialog.tsx';
 import { LinkButton } from '../components/LinkButton.tsx';
+import { LuckOrSkill } from '../components/LuckOrSkill.tsx';
 import { PageHeading } from '../components/PageHeading.tsx';
 import { ReactionBubbles } from '../components/Reactions.tsx';
 import { NextMatchWindow, RematchButtons, RematchStatus } from '../components/Rematch.tsx';
@@ -25,8 +26,9 @@ type ResultsPageProps = {
 };
 
 /**
- * Who won, every score, one build's cards, and the rematch. The winner's cards come first.
- * In a Team duel, each team has one button and one build, and each card says who placed it.
+ * Who won, every score, "Luck or skill?", one build's cards, and the rematch. The winner's
+ * cards come first. In a Team duel, each team has one button and one build, and each card
+ * says who placed it.
  */
 export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = false }: ResultsPageProps) {
   const { config, choices } = useRoom();
@@ -41,6 +43,7 @@ export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = fa
   const flagDialog = useRef<HTMLDialogElement>(null);
   const nextMatch = useRef<HTMLDialogElement>(null);
   const roundsWindow = useRef<HTMLDialogElement>(null);
+  const luckWindow = useRef<HTMLDialogElement>(null);
 
   const tileOf = (playerId: string) => tiles.find(({ builderIds }) => builderIds.includes(playerId));
   const teamName = (id: string) => (results.teams ? (tileOf(id) === mine ? 'your team' : (tileOf(id)?.label ?? '')) : id === myId ? 'your team' : `${nameOf(id)}’s team`);
@@ -73,110 +76,136 @@ export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = fa
         flagDialog.current?.showModal();
       };
   const rounds = results.rounds && <ClashRounds state={state} rounds={results.rounds} sideOf={sideOf} flags={choices?.flags} onChoose={chooseToFlag} />;
+  // Null after a walkover, or when someone left before their last pick.
+  const luckOrSkill = results.luckOrSkill && <LuckOrSkill state={state} results={results} explained={results.luckOrSkill} sideOf={sideOf} />;
+  // A laptop has room for it beside the scores. Everywhere else this opens it: at the end of
+  // the line under the title, or beside the title when there is no such line.
+  const luckLink = luckOrSkill && !isDesktop && (
+    <LinkButton type="button" isInline onClick={() => luckWindow.current?.showModal()}>
+      Luck or skill?
+    </LinkButton>
+  );
+  const hasLine = text !== '' || verdict !== '' || hasNotice;
 
   return (
     <div
-      className="absolute inset-x-0 top-0 grid min-h-svh grid-cols-[minmax(0,1fr)] grid-rows-[minmax(12px,1fr)_auto_minmax(236px,44svh)_48px] gap-y-2 p-3 pt-0 max-tablet:[@media(height<720px)]:grid-rows-[minmax(12px,1fr)_auto_minmax(236px,36svh)_48px] tablet:grid-rows-[minmax(28px,1fr)_auto_minmax(300px,44svh)_48px] tablet:gap-y-5 tablet:p-6 tablet:pt-0 desktop:min-h-[max(100svh,600px)] desktop:grid-rows-[auto_minmax(250px,1fr)_minmax(48px,auto)] desktop:gap-y-3 desktop:px-10 desktop:pt-[26px] desktop:pb-[22px]"
+      className="absolute inset-x-0 top-0 grid min-h-svh grid-cols-[minmax(0,1fr)] grid-rows-[minmax(12px,1fr)_auto_minmax(236px,44svh)_48px] gap-y-2 p-3 pt-0 max-tablet:[@media(height<720px)]:grid-rows-[minmax(12px,1fr)_auto_minmax(236px,35svh)_48px] tablet:grid-rows-[minmax(28px,1fr)_auto_minmax(300px,44svh)_48px] tablet:gap-y-5 tablet:p-6 tablet:pt-0 desktop:min-h-[max(100svh,600px)] desktop:grid-rows-[auto_minmax(250px,1fr)_minmax(48px,auto)] desktop:gap-y-3 desktop:px-10 desktop:pt-[26px] desktop:pb-[22px]"
     >
-      <div className="punched row-start-2 bg-card px-4 pt-7 pb-3 tablet:px-8 tablet:pt-10 tablet:pb-5 desktop:row-start-1 desktop:w-[clamp(560px,47vw,760px)]">
-        <PageHeading className={`m-0 text-balance ${isLong ? 'text-[26px] tablet:text-[36px]' : 'text-[42px] tablet:text-[clamp(48px,9.4svh,76px)]'}`}>
-          <span className="sr-only">Results: </span>
-          {title}
-        </PageHeading>
-        {(text !== '' || verdict !== '' || hasNotice) && (
-          <p className="mt-1.5 leading-snug">
-            {hasNotice && <WinNotice state={state} />}
-            {[text, verdict].filter(Boolean).join(' ')}
-            {/* A laptop shows the rounds beside the cards. */}
-            {results.rounds && !isDesktop && (
-              <>
-                {' '}
-                <LinkButton type="button" isInline onClick={() => roundsWindow.current?.showModal()}>
-                  See the rounds
-                </LinkButton>
-              </>
-            )}
-          </p>
-        )}
-        <ol
-          className="mt-3 grid items-end gap-1.5 tablet:gap-2.5 desktop:mt-4"
-          style={{ gridTemplateColumns: tiles.map(({ isWinner }) => `minmax(0, ${isWinner ? 1.4 : 1}fr)`).join(' ') }}
-        >
-          {tiles.map(({ key, builderIds, label, members, isWinner, rank, score, roundsWon }) => (
-            <li key={key} className="relative @container">
-              {/* An emoji pops up on the button's top right corner, outside it, so nothing inside moves. */}
-              {!isLeftOut && <ReactionBubbles playerIds={builderIds} withNames={members !== null} className="absolute -top-4 right-1 z-10" />}
-              <button
-                type="button"
-                data-name={label}
-                data-ready={(!members && readyIds.includes(key)) || undefined}
-                aria-pressed={key === shownKey}
-                onClick={() => {
-                  setHasChosen(true);
-                  setShownKey(key);
-                }}
-                className={`${tile} ${isWinner ? 'py-2.5 tablet:py-4' : 'py-1.5 tablet:py-2'} ${key === shownKey ? 'border-purple bg-purple text-bg' : 'border-text bg-transparent text-text hover:border-highlight hover:text-highlight'}`}
-              >
-                {roundsWon === null ? (
-                  <span className={`block font-display leading-[1.1] whitespace-nowrap ${isWinner ? 'text-[clamp(13px,20cqw,44px)]' : 'text-[clamp(13px,20cqw,30px)]'}`}>
-                    {describeScore(score, rank)}
-                    {score !== null && <span className="sr-only"> points</span>}
-                  </span>
-                ) : (
-                  // After a Clash, the rounds won are the big number, and the score is smaller beside it.
-                  <span className="flex min-w-0 items-baseline gap-x-1.5">
-                    <span data-rounds className={`block font-display leading-[1.1] whitespace-nowrap ${isWinner ? 'text-[clamp(13px,20cqw,44px)]' : 'text-[clamp(13px,20cqw,30px)]'}`}>
-                      {roundsWon}
-                      <span className="sr-only"> {roundsWon === 1 ? 'round' : 'rounds'} won,</span>
-                    </span>
-                    <span data-score className="min-w-0 truncate text-[13px] leading-tight tablet:text-[14px]">
-                      {describeScore(score, rank)}
-                      {/* A narrow button has room only for the number. */}
-                      {score !== null && <span className="[@container(width<120px)]:sr-only"> points</span>}
-                    </span>
-                  </span>
-                )}
-                <span className="block truncate text-[14px] leading-tight font-bold tablet:text-[17px]" title={label}>
-                  {/* First, so that a long name can't push it out of sight. */}
-                  {!members && readyIds.includes(key) && <ReadyTick />}
-                  {score !== null && `${rank}. `}
-                  {label}
-                </span>
-                {members && (
-                  // relative, so that it also clips the hidden text for screen readers.
-                  <span className="relative block truncate text-[13px] leading-tight tablet:text-[14px]" title={members.map(({ name }) => name).join(' & ')}>
-                    {members.map(({ playerId, name }, index) => (
-                      <span key={playerId} data-member={name} data-ready={readyIds.includes(playerId) || undefined}>
-                        {index > 0 && ' & '}
-                        {readyIds.includes(playerId) && <ReadyTick />}
-                        {name}
-                      </span>
-                    ))}
-                  </span>
-                )}
-                {votesFor(key) !== null && (
-                  <span className="block truncate text-[13px] leading-tight tablet:text-[14px]">{describeVotes(votesFor(key) ?? 0)}</span>
-                )}
-              </button>
-            </li>
-          ))}
-        </ol>
-        {/* The full name, because a long one doesn't fit on its button. */}
-        <div className="mt-2.5 text-[14px] leading-tight text-text-2 desktop:mt-4 desktop:text-[16px]">
-          <h2 className="m-0 mr-2 inline font-body text-[length:inherit] font-bold text-text" aria-live="polite">
-            {shown === mine ? (results.teams ? 'Your team’s cards' : 'Your cards') : `${shown?.label ?? ''}’s cards`}
-          </h2>
-          {isLeftOut ? (
-            <p className="inline">Choose a player to see theirs.</p>
-          ) : (
-            <p className="inline">
-              {/* A phone has room for one line. Its player buttons already look like buttons. */}
-              <span className="tablet:hidden">Tap a card if it feels wrong.</span>
-              <span className="max-tablet:hidden">Choose a {results.teams ? 'team' : 'player'} to see theirs, or a card that feels wrong.</span>
+      <div className="row-start-2 desktop:row-start-1 desktop:flex desktop:gap-6">
+        <div className="punched bg-card px-4 pt-7 pb-3 max-tablet:[@media(height<720px)]:pb-2 tablet:px-8 tablet:pt-10 tablet:pb-5 desktop:w-[clamp(560px,47vw,760px)] desktop:shrink-0">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+            <PageHeading className={`m-0 min-w-0 text-balance ${isLong ? 'text-[26px] tablet:text-[36px]' : 'text-[42px] tablet:text-[clamp(48px,9.4svh,76px)]'}`}>
+              <span className="sr-only">Results: </span>
+              {title}
+            </PageHeading>
+            {!hasLine && luckLink}
+          </div>
+          {hasLine && (
+            <p className="mt-1.5 leading-snug">
+              {hasNotice && <WinNotice state={state} />}
+              {[text, verdict].filter(Boolean).join(' ')}
+              {/* A laptop shows the rounds beside the cards. */}
+              {results.rounds && !isDesktop && (
+                <>
+                  {' '}
+                  <LinkButton type="button" isInline onClick={() => roundsWindow.current?.showModal()}>
+                    See the rounds
+                  </LinkButton>
+                </>
+              )}
+              {luckLink && <> {luckLink}</>}
             </p>
           )}
+          <ol
+            className="mt-3 grid items-end gap-1.5 tablet:gap-2.5 desktop:mt-4"
+            style={{ gridTemplateColumns: tiles.map(({ isWinner }) => `minmax(0, ${isWinner ? 1.4 : 1}fr)`).join(' ') }}
+          >
+            {tiles.map(({ key, builderIds, label, members, isWinner, rank, score, roundsWon }) => (
+              <li key={key} className="relative @container">
+                {/* An emoji pops up on the button's top right corner, outside it, so nothing inside moves. */}
+                {!isLeftOut && <ReactionBubbles playerIds={builderIds} withNames={members !== null} className="absolute -top-4 right-1 z-10" />}
+                <button
+                  type="button"
+                  data-name={label}
+                  data-ready={(!members && readyIds.includes(key)) || undefined}
+                  aria-pressed={key === shownKey}
+                  onClick={() => {
+                    setHasChosen(true);
+                    setShownKey(key);
+                  }}
+                  className={`${tile} ${isWinner ? 'py-2.5 tablet:py-4' : 'py-1.5 tablet:py-2'} ${key === shownKey ? 'border-purple bg-purple text-bg' : 'border-text bg-transparent text-text hover:border-highlight hover:text-highlight'}`}
+                >
+                  {roundsWon === null ? (
+                    <span className={`block font-display leading-[1.1] whitespace-nowrap ${isWinner ? 'text-[clamp(13px,20cqw,44px)]' : 'text-[clamp(13px,20cqw,30px)]'}`}>
+                      {describeScore(score, rank)}
+                      {score !== null && <span className="sr-only"> points</span>}
+                    </span>
+                  ) : (
+                    // After a Clash, the rounds won are the big number, and the score is smaller beside it.
+                    <span className="flex min-w-0 items-baseline gap-x-1.5">
+                      <span data-rounds className={`block font-display leading-[1.1] whitespace-nowrap ${isWinner ? 'text-[clamp(13px,20cqw,44px)]' : 'text-[clamp(13px,20cqw,30px)]'}`}>
+                        {roundsWon}
+                        <span className="sr-only"> {roundsWon === 1 ? 'round' : 'rounds'} won,</span>
+                      </span>
+                      <span data-score className="min-w-0 truncate text-[13px] leading-tight tablet:text-[14px]">
+                        {describeScore(score, rank)}
+                        {/* A narrow button has room only for the number. */}
+                        {score !== null && <span className="[@container(width<120px)]:sr-only"> points</span>}
+                      </span>
+                    </span>
+                  )}
+                  <span className="block truncate text-[14px] leading-tight font-bold tablet:text-[17px]" title={label}>
+                    {/* First, so that a long name can't push it out of sight. */}
+                    {!members && readyIds.includes(key) && <ReadyTick />}
+                    {score !== null && `${rank}. `}
+                    {label}
+                  </span>
+                  {members && (
+                    // relative, so that it also clips the hidden text for screen readers.
+                    <span className="relative block truncate text-[13px] leading-tight tablet:text-[14px]" title={members.map(({ name }) => name).join(' & ')}>
+                      {members.map(({ playerId, name }, index) => (
+                        <span key={playerId} data-member={name} data-ready={readyIds.includes(playerId) || undefined}>
+                          {index > 0 && ' & '}
+                          {readyIds.includes(playerId) && <ReadyTick />}
+                          {name}
+                        </span>
+                      ))}
+                    </span>
+                  )}
+                  {votesFor(key) !== null && (
+                    <span className="block truncate text-[13px] leading-tight tablet:text-[14px]">{describeVotes(votesFor(key) ?? 0)}</span>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ol>
+          {/* The full name, because a long one doesn't fit on its button. */}
+          <div className="mt-2.5 text-[14px] leading-tight text-text-2 max-tablet:[@media(height<720px)]:mt-2 desktop:mt-4 desktop:text-[16px]">
+            <h2 className="m-0 mr-2 inline font-body text-[length:inherit] font-bold text-text" aria-live="polite">
+              {shown === mine ? (results.teams ? 'Your team’s cards' : 'Your cards') : `${shown?.label ?? ''}’s cards`}
+            </h2>
+            {isLeftOut ? (
+              <p className="inline">Choose a player to see theirs.</p>
+            ) : (
+              <p className="inline">
+                {/* A phone has room for one line. Its player buttons already look like buttons. */}
+                <span className="tablet:hidden">Tap a card if it feels wrong.</span>
+                <span className="max-tablet:hidden">Choose a {results.teams ? 'team' : 'player'} to see theirs, or a card that feels wrong.</span>
+              </p>
+            )}
+          </div>
+          {!isDesktop && <RematchStatus {...rematch} />}
         </div>
-        {!isDesktop && <RematchStatus {...rematch} />}
+        {luckOrSkill && isDesktop && (
+          // contain:size, so that it is always as tall as the panel beside it. It clears the two buttons at the top right.
+          <aside aria-labelledby="luck-title" className="punched flex w-[clamp(272px,25vw,380px)] flex-col bg-card px-4 pt-7 pb-2 [contain:size]">
+            <h2 id="luck-title" className="m-0 text-[20px] leading-[1.1]">
+              Luck or skill?
+            </h2>
+            {/* On a very low window, or with 4 long names, it scrolls inside. */}
+            <div className="mt-2 min-h-0 flex-1 overflow-y-auto">{luckOrSkill}</div>
+          </aside>
+        )}
       </div>
       <div
         className={`row-start-3 desktop:row-start-2 desktop:mx-[-14px] desktop:pb-4 ${results.rounds ? 'desktop:grid desktop:grid-cols-[minmax(0,1fr)_clamp(280px,24vw,360px)] desktop:gap-6' : ''}`}
@@ -214,6 +243,19 @@ export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = fa
           <div className="mt-3">{rounds}</div>
           <div className="mt-4">
             <LinkButton type="button" onClick={() => roundsWindow.current?.close()}>
+              Close
+            </LinkButton>
+          </div>
+        </Dialog>
+      )}
+      {luckOrSkill && !isDesktop && (
+        <Dialog ref={luckWindow} labelledBy="luck-window-title">
+          <h2 id="luck-window-title" className={panelHeading}>
+            Luck or skill?
+          </h2>
+          <div className="mt-3">{luckOrSkill}</div>
+          <div className="mt-4">
+            <LinkButton type="button" onClick={() => luckWindow.current?.close()}>
               Close
             </LinkButton>
           </div>

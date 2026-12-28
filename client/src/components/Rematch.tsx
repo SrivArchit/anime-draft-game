@@ -104,7 +104,7 @@ export function RematchStatus({ state, myId, nameOf, isLeftOut, nextMatch }: Rem
   }
 
   return (
-    <section aria-labelledby="rematch-title" className="mt-2 border-t border-line pt-1.5 text-[14px] leading-tight tablet:mt-2.5 tablet:pt-2 desktop:m-0 desktop:border-0 desktop:p-0 desktop:text-[16px]">
+    <section aria-labelledby="rematch-title" className="mt-2 border-t border-line pt-1.5 text-[14px] leading-tight max-tablet:[@media(height<720px)]:mt-1.5 max-tablet:[@media(height<720px)]:pt-1 tablet:mt-2.5 tablet:pt-2 desktop:m-0 desktop:border-0 desktop:p-0 desktop:text-[16px]">
       <h2 id="rematch-title" className="sr-only">
         Rematch
       </h2>
