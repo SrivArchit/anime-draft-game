@@ -461,7 +461,7 @@ If only one side is done, the step goes on and everyone sees that this side is r
 ### Timer rules
 
 - The server sets the deadline to the chosen 10, 15 or 20 seconds plus 1.5 seconds. The extra time covers network delay and the character reveal, and players never see it.
-- The server sends `remainingMs` once per update, not every second. It leaves out the 1.5-second buffer and never goes below 0, so a 15-second turn starts at 15,000.
+- The server sends `remainingMs` once per update, not every second. It leaves out the 1.5-second buffer and never goes below 0, so a 15-second turn starts at 15,000. The other countdowns also never show more than their whole time, in case the computer sets its clock back.
 - When the active player disconnects, the server stores the remaining time and stops the timer. It continues from there when they return.
 - Each room has one timer, set for its next deadline: the end of the turn or of a 10-second countdown. Every change replaces it, and it is cleared when the match ends or the room closes.
 - If a turn and a countdown end at the same millisecond, the turn goes first. Its auto-pick may fill that player's last attribute and save their place.

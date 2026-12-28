@@ -4,13 +4,20 @@
 // attribute would also copy its token hash, ratings or weight.
 
 import type { RoomSettings, RoomState } from '@anime-draft/shared';
-import { timing, type Attribute } from '../config/game.ts';
+import { clashTiming, timing, type Attribute } from '../config/game.ts';
 import { clashSides, countRoundsWon, type Clash } from '../domain/clash.ts';
 import { isLastLook, roundCountOf, suggestersOfSide } from '../domain/bidWar.ts';
 import { buildOf, unfilledAttributes, type DraftCharacter, type Match, type MatchPlayer, type Round, type Turn } from '../domain/match.ts';
 import { modeOf, rematchModes } from '../domain/modes/index.ts';
 import { countVotes, type Vote } from '../domain/vote.ts';
 import type { Rematch, Room } from './room.ts';
+
+/**
+ * How long is left until endsAt: never less than 0, and never more than the whole time.
+ * Without that limit, a computer that sets its clock back would show more time than the
+ * strict schema allows, and then nobody at the table would get the state.
+ */
+const countdown = (endsAt: number, now: number, wholeMs: number): number => Math.min(wholeMs, Math.max(0, endsAt - now));
 
 export function buildRoomState(room: Room, lobbyAttributes: Attribute[], now: number): RoomState {
   const { match, settings, rematch, vote, clash } = room;
@@ -73,7 +80,7 @@ function viewClash(clash: Clash, match: Match, now: number): RoomState['clash'] 
     round: clash.round + 1,
     roundCount: rounds.length,
     phase: clash.phase,
-    remainingMs: Math.max(0, clash.phaseEndsAt - now),
+    remainingMs: countdown(clash.phaseEndsAt, now, clash.phase === 'result' ? clashTiming.resultMs : clashTiming.lookMs),
     attributeKey: current.attributeKey,
     wonBy: clash.phase === 'result' ? [...current.wonBy] : null,
     label: clash.phase === 'result' ? current.label : null,
@@ -98,7 +105,7 @@ function viewRematch({ readyIds, settings, lineup }: Rematch): RoomState['rematc
 /** While it is open: who has voted, never for whom. Once it is over: how many votes each player got. */
 function viewVote(vote: Vote, match: Match, now: number): RoomState['vote'] {
   if (vote.endedAt === null) {
-    return { isOpen: true, remainingMs: Math.max(0, vote.endsAt - now), votedIds: vote.ballots.map(({ voterId }) => voterId) };
+    return { isOpen: true, remainingMs: countdown(vote.endsAt, now, timing.voteMs), votedIds: vote.ballots.map(({ voterId }) => voterId) };
   }
   const { counts, verdict } = countVotes(vote, match);
   return { isOpen: false, counts: counts.map(({ playerId, votes }) => ({ playerId, votes })), verdict };
@@ -124,7 +131,7 @@ const lobbyStatus = (graceEndsAt: number | null): StatusSource => ({
 });
 
 function statusOf({ status, connection, graceEndsAt }: StatusSource, now: number): PlayerStatus {
-  return { status, connection, graceRemainingMs: graceEndsAt === null ? null : Math.max(0, graceEndsAt - now) };
+  return { status, connection, graceRemainingMs: graceEndsAt === null ? null : countdown(graceEndsAt, now, timing.resultsSeatMs) };
 }
 
 /** The public part of a character: never its ratings. */
@@ -196,9 +203,9 @@ function viewOpenCards({ openCards, pool, selections }: Match): NonNullable<Room
 
 /** While everyone looks at a Mega draft's cards: the time left, and who takes the first turn. */
 function viewLook(match: Match, now: number): RoomState['look'] {
-  if (match.status !== 'in_progress' || match.lookEndsAt === null) return null;
-  const starter = modeOf(match.mode).nextPlayer(match, null);
-  return { remainingMs: Math.max(0, match.lookEndsAt - now), starterId: starter.playerId };
+  const { cards, nextPlayer } = modeOf(match.mode);
+  if (match.status !== 'in_progress' || match.lookEndsAt === null || cards.from !== 'open') return null;
+  return { remainingMs: countdown(match.lookEndsAt, now, cards.lookSeconds * 1_000), starterId: nextPlayer(match, null).playerId };
 }
 
 const viewResults = ({ endReason, winnerIds, ranking, teams, rounds }: NonNullable<Match['results']>): RoomState['results'] => ({

@@ -1,8 +1,10 @@
 import { roomStateSchema } from '@anime-draft/shared';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { timing } from '../../src/config/game.ts';
+import { clashTiming, timing } from '../../src/config/game.ts';
+import { startClash } from '../../src/domain/clash.ts';
 import { disconnectPlayer, leaveMatch } from '../../src/domain/connection.ts';
+import { startVote } from '../../src/domain/vote.ts';
 import { buildRoomState } from '../../src/rooms/publicView.ts';
 import type { Room } from '../../src/rooms/room.ts';
 import { startMatch } from '../../src/domain/turns.ts';
@@ -130,6 +132,36 @@ test('a paused turn and a countdown show the time that is left', () => {
   assert.equal(state.players[0]?.connection, 'reconnecting');
   assert.equal(state.players[0]?.graceRemainingMs, timing.graceMs - 3_000);
   assert.equal(view(room, startTime + 60_000).players[0]?.graceRemainingMs, 0);
+});
+
+test('a clock that is set back never shows more time than there is, so everyone still gets the state', () => {
+  // A computer corrects its own clock now and then, sometimes backwards.
+  const setBack = startTime - 5 * 60_000;
+  const players = [host, guest].map((playerId, seat) => ({ playerId, seat }));
+  const pool = Array.from({ length: 30 }, (_, index) => makeCharacter(`card-${index}`, 60, 50, 40));
+  function start(options: Pick<Room['settings'], 'mode' | 'howToWin'>) {
+    const room = makeLobby();
+    room.settings = { ...room.settings, ...options, maxPlayers: 2 };
+    const match = startMatch({ players, attributes, pool, turnSeconds: 10, ...options }, startTime, first);
+    room.match = match;
+    return { room, match };
+  }
+
+  const draft = start({ mode: 'mega-draft', howToWin: 'highest-score' });
+  assert.equal(view(draft.room, setBack).look?.remainingMs, 15_000);
+
+  const { room, match } = start({ mode: 'normal', howToWin: 'highest-score' });
+  pickAll(match, 'strength', 'strength', 'speed', 'speed', 'iq', 'iq');
+  disconnectPlayer(match, host, startTime); // on the results page, which holds a seat the longest
+  assert.equal(view(room, setBack).players[0]?.graceRemainingMs, timing.resultsSeatMs);
+  room.vote = startVote(startTime, timing.voteMs);
+  const { vote } = view(room, setBack);
+  assert.equal(vote?.isOpen && vote.remainingMs, timing.voteMs);
+
+  const fight = start({ mode: 'normal', howToWin: 'clash' });
+  pickAll(fight.match, 'strength', 'strength', 'speed', 'speed', 'iq', 'iq');
+  fight.room.clash = startClash(fight.match, startTime, first);
+  assert.equal(view(fight.room, setBack).clash?.remainingMs, clashTiming.lookMs);
 });
 
 test('the view of a finished match has the results', () => {
