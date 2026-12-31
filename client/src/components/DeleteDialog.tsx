@@ -2,9 +2,9 @@ import type { Account } from '@anime-draft/shared';
 import { useState, type FormEvent } from 'react';
 import { checkFilled, useAccount } from '../account/useAccount.ts';
 import { ActionButton } from './ActionButton.tsx';
+import { ConfirmGoogle, explainGoogle } from './ConfirmGoogle.tsx';
 import { Dialog, panelHeading, useOpenDialog } from './Dialog.tsx';
 import { Divider } from './Divider.tsx';
-import { GoogleButton } from './GoogleButton.tsx';
 import { Problem } from './Problem.tsx';
 import { PasswordField } from './TextField.tsx';
 import { useAccountAction } from './useAccountAction.ts';
@@ -45,15 +45,14 @@ export function DeleteDialog({ account, onClose }: { account: Account; onClose: 
         {account.hasPassword && (
           <PasswordField id="delete-password" label="Your password" problem={missing ?? (isAboutPassword ? problem : null)} value={password} onChange={setPassword} autoComplete="current-password" />
         )}
-        {canUseGoogle && (
+        {(canUseGoogle || !account.hasPassword) && (
           <div className="mt-4">
             {account.hasPassword && <Divider>or</Divider>}
-            {credential ? <p role="status">Google has confirmed that it’s you.</p> : <GoogleButton text="continue_with" onCredential={setCredential} />}
+            <ConfirmGoogle credential={credential} onCredential={setCredential} />
           </div>
         )}
-        {!account.hasPassword && !canUseGoogle && <p className="mt-4 text-text-2">Google doesn’t work on this address. Open the game’s main address to do this.</p>}
         <div className="text-[15px] text-highlight not-empty:mt-3">
-          <Problem text={isAboutPassword ? null : (problem ?? (account.hasPassword ? null : missing))} />
+          <Problem text={isAboutPassword ? null : (explainGoogle(code, problem) ?? (account.hasPassword ? null : missing))} />
         </div>
         <div className="mt-6 grid gap-3 tablet:grid-cols-2">
           <ActionButton type="button" onClick={() => ref.current?.close()}>

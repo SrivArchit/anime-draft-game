@@ -3,7 +3,7 @@
 //
 // Never log anything a player typed here, nor a token, a code or a hash.
 
-import { usernameKey, type Account, type AccountErrorCode, type DeleteAccount, type TitleKey } from '@anime-draft/shared';
+import { usernameKey, type Account, type AccountErrorCode, type ChangePassword, type DeleteAccount, type TitleKey } from '@anime-draft/shared';
 import { randomBytes } from 'node:crypto';
 import { accountLimits, accountSettings, type AccountLimits } from '../config/game.ts';
 import { errorText } from '../errorText.ts';
@@ -263,7 +263,10 @@ export function createAccountService(options: AccountServiceOptions) {
       return { ok: true, account: view(account), token: await startSignIn(account._id, (latest) => latest.googleId === googleId) };
     });
 
-  /** A recovery code works once. It ends every other sign-in, in case someone else had the password. */
+  /**
+   * A recovery code works once. Someone else may have had the password, so it ends every other
+   * sign-in and disconnects Google: that person could have connected their own account.
+   */
   const recover = (address: string, { username, code, password }: { username: string; code: string; password: string }) =>
     run(address, async () => {
       if (isWeakPassword(password, username)) throw new Refusal('WEAK_PASSWORD');
@@ -331,18 +334,24 @@ export function createAccountService(options: AccountServiceOptions) {
       return { ok: true, account: view(account) };
     });
 
-  /** Also ends every other sign-in. The first password of a Google account comes with a recovery code. */
-  const changePassword = (address: string, token: string | null, { current, password }: { current: string | null; password: string }) =>
+  /**
+   * Also ends every other sign-in. The first password of a Google account comes with a recovery
+   * code, and asks Google again: being signed in isn't enough for a new way in.
+   */
+  const changePassword = (address: string, token: string | null, change: ChangePassword) =>
     run(address, async () => {
+      const { password } = change;
       const account = await mustBeSignedIn(token);
       if (isWeakPassword(password, account.username)) throw new Refusal('WEAK_PASSWORD');
-      if (account.password === null) {
+      if ('credential' in change) {
+        const googleId = await readGoogle(change.credential);
+        if (googleId !== account.googleId) throw new Refusal('WRONG_GOOGLE');
         const recoveryCode = makeRecoveryCode();
-        const isAdded = await ask(store.addPassword(account._id, await passwords.hash(password), hashToken(recoveryCode)));
+        const isAdded = account.password === null && (await ask(store.addPassword(account._id, googleId, await passwords.hash(password), hashToken(recoveryCode))));
         if (!isAdded) throw new Refusal('WRONG_PASSWORD'); // another tab was first
         return { ok: true, account: await viewAgain(account._id), recoveryCode };
       }
-      await guess(account.usernameKey, address, () => passwords.check(current ?? '', account.password), 'WRONG_PASSWORD');
+      await guess(account.usernameKey, address, () => passwords.check(change.current, account.password), 'WRONG_PASSWORD');
       const newPassword = await passwords.hash(password);
       await ask(store.setPassword(account._id, newPassword));
       await ask(store.removeSignIns(account._id));
@@ -365,12 +374,16 @@ export function createAccountService(options: AccountServiceOptions) {
       return { ok: true, account: view(account), recoveryCode };
     });
 
-  const connectGoogle = (address: string, token: string | null, { credential }: { credential: string }) =>
+  /** Google counts only while the password is still the one that was checked, as for a new recovery code. */
+  const connectGoogle = (address: string, token: string | null, { credential, password }: { credential: string; password: string }) =>
     run(address, async () => {
-      const { _id } = await mustBeSignedIn(token);
+      const account = await mustBeSignedIn(token);
+      const saved = account.password;
       const googleId = await readGoogle(credential);
-      if (!(await ask(store.connectGoogle(_id, googleId)))) throw new Refusal('GOOGLE_TAKEN');
-      return { ok: true, account: await viewAgain(_id) };
+      await guess(account.usernameKey, address, () => passwords.check(password, saved), 'WRONG_PASSWORD');
+      const result = saved ? await ask(store.connectGoogle(account._id, saved.hash, googleId)) : 'WRONG_PASSWORD';
+      if (result !== 'connected') throw new Refusal(result);
+      return { ok: true, account: await viewAgain(account._id) };
     });
 
   const disconnectGoogle = (address: string, token: string | null) =>

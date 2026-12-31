@@ -250,7 +250,7 @@ const screens: ({ name: string } & AccountsOnScreen)[] = [
   { name: 'account-profile', account: signedIn, path: '/profile' },
   { name: 'account-profile-all-titles', account: veteran, path: '/profile' },
   { name: 'account-profile-long-name', account: { ...longName, hasGoogle: true }, hasGoogle: true, path: '/profile' },
-  { name: 'account-profile-google', account: signedIn, hasGoogle: true, path: '/profile', steps: async (page) => void (await button(page, 'Continue with Google').waitFor()) },
+  { name: 'account-profile-google', account: signedIn, hasGoogle: true, path: '/profile', steps: async (page) => void (await button(page, 'Connect Google').waitFor()) },
   { name: 'account-profile-google-only', account: { ...signedIn, hasPassword: false, hasGoogle: true }, path: '/profile' },
   {
     name: 'account-picture',
@@ -276,15 +276,30 @@ const screens: ({ name: string } & AccountsOnScreen)[] = [
   {
     name: 'account-password-first',
     account: { ...signedIn, hasPassword: false, hasGoogle: true },
+    hasGoogle: true,
     path: '/profile',
     steps: async (page) => {
       await button(page, 'Add a password').click();
-      await inWindow(page).waitFor();
+      await inWindow(page).getByRole('button', { name: 'Continue with Google' }).waitFor();
+    },
+  },
+  {
+    name: 'account-connect-google',
+    account: signedIn,
+    hasGoogle: true,
+    refuses: 'WRONG_PASSWORD',
+    path: '/profile',
+    steps: async (page) => {
+      await button(page, 'Connect Google').click();
+      await fill(page, { 'Your password': 'not the right one' });
+      await send(page, 'Continue with Google');
+      await send(page, 'Connect Google');
+      await alerts(page, 1);
     },
   },
   {
     name: 'account-password-changed',
-    account: signedIn,
+    account: { ...signedIn, hasGoogle: true },
     path: '/profile',
     steps: async (page) => {
       await button(page, 'Change password').click();

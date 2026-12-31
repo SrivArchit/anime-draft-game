@@ -40,6 +40,8 @@ export type SavedSignIn = {
 };
 
 export type CreateResult = 'created' | 'NAME_TAKEN' | 'GOOGLE_TAKEN';
+/** WRONG_PASSWORD: it is another one by now. */
+export type ConnectResult = 'connected' | 'GOOGLE_TAKEN' | 'WRONG_PASSWORD';
 
 export type AccountStore = {
   find: (accountId: string) => Promise<SavedAccount | null>;
@@ -51,16 +53,16 @@ export type AccountStore = {
   /** False if the player hasn't earned it. Null shows none. */
   setTitle: (accountId: string, title: TitleKey | null) => Promise<boolean>;
   setPassword: (accountId: string, password: SavedPassword) => Promise<void>;
-  /** The first password of an account made with Google. False if it has one by now. */
-  addPassword: (accountId: string, password: SavedPassword, recoveryHash: string) => Promise<boolean>;
+  /** The first password of an account made with Google, which was asked just now. False if it has one by now, or another Google account. */
+  addPassword: (accountId: string, googleId: string, password: SavedPassword, recoveryHash: string) => Promise<boolean>;
   /** A new recovery code, made by the person who runs the game. */
   setRecoveryHash: (accountId: string, recoveryHash: string) => Promise<void>;
   /** A new recovery code, asked for with this password. False if the password is another one by now. */
   renewRecovery: (accountId: string, passwordHash: string, recoveryHash: string) => Promise<boolean>;
-  /** Uses up a recovery code, in one step. False if another request has just used it. */
+  /** Uses up a recovery code and takes Google away, in one step. False if another request has just used it. */
   recover: (accountId: string, oldHash: string, password: SavedPassword, newHash: string) => Promise<boolean>;
-  /** False if the Google account belongs to someone else's account. */
-  connectGoogle: (accountId: string, googleId: string) => Promise<boolean>;
+  /** Adds Google, for this password. The database refuses a Google account that belongs to someone else. */
+  connectGoogle: (accountId: string, passwordHash: string, googleId: string) => Promise<ConnectResult>;
   /** False if there is no password, because then Google is the only way in. */
   disconnectGoogle: (accountId: string) => Promise<boolean>;
   /** The account, its sign-ins, its XP, its daily questions, and its name in saved matches. */
@@ -119,8 +121,8 @@ export function createMongoAccountStore(): AccountStore {
     async setPassword(accountId, password) {
       await findAccounts().updateOne({ _id: accountId }, { $set: { password } });
     },
-    async addPassword(accountId, password, recoveryHash) {
-      const { matchedCount } = await findAccounts().updateOne({ _id: accountId, password: null }, { $set: { password, recoveryHash } });
+    async addPassword(accountId, googleId, password, recoveryHash) {
+      const { matchedCount } = await findAccounts().updateOne({ _id: accountId, googleId, password: null }, { $set: { password, recoveryHash } });
       return matchedCount === 1;
     },
     async setRecoveryHash(accountId, recoveryHash) {
@@ -131,15 +133,16 @@ export function createMongoAccountStore(): AccountStore {
       return matchedCount === 1;
     },
     async recover(accountId, oldHash, password, newHash) {
-      const { matchedCount } = await findAccounts().updateOne({ _id: accountId, recoveryHash: oldHash }, { $set: { password, recoveryHash: newHash } });
+      const changes = { $set: { password, recoveryHash: newHash }, $unset: { googleId: '' as const } };
+      const { matchedCount } = await findAccounts().updateOne({ _id: accountId, recoveryHash: oldHash }, changes);
       return matchedCount === 1;
     },
-    async connectGoogle(accountId, googleId) {
+    async connectGoogle(accountId, passwordHash, googleId) {
       try {
-        await findAccounts().updateOne({ _id: accountId }, { $set: { googleId } });
-        return true;
+        const { matchedCount } = await findAccounts().updateOne({ _id: accountId, 'password.hash': passwordHash }, { $set: { googleId } });
+        return matchedCount === 1 ? 'connected' : 'WRONG_PASSWORD';
       } catch (error) {
-        if (findTaken(error) === 'googleId') return false;
+        if (findTaken(error) === 'googleId') return 'GOOGLE_TAKEN';
         throw error;
       }
     },

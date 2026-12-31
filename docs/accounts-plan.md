@@ -14,10 +14,10 @@ The repository is public. No secret, real rating or real weight may ever be comm
 
 ## Part 1: accounts
 
-- **Two ways to sign in:** username with password, and Google. One account can have both. They are joined only from the profile page while signed in, never automatically.
+- **Two ways to sign in:** username with password, and Google. One account can have both. They are joined only from the profile page while signed in, never automatically. Connecting Google needs the password, and the first password needs Google again.
 - **Username:** the same rules as player names, unique by `usernameKey`. Signed-in players use it in rooms. It can't be changed for now. Sign-up has to say when a name is taken.
 - **Password:** at least 8 characters, and very common ones are refused. Node's own scrypt with a salt for each account and OWASP's 32 MB setting (N = 2^15, r = 8, p = 3). At most two are worked out at once. Others wait in a short line, and when it is full the answer is "Try again in a moment", so a flood of sign-ins can't slow down running matches. A password is never logged.
-- **Forgotten password:** a recovery code of 16 letters and digits is shown once, and only its hash is saved. It works once, sets a new password, signs out every device and gives a new code. A Google-only account gets one when it adds a password. A signed-in player can get a new code on the profile page, for the password. A script makes one for a friend who lost both.
+- **Forgotten password:** a recovery code of 16 letters and digits is shown once, and only its hash is saved. It works once, sets a new password, signs out every device, disconnects Google and gives a new code. A Google-only account gets one when it adds a password. A signed-in player can get a new code on the profile page, for the password. A script makes one for a friend who lost both.
 - **Google:** the server checks the ID token with `google-auth-library` and saves only Google's account ID. The token also holds the email, name and photo, which are never read. The button shows only on the addresses listed in `.env`.
 - **Staying signed in:** a random token in an `HttpOnly`, `SameSite=Lax` cookie, `Secure` everywhere except on localhost, with only its hash in the database. 30 days, extended with each visit. The socket reads the cookie when it connects, so the page reconnects after signing in or out.
 - **Only our own page:** the `Origin` header must name the address that was called. This also works on links that change.

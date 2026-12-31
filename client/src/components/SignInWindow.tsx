@@ -212,7 +212,7 @@ function ChooseName({ username, setUsername, close, credential }: StepProps & { 
 }
 
 function Recover({ username, setUsername, goTo }: StepProps) {
-  const { recover } = useAccount();
+  const { recover, googleClientId } = useAccount();
   const { problem, code, isRunning, run } = useAccountAction();
   const [recoveryCode, setRecoveryCode] = useState('');
   const [password, setPassword] = useState('');
@@ -229,6 +229,8 @@ function Recover({ username, setUsername, goTo }: StepProps) {
     <>
       <Title>Choose a new password</Title>
       <p className="mt-3">Use the recovery code you saved when you made your account.</p>
+      {/* Whoever knew the old password could have connected a Google account of their own. */}
+      {googleClientId && <p className="mt-2 text-[15px] text-text-2">If Google was connected, this disconnects it. You can connect it again on your profile.</p>}
       <Form problem={isAboutPassword ? null : problem} isRunning={isRunning} label="Save new password" runningLabel="Saving…" onSubmit={submit}>
         <TextField id="account-username" label="Username" problem={wrong.name} value={username} onChange={setUsername} autoComplete="username" autoCapitalize="none" spellCheck={false} />
         <TextField id="account-code" label="Recovery code" problem={wrong.code} value={recoveryCode} onChange={setRecoveryCode} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="K7MP-Q2AB-W4XY-Z9CD" />

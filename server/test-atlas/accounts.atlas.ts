@@ -83,16 +83,19 @@ test('two people who want one name at the same moment: only one gets it', async 
   assert.equal(await store.create(account('Kai')), 'created');
   const both = await Promise.all(['Sanji', 'Zoro'].map((name) => store.create(account(name, { googleId: 'google-1' }))));
   assert.deepEqual(both.sort(), ['GOOGLE_TAKEN', 'created']);
-  assert.equal(await store.connectGoogle('id-of-Kai', 'google-1'), false);
-  assert.equal(await store.connectGoogle('id-of-Kai', 'google-2'), true);
+  assert.equal(await store.connectGoogle('id-of-Kai', password.hash, 'google-1'), 'GOOGLE_TAKEN');
+  assert.equal(await store.connectGoogle('id-of-Kai', 'an old password', 'google-2'), 'WRONG_PASSWORD');
+  assert.equal(await store.findByGoogle('google-2'), null);
+  assert.equal(await store.connectGoogle('id-of-Kai', password.hash, 'google-2'), 'connected');
   assert.equal((await store.findByGoogle('google-2'))?.username, 'Kai');
 });
 
 test('a recovery code works once, also when it is used twice at the same moment', async () => {
   assertThrowaway();
-  assert.equal(await store.create(account('Mei')), 'created');
+  assert.equal(await store.create(account('Mei', { googleId: 'google-4' })), 'created');
   const uses = await Promise.all(['a', 'b'].map((n) => store.recover('id-of-Mei', 'code-of-Mei', password, `next-${n}`)));
   assert.deepEqual(uses.sort(), [false, true]);
+  assert.equal('googleId' in (await store.find('id-of-Mei'))!, false, 'it also disconnects Google');
   assert.match((await store.findByKey('mei'))?.recoveryHash ?? '', /^next-[ab]$/);
   // A new one from the profile counts only for the password that was checked.
   assert.equal(await store.renewRecovery('id-of-Mei', 'an old password', 'not-saved'), false);
@@ -105,12 +108,13 @@ test('the first password is set once, and Google stays while it is the only way 
   assertThrowaway();
   assert.equal(await store.create(account('Robin', { password: null, recoveryHash: null, googleId: 'google-3' })), 'created');
   assert.equal(await store.disconnectGoogle('id-of-Robin'), false);
-  const added = await Promise.all(['a', 'b'].map((n) => store.addPassword('id-of-Robin', password, `code-${n}`)));
+  assert.equal(await store.addPassword('id-of-Robin', 'google-1', password, 'not-saved'), false, 'another Google account');
+  const added = await Promise.all(['a', 'b'].map((n) => store.addPassword('id-of-Robin', 'google-3', password, `code-${n}`)));
   assert.deepEqual(added.sort(), [false, true]);
   assert.equal(await store.disconnectGoogle('id-of-Robin'), true);
   assert.equal('googleId' in (await store.find('id-of-Robin'))!, false);
   // The ID is free again.
-  assert.equal(await store.connectGoogle('id-of-Mei', 'google-3'), true);
+  assert.equal(await store.connectGoogle('id-of-Mei', password.hash, 'google-3'), 'connected');
 });
 
 test('MongoDB deletes a sign-in by itself when it ends', async () => {

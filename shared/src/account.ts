@@ -70,10 +70,14 @@ export const recoverSchema = z.strictObject({ username: typedNameSchema, code: r
 export const choosePictureSchema = z.strictObject({ characterId: z.string().min(1).max(100).nullable() });
 /** One that the player has earned. Null shows none. */
 export const chooseTitleSchema = z.strictObject({ title: titleKeySchema.nullable() });
-/** `current` is null only for an account that has no password yet. */
-export const changePasswordSchema = z.strictObject({ current: typedPasswordSchema.nullable(), password: newPasswordSchema });
+/** With the password until now. An account made with Google has none yet, so its first one comes with Google's answer. */
+export const changePasswordSchema = z.union([
+  z.strictObject({ current: typedPasswordSchema, password: newPasswordSchema }),
+  z.strictObject({ credential: googleTokenSchema, password: newPasswordSchema }),
+]);
 export const newRecoveryCodeSchema = z.strictObject({ password: typedPasswordSchema });
-export const connectGoogleSchema = z.strictObject({ credential: googleTokenSchema });
+/** With the password, or anyone at a signed-in device could add their own Google account. */
+export const connectGoogleSchema = z.strictObject({ credential: googleTokenSchema, password: typedPasswordSchema });
 /** One of the two, to be sure that it's really the owner. */
 export const deleteAccountSchema = z.union([
   z.strictObject({ password: typedPasswordSchema }),
@@ -134,4 +138,5 @@ export type Account = z.infer<typeof accountSchema>;
 export type AccountPicture = z.infer<typeof accountPictureSchema>;
 export type AccountReply = z.infer<typeof accountReplySchema>;
 export type PicturesReply = z.infer<typeof picturesReplySchema>;
+export type ChangePassword = z.infer<typeof changePasswordSchema>;
 export type DeleteAccount = z.infer<typeof deleteAccountSchema>;

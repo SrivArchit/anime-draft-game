@@ -2,8 +2,8 @@ import type { Account } from '@anime-draft/shared';
 import { useEffect, useState, type ReactNode } from 'react';
 import { closePage, useAccount } from '../account/useAccount.ts';
 import { ActionButton } from '../components/ActionButton.tsx';
+import { ConnectGoogleDialog } from '../components/ConnectGoogleDialog.tsx';
 import { DeleteDialog } from '../components/DeleteDialog.tsx';
-import { GoogleButton } from '../components/GoogleButton.tsx';
 import { LinkButton } from '../components/LinkButton.tsx';
 import { NewCodeDialog } from '../components/NewCodeDialog.tsx';
 import { PageHeading } from '../components/PageHeading.tsx';
@@ -16,8 +16,9 @@ import { useAccountAction } from '../components/useAccountAction.ts';
 import { describeBadge } from '../components/xp.ts';
 import { useRoom } from '../room/useRoom.ts';
 
-/** Whoever knew the old password could have got a recovery code with it, and that would still work. */
+/** Whoever knew the old password could have got a recovery code with it, or connected their own Google account. Both would still work. */
 const passwordChanged = 'Your password is changed. Every other device is signed out. If someone else knew the old one, get a new recovery code too.';
+const aboutGoogle = 'If you didn’t connect Google yourself, disconnect it.';
 
 /**
  * Only the player sees it. Its panel stands where the lobby's does and is as wide, and so does
@@ -25,9 +26,9 @@ const passwordChanged = 'Your password is changed. Every other device is signed 
  */
 export function ProfilePage({ account }: { account: Account }) {
   const { config } = useRoom();
-  const { googleClientId, refresh, signOut, signOutEverywhere, connectGoogle, disconnectGoogle } = useAccount();
+  const { googleClientId, refresh, signOut, signOutEverywhere, disconnectGoogle } = useAccount();
   const { problem, run } = useAccountAction();
-  const [open, setOpen] = useState<'picture' | 'password' | 'new-code' | 'delete' | null>(null);
+  const [open, setOpen] = useState<'picture' | 'password' | 'new-code' | 'google' | 'delete' | null>(null);
   const [news, setNews] = useState('');
   const { username, picture, hasPassword, hasGoogle, level, title, titles, record } = account;
 
@@ -92,9 +93,9 @@ export function ProfilePage({ account }: { account: Account }) {
                     )}
                     {hasGoogle && !hasPassword && <span className="text-[15px] text-text-2">Your only way in</span>}
                     {!hasGoogle && (
-                      <div className="w-full max-w-[320px] pb-1 tablet:w-[260px]">
-                        <GoogleButton text="continue_with" onCredential={(credential) => void change(() => connectGoogle(credential), 'Google is connected.')} />
-                      </div>
+                      <LinkButton type="button" onClick={() => setOpen('google')}>
+                        Connect Google
+                      </LinkButton>
                     )}
                   </Way>
                 )}
@@ -131,11 +132,12 @@ export function ProfilePage({ account }: { account: Account }) {
       {open === 'password' && (
         <PasswordDialog
           account={account}
-          onDone={() => setNews(hasPassword ? passwordChanged : 'Your password is saved.')}
+          onDone={() => setNews(!hasPassword ? 'Your password is saved.' : hasGoogle ? `${passwordChanged} ${aboutGoogle}` : passwordChanged)}
           onClose={() => setOpen(null)}
         />
       )}
       {open === 'new-code' && <NewCodeDialog account={account} onClose={() => setOpen(null)} />}
+      {open === 'google' && <ConnectGoogleDialog account={account} onDone={() => setNews('Google is connected.')} onClose={() => setOpen(null)} />}
       {open === 'delete' && <DeleteDialog account={account} onClose={() => setOpen(null)} />}
     </div>
   );

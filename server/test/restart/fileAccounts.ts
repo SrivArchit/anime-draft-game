@@ -45,14 +45,21 @@ export function makeAccountStore(read: () => AccountData, write: (data: AccountD
     setPicture: async (id, pictureId) => void change(({ _id }) => _id === id, { pictureId }),
     setTitle: async (id, title) => change((account) => account._id === id && (title === null || (account.titles ?? []).includes(title)), { title }),
     setPassword: async (id, password) => void change(({ _id }) => _id === id, { password }),
-    addPassword: async (id, password, recoveryHash) => change((account) => account._id === id && account.password === null, { password, recoveryHash }),
+    addPassword: async (id, googleId, password, recoveryHash) => change((account) => account._id === id && account.googleId === googleId && account.password === null, { password, recoveryHash }),
     setRecoveryHash: async (id, recoveryHash) => void change(({ _id }) => _id === id, { recoveryHash }),
     renewRecovery: async (id, passwordHash, recoveryHash) => change((account) => account._id === id && account.password?.hash === passwordHash, { recoveryHash }),
-    recover: async (id, oldHash, password, recoveryHash) => change((account) => account._id === id && account.recoveryHash === oldHash, { password, recoveryHash }),
-    async connectGoogle(id, googleId) {
-      if (read().accounts.some((account) => account.googleId === googleId && account._id !== id)) return false;
-      change(({ _id }) => _id === id, { googleId });
+    async recover(id, oldHash, password, recoveryHash) {
+      const data = read();
+      const account = data.accounts.find((one) => one._id === id && one.recoveryHash === oldHash);
+      if (!account) return false;
+      Object.assign(account, { password, recoveryHash });
+      delete account.googleId;
+      write(data);
       return true;
+    },
+    async connectGoogle(id, passwordHash, googleId) {
+      if (read().accounts.some((account) => account.googleId === googleId && account._id !== id)) return 'GOOGLE_TAKEN';
+      return change((account) => account._id === id && account.password?.hash === passwordHash, { googleId }) ? 'connected' : 'WRONG_PASSWORD';
     },
     async disconnectGoogle(id) {
       const data = read();

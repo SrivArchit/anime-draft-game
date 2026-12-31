@@ -20,28 +20,80 @@ accountTest('the first time with Google asks for a username, and never joins an 
 
 accountTest('Google is joined and taken away only from the profile, and never the last way in', async ({ browser }) => {
   const mine = browser();
-  assert.equal((await mine.post('connect-google', { credential: 'good:111' })).code, 'NOT_SIGNED_IN');
+  const connect = (credential: string, password = strongPassword) => mine.post('connect-google', { credential, password });
+  assert.equal((await connect('good:111')).code, 'NOT_SIGNED_IN');
   await signUp(mine, 'Rin');
   const other = browser();
   await other.post('google', { credential: 'good:222', username: 'Kabir' });
-  assert.equal((await mine.post('connect-google', { credential: 'good:222' })).code, 'GOOGLE_TAKEN');
-  assert.ok((await mine.post('connect-google', { credential: 'good:111' })).reply.ok);
+  assert.equal((await connect('good:222')).code, 'GOOGLE_TAKEN');
+  assert.ok((await connect('good:111')).reply.ok);
   assert.equal(nameOf(await browser().post('google', { credential: 'good:111' })), 'Rin');
   assert.ok((await mine.post('disconnect-google')).reply.ok);
   assert.equal((await browser().post('google', { credential: 'good:111' })).code, 'NEEDS_USERNAME');
 
   assert.equal((await other.post('disconnect-google')).code, 'LAST_WAY');
-  const added = await other.post('password', { current: null, password: strongPassword });
+  const added = await other.post('password', { credential: 'good:222', password: strongPassword });
   assert.ok(added.reply.ok && added.reply.data.recoveryCode, 'the first password comes with a recovery code');
   assert.ok((await other.post('disconnect-google')).reply.ok);
   assert.equal(nameOf(await browser().post('sign-in', { username: 'Kabir', password: strongPassword })), 'Kabir');
+});
+
+accountTest('whoever sits at a signed-in device can’t add a way in of their own', async ({ browser, data, store }) => {
+  const mine = browser();
+  await signUp(mine, 'Rin');
+  const connect = (password?: string) => mine.post('connect-google', { credential: 'good:666', password });
+  assert.equal((await connect()).code, 'INVALID_REQUEST');
+  assert.equal((await connect('a wrong guess')).code, 'WRONG_PASSWORD');
+  // The owner's new password is saved while the old one is still being checked.
+  const { connectGoogle } = store;
+  store.connectGoogle = async (id, passwordHash, googleId) => {
+    await store.setPassword(id, { ...data().accounts[0]!.password!, hash: 'the new one' });
+    return connectGoogle(id, passwordHash, googleId);
+  };
+  assert.equal((await connect(strongPassword)).code, 'WRONG_PASSWORD');
+  assert.equal((await browser().post('google', { credential: 'good:666' })).code, 'NEEDS_USERNAME');
+
+  // The same for the first password of an account made with Google.
+  const google = browser();
+  await google.post('google', { credential: 'good:111', username: 'Kabir' });
+  const add = (body: object) => google.post('password', { ...body, password: strongPassword });
+  assert.equal((await add({})).code, 'INVALID_REQUEST');
+  assert.equal((await add({ current: null })).code, 'INVALID_REQUEST');
+  assert.equal((await add({ current: 'a guess' })).code, 'WRONG_PASSWORD');
+  assert.equal((await add({ credential: 'bad' })).code, 'WRONG_GOOGLE');
+  assert.equal((await add({ credential: 'good:666' })).code, 'WRONG_GOOGLE', 'another Google account');
+  const kabir = () => data().accounts.find(({ username }) => username === 'Kabir');
+  assert.deepEqual([kabir()?.password, kabir()?.recoveryHash], [null, null]);
+  assert.ok((await add({ credential: 'good:111' })).reply.ok);
+  // From now on, Google isn't enough for another password.
+  assert.equal((await add({ credential: 'good:111' })).code, 'WRONG_PASSWORD');
+});
+
+accountTest('a recovery code also ends the way in of someone who connected their Google account', async ({ browser, data, store }) => {
+  const mine = browser();
+  const code = await signUp(mine, 'Rin');
+  assert.ok((await mine.post('connect-google', { credential: 'good:666', password: strongPassword })).reply.ok);
+  // They are just signing in with it while the owner uses the code.
+  const { addSignIn } = store;
+  const owner = browser();
+  store.addSignIn = async (signIn) => {
+    store.addSignIn = addSignIn;
+    const { reply } = await owner.post('recover', { username: 'Rin', code, password: 'a whole new one' });
+    assert.ok(reply.ok && reply.data.account?.hasGoogle === false);
+    return addSignIn(signIn);
+  };
+  assert.equal((await browser().post('google', { credential: 'good:666' })).code, 'WRONG_SIGN_IN');
+  assert.equal((await browser().post('google', { credential: 'good:666' })).code, 'NEEDS_USERNAME');
+  assert.equal(data().signIns.length, 1);
+  assert.equal(nameOf(await owner.get('/api/account')), 'Rin');
+  assert.ok((await owner.post('connect-google', { credential: 'good:111', password: 'a whole new one' })).reply.ok, 'the owner can connect Google again');
 });
 
 accountTest('a new password needs the old one and signs out the other devices', async ({ browser }) => {
   const [mine, phone] = [browser(), browser()];
   await signUp(mine, 'Rin');
   await phone.post('sign-in', { username: 'Rin', password: strongPassword });
-  assert.equal((await mine.post('password', { current: null, password: 'a whole new one' })).code, 'WRONG_PASSWORD');
+  assert.equal((await mine.post('password', { current: null, password: 'a whole new one' })).code, 'INVALID_REQUEST');
   assert.equal((await mine.post('password', { current: 'not the old one', password: 'a whole new one' })).code, 'WRONG_PASSWORD');
   assert.equal((await mine.post('password', { current: strongPassword, password: 'password1' })).code, 'WEAK_PASSWORD');
   assert.ok((await mine.post('password', { current: strongPassword, password: 'a whole new one' })).reply.ok);

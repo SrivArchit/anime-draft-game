@@ -597,9 +597,9 @@ An account has a username with a password, or Google, or both. The two are joine
 - **Password:** 8 to 128 characters, and spaces count. Refused as too easy to guess: very common ones, also with only digits or signs behind them, the player's own name, and one or two characters repeated.
 - **How it is saved:** Node's own scrypt with OWASP's setting for 32 MB (N = 2^15, r = 8, p = 3) and 16 random bytes of salt for each account. The setting is saved with it, so it can be made stronger later.
 - **The line:** one check takes about half a second of one processor core. So two run at once and ten more wait. After that the answer is "Try again in a moment". Node works them out beside the game, not in between, so a flood of sign-ins can't slow down running matches.
-- **Recovery code:** 16 letters and digits, such as `K7MP-Q2AB-W4XY-Z9CD`, shown once at sign-up. Only its SHA-256 hash is saved. It works once: it sets a new password, signs out every device and gives a new code. An account made with Google gets its code with its first password. A signed-in player who lost the code gets a new one on the profile page, for the password. The old one then stops working, and nobody is signed out. `npm run accounts:recovery -- NAME` makes a new one for a friend who lost both.
+- **Recovery code:** 16 letters and digits, such as `K7MP-Q2AB-W4XY-Z9CD`, shown once at sign-up. Only its SHA-256 hash is saved. It works once: it sets a new password, signs out every device, disconnects Google and gives a new code. Whoever knew the old password could have connected a Google account of their own. An account made with Google gets its code with its first password. A signed-in player who lost the code gets a new one on the profile page, for the password. The old one then stops working, and nobody is signed out. `npm run accounts:recovery -- NAME` makes a new one for a friend who lost both.
 - **No hints:** a wrong name and a wrong password get the same answer after the same time, and so do a wrong name and a wrong code.
-- **A new password** signs out every other device. The recovery code stays the same. Someone who knew the old password could have got a code of their own with it, so the page then suggests a new one.
+- **A new password** signs out every other device. The recovery code stays the same. Someone who knew the old password could have got a code of their own with it, so the page then suggests a new one. With Google connected, it also says to disconnect it if the player didn't connect it.
 
 ### Staying signed in
 
@@ -619,6 +619,7 @@ An account has a username with a password, or Google, or both. The two are joine
 
 - **The server checks Google's ID token** with `google-auth-library`: the signature, that it was made for this game, who made it, and its times. The token also holds the player's email, name and photo. The server reads only the account ID, and saves nothing else.
 - **The first time,** the player chooses a username. An account that already exists is never joined, whatever its name.
+- **A new way in needs proof.** Being signed in isn't enough, because anyone could sit at that device. Connecting Google asks for the password, and counts only while that password is still the one that was checked. The first password of an account made with Google asks Google again, and the answer must be for the Google account that is connected.
 - **The button** shows only on the addresses in `GOOGLE_ADDRESSES`, because Google refuses it everywhere else.
 - **Google's script** loads only when a window with the button opens, so a player who never signs in never reaches Google. Once it has loaded, it also sets a small cookie of its own, `g_state`.
 - **Its errors are never logged,** because the library quotes the whole token in them.
@@ -1382,9 +1383,9 @@ These go over HTTP, because only an HTTP answer can set the cookie. They exist o
 | `POST …/sign-out`, `…/sign-out-everywhere` | `{}` | Ends this sign-in, or all of them |
 | `POST …/picture` | `characterId`, or null for none | Changes the picture |
 | `POST …/title` | `title`, or null for none | Changes the title that shows. Only one that the player has earned |
-| `POST …/password` | `current`, `password` | Changes the password. `current` is null for the first one |
+| `POST …/password` | `password`, with `current` or `credential` | Changes the password. The first one comes with Google's answer instead of `current` |
 | `POST …/recovery-code` | `password` | Shows a new recovery code. The one from before stops working |
-| `POST …/connect-google`, `…/disconnect-google` | `credential`, or `{}` | Adds Google, or takes it away |
+| `POST …/connect-google`, `…/disconnect-google` | `credential` and `password`, or `{}` | Adds Google, or takes it away |
 | `POST …/delete` | `password` or `credential` | Deletes the account |
 
 | Status | Codes |

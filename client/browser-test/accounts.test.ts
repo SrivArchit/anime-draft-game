@@ -256,6 +256,14 @@ async function openWithGoogle(credential: string): Promise<Page> {
   return page;
 }
 
+async function connectGoogle(page: Page, password = strongPassword): Promise<void> {
+  await button(page, 'Connect Google').click();
+  await fill(page, { 'Your password': password });
+  await press(page, 'Continue with Google');
+  await inWindow(page).getByText('Google has confirmed that it’s you.').waitFor();
+  await press(page, 'Connect Google');
+}
+
 test('Google asks for a username the first time, and is joined and taken away in the profile', limit, async () => {
   const page = await openWithGoogle('good:sanji');
   await button(page, 'Sign in').click();
@@ -278,12 +286,23 @@ test('Google asks for a username the first time, and is joined and taken away in
   await button(page, 'Add a password').click();
   await fill(page, { 'New password': strongPassword });
   await press(page, 'Save password');
+  await alert(page, 'Confirm with Google first.');
+  await page.evaluate(() => Object.assign(window, { googleCredential: 'good:nami' }));
+  await press(page, 'Continue with Google');
+  await press(page, 'Save password');
+  await alert(page, 'Use the Google account that belongs to this player.');
+  await page.evaluate(() => Object.assign(window, { googleCredential: 'good:sanji' }));
+  await press(page, 'Continue with Google');
+  await press(page, 'Save password');
   await saveCode(page);
   await sees(page, 'Your password is saved.');
   assert.equal(await focused(page), 'Change password', 'the same button, with its new name');
   await button(page, 'Disconnect').click();
   await sees(page, 'Google is disconnected.');
-  await button(page, 'Continue with Google').click();
+  await connectGoogle(page, 'not the right one');
+  await alert(page, 'That isn’t your current password.');
+  await fill(page, { 'Your password': strongPassword });
+  await press(page, 'Connect Google');
   await sees(page, 'Google is connected.');
 
   // The next time, one click is enough.
@@ -297,8 +316,9 @@ test('Google asks for a username the first time, and is joined and taken away in
   const other = await openWithGoogle('good:sanji');
   await signUp(other, 'Zoro');
   await openProfile(other, 'Zoro');
-  await button(other, 'Continue with Google').click();
-  await sees(other, 'That Google account already belongs to another player.');
+  await connectGoogle(other);
+  await alert(other, 'That Google account already belongs to another player.');
+  await press(other, 'Cancel');
 
   // Google is enough to delete the account, but only the last click does it.
   await openProfile(page, 'Sanji');
@@ -307,6 +327,33 @@ test('Google asks for a username the first time, and is joined and taken away in
   await sees(page, 'Google has confirmed that it’s you.');
   await press(page, 'Delete my account');
   await isGuest(page);
+});
+
+test('a recovery code disconnects Google, and a changed password says to look at it', limit, async () => {
+  const page = await openWithGoogle('good:thief');
+  const code = await signUp(page, 'Jinbe');
+  await openProfile(page, 'Jinbe');
+  await connectGoogle(page);
+  await sees(page, 'Google is connected.');
+  await button(page, 'Change password').click();
+  await fill(page, { 'Current password': strongPassword, 'New password': 'nine quiet lanterns' });
+  await press(page, 'Save password');
+  await sees(page, 'If you didn’t connect Google yourself, disconnect it.');
+
+  const owner = await openPage();
+  await button(owner, 'Sign in').click();
+  await press(owner, 'Forgot your password?');
+  await sees(owner, 'If Google was connected, this disconnects it. You can connect it again on your profile.');
+  await fill(owner, { Username: 'Jinbe', 'Recovery code': code, 'New password': 'three slow turtles' });
+  await press(owner, 'Save new password');
+  await saveCode(owner);
+  await openProfile(owner, 'Jinbe');
+  await button(owner, 'Connect Google').waitFor();
+  await page.reload();
+  await isGuest(page);
+  await button(page, 'Sign in').click();
+  await press(page, 'Sign in with Google');
+  await heading(page, 'Choose a username').waitFor(); // it belongs to nobody any more
 });
 
 test('without Google’s script, the username and password still work', limit, async () => {

@@ -10,6 +10,7 @@ import {
   type AccountErrorCode,
   type AccountPicture,
   type AccountReply,
+  type ChangePassword,
   type DeleteAccount,
   type PublicConfig,
   type TitleKey,
@@ -137,11 +138,11 @@ export function createAccountStore({ storage, fetch, onNewCookie }: AccountStore
     choosePicture: (characterId: string | null) => send('/picture', { characterId }, false),
     /** The one that shows by the name. Null shows none. */
     chooseTitle: (title: TitleKey | null) => send('/title', { title }, false),
-    /** `current` is null for an account that has no password yet. */
-    changePassword: (current: string | null, password: string) => send('/password', { current, password }, current !== null),
+    /** With the current password, or with Google's answer for the first one. That one signs nobody out. */
+    changePassword: (change: ChangePassword) => send('/password', change, 'current' in change),
     /** The answer brings the new code, and its window then opens by itself. */
     renewRecoveryCode: (password: string) => send('/recovery-code', { password }, false),
-    connectGoogle: (credential: string) => send('/connect-google', { credential }, false),
+    connectGoogle: (credential: string, password: string) => send('/connect-google', { credential, password }, false),
     disconnectGoogle: () => send('/disconnect-google', {}, false),
     deleteAccount: (proof: DeleteAccount) => send('/delete', proof, true),
     /** The player has the code now. */
