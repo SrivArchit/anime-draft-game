@@ -38,6 +38,8 @@ export type AccountStoreOptions = {
   fetch: typeof fetch;
   /** The browser has another cookie now. The game's connection must start again, because it read the old one. */
   onNewCookie: () => void;
+  /** Nobody uses this page right now, so it sends nothing. */
+  isResting?: () => boolean;
 };
 
 export type AccountStore = ReturnType<typeof createAccountStore>;
@@ -47,7 +49,7 @@ const replyLimitMs = 20_000;
 export const retryMs = 10_000;
 export const noReply = 'The server didn’t answer. Try again.';
 
-export function createAccountStore({ storage, fetch, onNewCookie }: AccountStoreOptions) {
+export function createAccountStore({ storage, fetch, onNewCookie, isResting = () => false }: AccountStoreOptions) {
   const remembered = loadAccount(storage);
   let view: AccountView = { isOn: remembered !== null, account: remembered, isChecked: false, googleClientId: null, recoveryCode: null };
   const listeners = new Set<() => void>();
@@ -105,7 +107,8 @@ export function createAccountStore({ storage, fetch, onNewCookie }: AccountStore
     if (before !== answers) return; // the player signed in or out in the meantime
     if (!reply?.ok) {
       // Nobody knows right now, so the page stays as it is. Entering a room asks again.
-      retryTimer = setTimeout(() => void load(), retryMs);
+      // A page that rests asks nothing. It loads this again when it connects.
+      retryTimer = setTimeout(() => void (isResting() || load()), retryMs);
       return;
     }
     const { account } = reply.data;

@@ -6,6 +6,7 @@ import { ReactionAnnouncer, ReactionButton } from './components/Reactions.tsx';
 import { RecoveryCodeWindow } from './components/RecoveryCodeWindow.tsx';
 import { SoundButton } from './components/SoundButton.tsx';
 import { useShownRoom } from './components/useShownRoom.ts';
+import { useWakeLock } from './components/useWakeLock.ts';
 import { BidWarPage } from './pages/BidWarPage.tsx';
 import { ClashPage } from './pages/ClashPage.tsx';
 import { DailyPage } from './pages/DailyPage.tsx';
@@ -28,6 +29,8 @@ export function App() {
   const room = useShownRoom();
   const { state } = room;
   useSounds(state, session?.playerId ?? null, isConnected);
+  // Until the results: the vote and the Clash need no touch for a while either.
+  useWakeLock(!ended && session !== null && state !== null && state.status !== 'lobby' && state.results === null);
   // The draft has its sound button in the status panel. See CurrentPage.
   const isDraft = !ended && session !== null && state?.status === 'in_progress';
   // Without a connection the room is only a picture of how it was, so it loses its colour.

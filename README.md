@@ -126,7 +126,7 @@ While `npm run dev:phone` runs, the server prints one line a minute, so you can 
 - **Players:** how long a message took to reach the server and come back, for each page that is in a room, fastest first. Under about 300 ms feels instant. Over 1000 ms that player sees "Slow connection", and the lag is on their side or yours. `?` means that page hasn't been measured yet, and `none` means nobody is in a room.
 - **Server delay:** how late the server's own timers ran. Up to about 20 ms is normal on Windows. Hundreds of milliseconds mean the PC itself is busy, and everyone lags at once.
 - **Last save:** how long the newest save to the database took, and how long ago it ended. The game never waits for a save, so a slow save doesn't lag anyone. `failed after 5.0 s` means the database didn't answer within 5 seconds. The server tries again, and a later save brings it up to date. Many failures in a row mean your home internet is struggling, and a restart in the meantime would lose the newest turns.
-- **Free memory:** how much memory the PC has left. Under about 1 GB, close some programs.
+- **Free memory:** how much memory the server can still use. On your PC, close some programs when it is under about 1 GB.
 
 `npm run dev:phone` also hides the "ECONNREFUSED" and "ECONNRESET" lines. They only meant that a page asked for the game server while it was starting or restarting, which is harmless.
 

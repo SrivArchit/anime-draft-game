@@ -18,6 +18,9 @@ import type { AccountService } from '../accounts/accountService.ts';
 import type { DailyService } from '../daily/dailyService.ts';
 import { errorText } from '../errorText.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
+import { findAddress } from '../sockets/clientAddress.ts';
+import { addressLimitMessage } from '../sockets/outgoing.ts';
+import type { AddressLimiter } from '../sockets/rateLimiter.ts';
 import { createAccountRouter } from './accounts.ts';
 import { createDailyRouter } from './daily.ts';
 import { createPageRouter } from './page.ts';
@@ -29,6 +32,8 @@ type AppOptions = {
   accounts?: AccountsOnPage | null;
   /** The folder with the built page. Without one, or while it is empty, the server has only /api. */
   pageFolder?: string | null;
+  /** Counts the requests to the three addresses below, for each address they come from. Missing means no limit. */
+  requests?: { limiter: AddressLimiter; trustedProxies: BlockList | null } | null;
   /** Only tests pass this. */
   randomInt?: RandomInt;
 };
@@ -47,9 +52,18 @@ export type GoogleButton = { clientId: string; addresses: string[] };
 /** More than the landing page or the lobby shows at once, so that they have others to change to. */
 const showcaseSize = 12;
 
-export function createApp({ catalogue, isDatabaseConnected, accounts = null, pageFolder = null, randomInt = cryptoRandomInt }: AppOptions) {
+export function createApp({ catalogue, isDatabaseConnected, accounts = null, pageFolder = null, requests = null, randomInt = cryptoRandomInt }: AppOptions) {
   const app = express();
   app.disable('x-powered-by');
+
+  if (requests) {
+    const { limiter, trustedProxies } = requests;
+    app.use(['/api/health', '/api/config', '/api/showcase'], ({ socket, headers }, response, next) => {
+      const { key } = findAddress({ remoteAddress: socket.remoteAddress, forwardedFor: headers['x-forwarded-for'] }, trustedProxies);
+      if (limiter.allow(key)) return next();
+      response.status(429).json({ error: { code: 'RATE_LIMITED', message: addressLimitMessage } });
+    });
+  }
 
   app.get('/api/health', (_request, response) => {
     const connected = isDatabaseConnected();

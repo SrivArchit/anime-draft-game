@@ -3,7 +3,10 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test, type TestContext } from 'node:test';
 import { createApp } from '../src/http/app.ts';
+import { limits } from '../src/config/game.ts';
 import { buildCatalogue } from '../src/persistence/characterCatalogue.ts';
+import { readProxyList } from '../src/sockets/clientAddress.ts';
+import { createAddressLimiter } from '../src/sockets/rateLimiter.ts';
 
 const catalogue = buildCatalogue([
   {
@@ -23,6 +26,33 @@ async function startApp(t: TestContext, databaseConnected: boolean, characters =
   t.after(() => server.close());
   return `http://localhost:${(server.address() as AddressInfo).port}`;
 }
+
+test('one address may ask for the three public addresses 300 times a minute, all together', async (t) => {
+  let now = 0;
+  const requests = { limiter: createAddressLimiter(limits.requestsPerAddress, () => now), trustedProxies: readProxyList('127.0.0.1, ::1') };
+  const server = createServer(createApp({ catalogue, isDatabaseConnected: () => true, requests }));
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  t.after(() => server.close());
+  const url = `http://localhost:${(server.address() as AddressInfo).port}`;
+  const ask = async (path: string, address = '203.0.113.5') => {
+    const response = await fetch(url + path, { headers: { 'X-Forwarded-For': address } });
+    return { status: response.status, body: await response.text() };
+  };
+  const paths = ['/api/health', '/api/config', '/api/showcase'];
+  for (let round = 0; round < 100; round += 1) {
+    const answers = await Promise.all(paths.map((path) => ask(path)));
+    assert.deepEqual(answers.map(({ status }) => status), [200, 200, 200]);
+  }
+  for (const path of paths) {
+    const { status, body } = await ask(path);
+    assert.equal(status, 429);
+    assert.match(body, /"RATE_LIMITED"/);
+    assert.equal((await ask(path, '203.0.113.6')).status, 200, 'another address has its own count');
+  }
+  assert.equal((await ask('/api/nothing')).status, 404, 'only those three count');
+  now += limits.requestsPerAddress.perMs;
+  assert.equal((await ask('/api/config')).status, 200);
+});
 
 test('GET /api/config never contains ratings or weights', async (t) => {
   const response = await fetch(`${await startApp(t, true)}/api/config`);

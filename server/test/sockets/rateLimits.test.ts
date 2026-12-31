@@ -2,11 +2,11 @@
 
 import assert from 'node:assert/strict';
 import { limits, timing } from '../../src/config/game.ts';
-import { addressLimitMessage } from '../../src/sockets/outgoing.ts';
-import { codeOf, countMessages, done, enter, firstOf, makeRoom, playAllPicks, since, type Player } from './players.ts';
+import { addressLimitMessage, matchLimitMessage } from '../../src/sockets/outgoing.ts';
+import { codeOf, countMessages, done, enter, firstOf, makeRoom, playAllPicks, since, waitFor, type Player } from './players.ts';
 import { socketTest, type Client, type World } from './socketTest.ts';
 
-const { eventsPerConnection, roomsPerAddress, joinsPerAddress } = limits;
+const { eventsPerConnection, roomsPerAddress, joinsPerAddress, connectionsPerAddress, openPerAddress, matchesPerAddress } = limits;
 const loopback = '127.0.0.1, ::1'; // where the tests connect from
 
 /** Waits a second, so that every connection may send 10 events again. */
@@ -193,6 +193,54 @@ socketTest('reconnecting never uses up a join attempt, whether it works or not',
   await tryToJoin(world, await world.connect(), joinsPerAddress.max);
 }, { limits });
 
+// --- Connections and matches per address --------------------------------------
+
+socketTest('an address may have 100 connections open, and a closed one makes room', async (world) => {
+  // In groups, because this computer refuses a hundred at the same instant.
+  const clients: Client[] = [];
+  while (clients.length < openPerAddress) clients.push(...(await Promise.all(Array.from({ length: 20 }, () => world.connect()))));
+  await assert.rejects(world.connect(), 'the next one is refused');
+  assert.ok(clients.every((client) => client.isConnected()), 'the others stay');
+
+  await firstOf(clients).disconnect();
+  await waitFor(async () => world.server.io.engine.clientsCount < openPerAddress);
+  await world.connect();
+  await assert.rejects(world.connect());
+}, { limits });
+
+socketTest('an address may open 200 connections a minute', async (world) => {
+  for (let opened = 0; opened < connectionsPerAddress.max; opened += 1) await (await world.connect()).disconnect();
+  await assert.rejects(world.connect());
+  world.clock.now += connectionsPerAddress.perMs;
+  await world.connect();
+}, { limits });
+
+socketTest('an address may start 200 matches an hour, rematches included, and a refused start doesn’t count', async (world) => {
+  const { host, guests } = await makeRoom(world, 'Archit', 'Rin');
+  const guest = firstOf(guests);
+  rest(world);
+  // Only the host may start, so these never start and never count.
+  for (let tries = 0; tries < 5; tries += 1) assert.equal(codeOf(await guest.client.ask('start_game')), 'NOT_HOST');
+
+  assert.deepEqual(await host.client.ask('start_game'), done);
+  await playAllPicks(world, [host, guest], { beforeEach: () => rest(world) });
+  world.clock.advance(timing.voteMs);
+  rest(world);
+  for (const { client } of [host, guest]) assert.deepEqual(await client.ask('set_rematch_ready', { ready: true }), done);
+  assert.deepEqual(await host.client.ask('start_rematch'), done);
+
+  // This test has a limit of 3, so one more may start.
+  const other = await makeRoom(world, 'Sora', 'Mio');
+  assert.deepEqual(await other.host.client.ask('start_game'), done);
+  const last = await makeRoom(world, 'Kai', 'Yui');
+  const reply = await last.host.client.ask('start_game');
+  assert.deepEqual(reply.error, { code: 'RATE_LIMITED', message: matchLimitMessage });
+  assert.equal(world.server.rooms.findRoom(last.host.session.roomCode)?.match ?? null, null);
+
+  world.clock.now += matchesPerAddress.perMs;
+  assert.deepEqual(await last.host.client.ask('start_game'), done);
+}, { limits: { ...limits, matchesPerAddress: { max: 3, perMs: 3_600_000 } } });
+
 // --- Behind a proxy -----------------------------------------------------------
 
 /** Uses up every join attempt of one address. */
@@ -251,12 +299,18 @@ socketTest('an unreadable address from the proxy gives one warning, without the 
 
 socketTest('the counters of every address are deleted when they end', async (world) => {
   const count = 12;
+  const clients: Client[] = [];
   for (let index = 0; index < count; index += 1) {
     const client = await world.connect({}, { 'x-forwarded-for': `203.0.113.${index}` });
     assert.equal(codeOf(await client.ask('join_room', { roomCode: 'ZZZZZZ', username: 'Guest' })), 'ROOM_NOT_FOUND');
     await enter(client, 'create_room', { username: 'Host' });
+    clients.push(client);
   }
-  assert.equal(world.server.countAddresses(), 2 * count);
+  // Joins, new rooms, new connections and open ones.
+  assert.equal(world.server.countAddresses(), 4 * count);
+  for (const client of clients) await client.disconnect();
+  await waitFor(async () => world.server.io.engine.clientsCount === 0);
+  assert.equal(world.server.countAddresses(), 3 * count, 'nobody has a connection open');
   world.clock.now += joinsPerAddress.perMs;
   world.server.cleanUp();
   assert.equal(world.server.countAddresses(), count, 'the counters for new rooms run for 10 minutes');

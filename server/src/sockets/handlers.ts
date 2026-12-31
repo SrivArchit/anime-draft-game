@@ -41,7 +41,7 @@ import type { AccountService, Entrant } from '../accounts/accountService.ts';
 import type { FlagStore } from '../persistence/flagStore.ts';
 import type { Room } from '../rooms/room.ts';
 import type { EnterResult, Member, RoomResult, RoomService } from '../rooms/roomService.ts';
-import { addressLimitMessage, checkOutgoing, errorMessages, logError } from './outgoing.ts';
+import { addressLimitMessage, checkOutgoing, errorMessages, logError, matchLimitMessage } from './outgoing.ts';
 
 /** What the server remembers about a connection. */
 type SocketData = {
@@ -68,6 +68,8 @@ type HandlerOptions = {
   allowEvent: () => boolean;
   allowNewRoom: () => boolean;
   allowJoin: () => boolean;
+  /** Started matches and rematches. `undo` takes one back that didn't start. */
+  matches: { allow: () => boolean; undo: () => void };
   flags: FlagStore;
   /** Null while accounts are off. */
   accounts: AccountService | null;
@@ -97,7 +99,7 @@ export function unbind(socket: GameSocket): void {
 }
 
 export function registerHandlers(options: HandlerOptions): void {
-  const { socket, rooms, viewRoom, sendState, endSession, findSockets, allowNewRoom, allowJoin, flags, accounts, signInToken, now } = options;
+  const { socket, rooms, viewRoom, sendState, endSession, findSockets, allowNewRoom, allowJoin, matches, flags, accounts, signInToken, now } = options;
   listen(options, 'create_room', createRoomSchema, (payload) => enter(allowNewRoom, payload, (entrant) => rooms.createRoom(payload, entrant)));
   listen(options, 'join_room', joinRoomSchema, (payload) => enter(allowJoin, payload, (entrant) => rooms.joinRoom(payload, entrant)));
 
@@ -105,7 +107,7 @@ export function registerHandlers(options: HandlerOptions): void {
     asMember((member) => rooms.updateSettings(member, payload)),
   );
   listen(options, 'switch_team', switchTeamSchema, (payload) => asMember((member) => rooms.switchTeam(member, payload)));
-  listen(options, 'start_game', startGameSchema, () => asMember((member) => rooms.startGame(member)));
+  listen(options, 'start_game', startGameSchema, () => startMatch((member) => rooms.startGame(member)));
   listen(options, 'select_attribute', selectAttributeSchema, (payload) =>
     asMember((member) => rooms.selectAttribute(member, payload)),
   );
@@ -120,7 +122,7 @@ export function registerHandlers(options: HandlerOptions): void {
   listen(options, 'set_rematch_ready', setRematchReadySchema, (payload) =>
     asMember((member) => rooms.setRematchReady(member, payload)),
   );
-  listen(options, 'start_rematch', startRematchSchema, () => asMember((member) => rooms.startRematch(member)));
+  listen(options, 'start_rematch', startRematchSchema, () => startMatch((member) => rooms.startRematch(member)));
   listen(options, 'flag_pick', flagPickSchema, flagPick);
   listen(options, 'cast_vote', castVoteSchema, (payload) => asMember((member) => rooms.castVote(member, payload)));
   listen(options, 'skip_clash', skipClashSchema, () => asMember((member) => rooms.skipClash(member)));
@@ -177,6 +179,15 @@ export function registerHandlers(options: HandlerOptions): void {
     }
     bind(socket, { roomCode, playerId });
     sendState(socket, result.room);
+  }
+
+  /** A start that the rules refuse doesn't count. */
+  function startMatch(start: (member: Member) => RoomResult): EmptyReply {
+    if (!socket.data.member) return failed('NOT_IN_ROOM');
+    if (!matches.allow()) return failed('RATE_LIMITED', matchLimitMessage);
+    const reply = asMember(start);
+    if (!reply.ok) matches.undo();
+    return reply;
   }
 
   type EnterRoom = (entrant: Entrant | null) => EnterResult;

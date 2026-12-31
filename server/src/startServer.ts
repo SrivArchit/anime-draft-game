@@ -5,7 +5,7 @@ import type { AddressInfo, BlockList } from 'node:net';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createAccountService, type AccountService } from './accounts/accountService.ts';
 import { SetupError } from './config/env.ts';
-import { startup, type AccountLimits, type Attribute, type Limits } from './config/game.ts';
+import { limits as configuredLimits, startup, type AccountLimits, type Attribute, type Limits } from './config/game.ts';
 import { createDailyService } from './daily/dailyService.ts';
 import type { Passwords } from './accounts/passwords.ts';
 import type { CheckGoogle } from './accounts/googleCheck.ts';
@@ -19,6 +19,7 @@ import type { XpStore } from './persistence/xpStore.ts';
 import { loadRooms } from './rooms/loadRooms.ts';
 import { createMatchSaver, type MatchStore } from './rooms/matchSaver.ts';
 import type { Room } from './rooms/room.ts';
+import { createAddressLimiter } from './sockets/rateLimiter.ts';
 import { createSocketServer, scheduleWithTimeout } from './sockets/socketServer.ts';
 import { startStatusLine } from './statusLine.ts';
 import { addBadges, loadDueMatches } from './xp/loadXp.ts';
@@ -68,7 +69,7 @@ type Options = {
   limits?: Limits;
 };
 
-export async function startServer({ host, port, database, attributes, trustedProxies, accounts = null, hasStatusLine = false, pageFolder = null, retryMs = startup.retryMs, limits }: Options) {
+export async function startServer({ host, port, database, attributes, trustedProxies, accounts = null, hasStatusLine = false, pageFolder = null, retryMs = startup.retryMs, limits = configuredLimits }: Options) {
   // The port stays closed until the matches are loaded. Until then pages can't
   // connect, so they keep trying. If they could, the server would not know their
   // room, and the session_ended it sends would make them delete their session.
@@ -104,9 +105,10 @@ export async function startServer({ host, port, database, attributes, trustedPro
       updateBadge: (id, badge) => rooms.updateBadge(id, badge),
     });
   const onPage = service && daily && accounts && { service, daily, trustedProxies, google: accounts.google };
-  const httpServer = createServer(createApp({ catalogue, isDatabaseConnected: isConnected, accounts: onPage, pageFolder }));
+  const limiter = createAddressLimiter(limits.requestsPerAddress, Date.now);
+  const httpServer = createServer(createApp({ catalogue, isDatabaseConnected: isConnected, accounts: onPage, pageFolder, requests: { limiter, trustedProxies } }));
   const saver = createMatchSaver({ store: database.store, now: Date.now, schedule: scheduleWithTimeout });
-  const { io, rooms } = createSocketServer(httpServer, { catalogue, saver, flags: database.flags, accounts: service, xp, attributes, trustedProxies, limits });
+  const { io, rooms } = createSocketServer(httpServer, { catalogue, saver, flags: database.flags, accounts: service, xp, attributes, trustedProxies, requests: limiter, limits });
   rooms.restore(savedRooms);
   // A match whose vote or Clash goes on gives its XP when that is over.
   for (const match of dueMatches) if (!rooms.hidesResults(match._id)) xp?.start(match);

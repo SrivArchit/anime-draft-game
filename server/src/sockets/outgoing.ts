@@ -38,6 +38,7 @@ export function logError(action: string, error: unknown): void {
 
 /** For the limits on new rooms and joining, where a moment is not enough. */
 export const addressLimitMessage = 'Too many requests from your network. Try again in a few minutes.';
+export const matchLimitMessage = 'Too many matches were started from your network. Try again in an hour.';
 
 /** Record makes TypeScript report any code that has no message. */
 export const errorMessages: Record<ErrorCode, string> = {

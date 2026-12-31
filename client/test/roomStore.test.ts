@@ -3,7 +3,7 @@
 import type { PublicConfig, RoomState, Session } from '@anime-draft/shared';
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { createRoomStore, groupClicksMs, messages, reactionShownMs, type RoomStoreOptions } from '../src/room/roomStore.ts';
+import { createRoomStore, groupClicksMs, messages, reactionShownMs, wakingMs, type RoomStoreOptions } from '../src/room/roomStore.ts';
 import { loadSession, saveSession } from '../src/room/session.ts';
 
 const session: Session = { roomCode: 'K7MPQ2', playerId: 'p_aaaaaaaaaa', token: 'a'.repeat(43) };
@@ -28,6 +28,10 @@ function makeServer() {
   const socket = {
     connected: false,
     on: (event: string, handler: () => void) => void handlers.set(event, handler),
+    /** How often the page opened or closed the connection itself. */
+    calls: [] as string[],
+    connect: () => void socket.calls.push('connect'),
+    disconnect: () => void socket.calls.push('disconnect'),
     timeout: () => ({
       emit: (event: string, payload: unknown, answer: Answer) => void sent.push({ event, payload, answer }),
     }),
@@ -36,6 +40,7 @@ function makeServer() {
   return {
     socket: socket as unknown as RoomStoreOptions['socket'],
     sent,
+    calls: socket.calls,
     send,
     connect: () => ((socket.connected = true), send('connect')),
     disconnect: () => ((socket.connected = false), send('disconnect')),
@@ -447,4 +452,71 @@ test('with an old cookie, the page connects again and enters once more, but only
   const trying = lastStore.actions.createRoom('Rin');
   last.answer(signedOut);
   assert.deepEqual([await trying, last.sent.length], [refused, 1]);
+});
+
+// --- Resting and waking -------------------------------------------------------
+
+test('a page that rests closes the connection and looks the same', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { server, store } = setUp();
+  store.start();
+  server.connect();
+  store.rest();
+  server.disconnect();
+  assert.deepEqual(server.calls, ['connect', 'disconnect']);
+  t.mock.timers.tick(60 * 60_000);
+  assert.deepEqual([store.read().isConnected, store.read().isWaking], [true, false]);
+
+  store.wake();
+  store.wake(); // a second touch
+  assert.deepEqual(server.calls, ['connect', 'disconnect', 'connect']);
+  assert.equal(store.read().isConnected, true, 'nothing shows for a quick server');
+  server.connect();
+  t.mock.timers.tick(wakingMs);
+  assert.equal(store.read().isWaking, false);
+});
+
+test('a tap on a button that wakes the page still counts', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { server, store } = setUp();
+  server.connect();
+  store.rest();
+  server.disconnect();
+  const creating = store.actions.createRoom('Archit');
+  assert.deepEqual([server.calls.at(-1), server.sent.length], ['connect', 0]);
+  server.connect();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(server.sent.map(({ event }) => event), ['create_room'], 'sent once');
+  server.answer({ ok: false, error: { code: 'RATE_LIMITED', message: 'Wait.' } });
+  assert.equal((await creating).ok, false);
+
+  // A server that is really asleep: the page says so, and the tap must be made again.
+  store.rest();
+  server.disconnect();
+  const second = store.actions.createRoom('Archit');
+  t.mock.timers.tick(wakingMs);
+  assert.deepEqual(await second, { ok: false, code: null, message: messages.notConnected });
+  server.connect();
+  await Promise.resolve();
+  assert.equal(server.sent.length, 1, 'nothing is sent later');
+});
+
+test('after 4 seconds without a connection the server was asleep', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { server, store } = setUp();
+  store.start();
+  t.mock.timers.tick(wakingMs - 1);
+  assert.equal(store.read().isWaking, false);
+  t.mock.timers.tick(1);
+  assert.equal(store.read().isWaking, true);
+  server.connect();
+  assert.equal(store.read().isWaking, false);
+  server.disconnect();
+  assert.deepEqual([store.read().isConnected, store.read().isWaking], [false, false]);
+  t.mock.timers.tick(wakingMs);
+  assert.equal(store.read().isWaking, true);
+  // Resting ends the tries, and shows nothing.
+  store.rest();
+  assert.deepEqual([store.read().isConnected, store.read().isWaking], [true, false]);
 });

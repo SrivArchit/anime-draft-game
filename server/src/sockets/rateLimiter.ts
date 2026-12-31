@@ -32,6 +32,8 @@ export function createCounter({ max, perMs }: Limit, now: () => number) {
   return { allow, undo, hasEnded, isFull };
 }
 
+export type AddressLimiter = ReturnType<typeof createAddressLimiter>;
+
 /** One counter for each address, or for any other text, such as an account's name. Addresses stay in memory only and are never logged. */
 export function createAddressLimiter(limit: Limit, now: () => number) {
   const counters = new Map<string, ReturnType<typeof createCounter>>();

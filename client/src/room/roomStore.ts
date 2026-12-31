@@ -34,7 +34,10 @@ export type Notice = { type: RoomNotice['type']; username: string; attributeName
 export type ShownReaction = { id: number; playerId: string; emoji: string };
 
 export type RoomView = {
+  /** Also true while the page rests: it connects by itself as soon as someone needs it. */
   isConnected: boolean;
+  /** Connecting takes so long that the server was probably asleep. */
+  isWaking: boolean;
   /** Who this tab is. Null when it is in no room. */
   session: Session | null;
   /** The newest room_state. Null until the first one arrives. */
@@ -88,6 +91,8 @@ export const groupClicksMs = 300;
 /** How long an emoji's bubble shows. */
 export const reactionShownMs = 3_000;
 const retryConfigMs = 3_000;
+/** A server that is awake answers far sooner. */
+export const wakingMs = 4_000;
 
 const done: ActionResult = { ok: true };
 const failed = (message: string): ActionResult => ({ ok: false, code: null, message });
@@ -101,6 +106,7 @@ export const messages = {
 export function createRoomStore({ socket, storage, inviteCode, loadConfig, showPath, now, isGuest = () => false, renewSignIn = async () => false }: RoomStoreOptions) {
   let view: RoomView = {
     isConnected: false,
+    isWaking: false,
     session: loadSession(storage),
     state: null,
     sideState: null,
@@ -120,6 +126,8 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
   let acceptAnyVersion = true;
   let categoryTimer: ReturnType<typeof setTimeout> | undefined;
   let reactionCount = 0;
+  let isResting = false;
+  let wakingTimer: ReturnType<typeof setTimeout> | undefined;
 
   function change(changes: Partial<RoomView>): void {
     view = { ...view, ...changes };
@@ -131,11 +139,49 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
   socket.on('connect', () => {
     // A server that restarted may be one version behind.
     acceptAnyVersion = true;
-    change({ isConnected: true });
+    isResting = false;
+    clearTimeout(wakingTimer);
+    change({ isConnected: true, isWaking: false });
     void refreshConfig();
   });
 
-  socket.on('disconnect', () => change({ isConnected: false }));
+  socket.on('disconnect', () => {
+    if (isResting) return; // the page closed it itself, and shows nothing
+    change({ isConnected: false });
+    expectConnection();
+  });
+
+  /** From here on a connection should come soon. If it doesn't, the page says why. */
+  function expectConnection(): void {
+    clearTimeout(wakingTimer);
+    wakingTimer = setTimeout(() => change({ isConnected: false, isWaking: true }), wakingMs);
+  }
+
+  function rest(): void {
+    isResting = true;
+    clearTimeout(wakingTimer);
+    socket.disconnect(); // also ends the tries of a page that isn't connected
+    change({ isConnected: true, isWaking: false });
+  }
+
+  function wake(): void {
+    if (!isResting) return;
+    isResting = false;
+    expectConnection();
+    socket.connect();
+  }
+
+  /** False if the page isn't connected and doesn't expect to be in a moment. */
+  function untilConnected(): Promise<boolean> {
+    wake();
+    return new Promise((resolve) => {
+      const stop = subscribe(() => {
+        if (!socket.connected && view.isConnected) return;
+        stop();
+        resolve(socket.connected);
+      });
+    });
+  }
 
   socket.on('room_state', (state) => {
     if (state.roomCode !== view.session?.roomCode) return;
@@ -188,7 +234,7 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     try {
       change({ config: await loadConfig() });
     } catch {
-      setTimeout(() => void (view.isConnected && refreshConfig()), retryConfigMs);
+      setTimeout(() => void (socket.connected && refreshConfig()), retryConfigMs);
     }
   }
 
@@ -237,7 +283,9 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
   ): Promise<ActionResult> {
     // Socket.IO would keep the request and send it after reconnecting. By then an
     // old click on Leave could be the last thing the player wants.
-    if (!socket.connected) return Promise.resolve(failed(messages.notConnected));
+    if (!socket.connected && !view.isConnected) return Promise.resolve(failed(messages.notConnected));
+    // The tap that wakes a resting page may already be on a button.
+    if (!socket.connected) return untilConnected().then((isBack) => (isBack ? ask(event, payload, receive) : failed(messages.notConnected)));
     return new Promise((resolve) => {
       const untyped = socket as unknown as Socket; // the two types above fix the names and payloads
       untyped.timeout(replyLimitMs).emit(event, payload, (problem: Error | null, reply: Reply) => {
@@ -390,13 +438,23 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     },
   };
 
+  function subscribe(listener: () => void): () => void {
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+  }
+
   return {
     actions,
     read: (): RoomView => view,
-    subscribe(listener: () => void): () => void {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
+    subscribe,
+    /** The first connection of the page. */
+    start(): void {
+      expectConnection();
+      socket.connect();
     },
+    /** Closes the connection of a page that nobody uses, and opens it again. room/rest.ts says when. */
+    rest,
+    wake,
     /** For when the player looks at the page again. If a phone slept, this also finds out that the connection is dead. */
     wakeUp: () => void (view.session && request('request_sync')),
   };

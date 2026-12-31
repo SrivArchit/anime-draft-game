@@ -1,7 +1,6 @@
 // One short line a minute while npm run dev:phone runs, so a slow connection can be told
 // apart from a slow server. It holds numbers only: no name, address, room code or rating.
 
-import { freemem } from 'node:os';
 import type { MatchSaver, SaveReport } from './rooms/matchSaver.ts';
 import type { GameServer } from './sockets/handlers.ts';
 
@@ -37,7 +36,7 @@ export function startStatusLine({ io, saver, everyMs = 60_000, now = Date.now, p
     // Only connections in a room, so a landing page someone left open doesn't count.
     const checks = [...io.of('/').sockets.values()].flatMap(({ data }) => (data.member ? [data.checkMs ?? null] : []));
     const delay = { averageMs: ticks > 0 ? lateTotal / ticks : 0, worstMs: lateWorst };
-    print(describeStatus({ checks, delay, saves: saver.takeReport(), freeBytes: freemem(), now: now() }));
+    print(describeStatus({ checks, delay, saves: saver.takeReport(), freeBytes: process.availableMemory(), now: now() }));
     lateTotal = 0;
     lateWorst = 0;
     ticks = 0;
@@ -57,6 +56,7 @@ type Status = {
   checks: (number | null)[];
   delay: { averageMs: number; worstMs: number };
   saves: { last: SaveReport | null; failed: number };
+  /** What this process may still use. On a small host that is far less than the whole machine has. */
   freeBytes: number;
   now: number;
 };
@@ -72,7 +72,8 @@ export function describeStatus({ checks, delay, saves, freeBytes, now }: Status)
   const times = [...known.map(String), ...Array<string>(waiting).fill('?')];
   const players = checks.length === 0 ? 'none' : `${times.join(', ')} ms`;
   const server = `${Math.round(delay.averageMs)} ms, worst ${Math.round(delay.worstMs)} ms`;
-  const memory = `${(freeBytes / 1024 ** 3).toFixed(1)} GB`;
+  const megabytes = freeBytes / 1024 ** 2;
+  const memory = megabytes < 1024 ? `${Math.round(megabytes)} MB` : `${(megabytes / 1024).toFixed(1)} GB`;
   return [time, `Players: ${players}`, `Server delay: ${server}`, `Last save: ${describeSaves(saves, now)}`, `Free memory: ${memory}`].join(' | ');
 }
 

@@ -1,6 +1,6 @@
 import { reactionSchema, roomNoticeSchema, roomStateSchema, sessionEndedSchema, sideStateSchema, xpUpdateSchema, type SessionEnded } from '@anime-draft/shared';
 import { randomInt as cryptoRandomInt } from 'node:crypto';
-import type { Server as HttpServer } from 'node:http';
+import type { IncomingMessage, Server as HttpServer } from 'node:http';
 import type { BlockList } from 'node:net';
 import { Server } from 'socket.io';
 import type { AccountService } from '../accounts/accountService.ts';
@@ -16,10 +16,10 @@ import { buildRoomState, buildXpUpdate } from '../rooms/publicView.ts';
 import type { Room } from '../rooms/room.ts';
 import { buildSideState } from '../rooms/sideView.ts';
 import { createRoomService, type RoomEvents, type RoomServiceOptions, type Schedule } from '../rooms/roomService.ts';
-import { findAddress } from './clientAddress.ts';
+import { describeProxies, findAddress } from './clientAddress.ts';
 import { channelOf, registerHandlers, unbind, type GameServer, type GameSocket } from './handlers.ts';
 import { checkOutgoing, logError } from './outgoing.ts';
-import { createAddressLimiter, createCounter } from './rateLimiter.ts';
+import { createAddressLimiter, createCounter, type AddressLimiter } from './rateLimiter.ts';
 
 type SocketServerOptions = {
   catalogue: CharacterCatalogue;
@@ -30,6 +30,8 @@ type SocketServerOptions = {
   xp?: RoomServiceOptions['xp'];
   /** Null means that no proxy is trusted. */
   trustedProxies: BlockList | null;
+  /** The count of plain requests, which http/app.ts makes. Here it is only cleaned up. */
+  requests?: AddressLimiter | null;
   // Tests replace these. The real server uses the defaults.
   attributes?: Attribute[];
   now?: () => number;
@@ -63,6 +65,7 @@ export function createSocketServer(
     accounts = null,
     xp = null,
     trustedProxies,
+    requests = null,
     attributes = configuredAttributes,
     now = Date.now,
     schedule = scheduleWithTimeout,
@@ -72,6 +75,25 @@ export function createSocketServer(
     limits = configuredLimits,
   }: SocketServerOptions,
 ) {
+  const newRooms = createAddressLimiter(limits.roomsPerAddress, now);
+  const joins = createAddressLimiter(limits.joinsPerAddress, now);
+  const newConnections = createAddressLimiter(limits.connectionsPerAddress, now);
+  const matches = createAddressLimiter(limits.matchesPerAddress, now);
+  /** How many connections each address has open right now. */
+  const open = new Map<string, number>();
+
+  const addressOf = ({ socket, headers }: IncomingMessage) =>
+    findAddress({ remoteAddress: socket.remoteAddress, forwardedFor: headers['x-forwarded-for'] }, trustedProxies);
+
+  /** Asked once for each new connection, before it opens. The browser then keeps trying by itself. */
+  function mayOpen(request: IncomingMessage): boolean {
+    // The browser sends the cookie whichever page asks, so only our own page may connect.
+    // Without accounts there is no cookie, and nothing to protect.
+    if (accounts && !mayConnect(request.headers)) return false;
+    const { key } = addressOf(request);
+    return newConnections.allow(key) && (open.get(key) ?? 0) < limits.openPerAddress;
+  }
+
   const io: GameServer = new Server(httpServer, {
     // Socket.IO's defaults can take 45 seconds to notice a lost connection.
     // These notice it within 10, which the 10-second reconnect rule depends on.
@@ -81,9 +103,18 @@ export function createSocketServer(
     maxHttpBufferSize: 10_000,
     // Socket.IO would also hand out its own script for browsers. The page brings its own.
     serveClient: false,
-    // The browser sends the cookie whichever page asks, so only our own page may connect.
-    // Without accounts there is no cookie, and nothing to protect.
-    ...(accounts ? { allowRequest: (request, answer) => answer(null, mayConnect(request.headers)) } : {}),
+    allowRequest: (request, answer) => answer(null, mayOpen(request)),
+  });
+
+  // Socket.IO's type for a connection leaves out its request, which it always has.
+  io.engine.on('connection', (connection: { request: IncomingMessage; once: (event: 'close', run: () => void) => void }) => {
+    const { key } = addressOf(connection.request);
+    open.set(key, (open.get(key) ?? 0) + 1);
+    connection.once('close', () => {
+      const left = (open.get(key) ?? 1) - 1;
+      if (left > 0) open.set(key, left);
+      else open.delete(key);
+    });
   });
 
   const viewRoom = (room: Room) => buildState(room, attributes, now(), accounts !== null);
@@ -162,9 +193,6 @@ export function createSocketServer(
     return socketIds.flatMap((socketId) => io.sockets.sockets.get(socketId) ?? []);
   }
 
-  const newRooms = createAddressLimiter(limits.roomsPerAddress, now);
-  const joins = createAddressLimiter(limits.joinsPerAddress, now);
-
   const given = new Set<string>();
   /** Without these, every player behind a proxy would quietly share one limit. Never put an address in one. */
   function warnOnce(warning: string): void {
@@ -172,6 +200,8 @@ export function createSocketServer(
     given.add(warning);
     console.warn(warning);
   }
+
+  let hasDescribedProxies = false;
 
   // The page connects once on each connection. A second time would start a new count of
   // events, and thousands of them fit into one message, so it ends the whole connection.
@@ -186,11 +216,14 @@ export function createSocketServer(
   });
 
   io.on('connection', (socket) => {
-    const { address: remoteAddress, headers } = socket.handshake;
-    const forwardedFor = headers['x-forwarded-for'];
-    const { key: address, isUnreadable } = findAddress({ remoteAddress, forwardedFor }, trustedProxies);
-    if (forwardedFor !== undefined && !trustedProxies) warnOnce(proxyWarnings.notSet);
+    const { headers } = socket.handshake;
+    const { key: address, isUnreadable, proxies } = addressOf(socket.request);
+    if (headers['x-forwarded-for'] !== undefined && !trustedProxies) warnOnce(proxyWarnings.notSet);
     if (isUnreadable) warnOnce(proxyWarnings.unreadable);
+    if (proxies && !hasDescribedProxies) {
+      hasDescribedProxies = true;
+      console.log(describeProxies(proxies));
+    }
 
     registerHandlers({
       socket,
@@ -202,6 +235,7 @@ export function createSocketServer(
       allowEvent: createCounter(limits.eventsPerConnection, now).allow,
       allowNewRoom: () => newRooms.allow(address),
       allowJoin: () => joins.allow(address),
+      matches: { allow: () => matches.allow(address), undo: () => matches.undo(address) },
       flags,
       accounts,
       // Read once: a page connects again after signing in or out.
@@ -210,11 +244,12 @@ export function createSocketServer(
     });
   });
 
+  const limiters = [newRooms, joins, newConnections, matches, ...(requests ? [requests] : [])];
+
   /** Removes what is no longer needed. Runs once a minute. */
   function cleanUp(): void {
     rooms.closeExpiredRooms();
-    newRooms.removeEnded();
-    joins.removeEnded();
+    for (const limiter of limiters) limiter.removeEnded();
     accounts?.cleanUp();
   }
 
@@ -224,5 +259,5 @@ export function createSocketServer(
     rooms.stop();
   });
 
-  return { io, rooms, cleanUp, countAddresses: () => newRooms.size() + joins.size() };
+  return { io, rooms, cleanUp, countAddresses: () => limiters.reduce((sum, limiter) => sum + limiter.size(), open.size) };
 }

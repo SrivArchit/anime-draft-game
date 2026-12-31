@@ -8,7 +8,7 @@ import { BlockList, isIPv4, isIPv6 } from 'node:net';
 type Family = 'ipv4' | 'ipv6';
 type Address = { text: string; family: Family };
 
-type Connection = {
+export type Connection = {
   /** The address that really opened the connection. */
   remoteAddress: string | undefined;
   forwardedFor: string | string[] | undefined;
@@ -19,24 +19,38 @@ type Result = {
   key: string;
   /** A trusted proxy sent a header, but the address in it could not be read. */
   isUnreadable: boolean;
+  /** Which trusted proxies passed the connection on. Null if it didn't come through one. */
+  proxies: ProxyReport | null;
 };
+
+/** `inFront`: the trusted ones, with the one that connected. `ignored`: addresses further left, which nobody vouches for. */
+type ProxyReport = { inFront: number; ignored: number; hasPlayer: boolean };
 
 export function findAddress({ remoteAddress, forwardedFor }: Connection, trustedProxies: BlockList | null): Result {
   const own = readAddress(remoteAddress ?? '');
-  if (!own) return { key: 'unknown', isUnreadable: false };
+  if (!own) return { key: 'unknown', isUnreadable: false, proxies: null };
   const isTrusted = ({ text, family }: Address) => trustedProxies?.check(text, family) ?? false;
   const ownKey = toKey(own);
-  if (!isTrusted(own) || forwardedFor === undefined) return { key: ownKey, isUnreadable: false };
+  if (!isTrusted(own) || forwardedFor === undefined) return { key: ownKey, isUnreadable: false, proxies: null };
 
   // Each proxy adds the address it saw at the right end. From the right, the first
   // one that isn't a proxy is the player. Anything further left could be made up.
   const hops = String(forwardedFor).split(',').reverse();
-  for (const hop of hops) {
+  for (const [index, hop] of hops.entries()) {
     const address = readAddress(hop);
-    if (!address) return { key: ownKey, isUnreadable: true };
-    if (!isTrusted(address)) return { key: toKey(address), isUnreadable: false };
+    const proxies = { inFront: index + 1, ignored: hops.length - index - 1, hasPlayer: address !== null };
+    if (!address) return { key: ownKey, isUnreadable: true, proxies };
+    if (!isTrusted(address)) return { key: toKey(address), isUnreadable: false, proxies };
   }
-  return { key: ownKey, isUnreadable: false }; // every address belongs to a proxy
+  // Every address belongs to a proxy.
+  return { key: ownKey, isUnreadable: false, proxies: { inFront: hops.length + 1, ignored: 0, hasPlayer: false } };
+}
+
+/** One line for the log. It holds no address. README.md says what to do about it. */
+export function describeProxies({ inFront, ignored, hasPlayer }: ProxyReport): string {
+  const read = hasPlayer ? "the player's address could be read" : "the player's address could NOT be read";
+  const further = ignored > 0 ? `, and ${ignored} more ${ignored === 1 ? 'address' : 'addresses'} in the header that no trusted proxy added` : '';
+  return `First connection through a trusted proxy: ${read}. Trusted proxies in front: ${inFront}${further}.`;
 }
 
 /**

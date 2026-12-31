@@ -20,7 +20,7 @@ test('the status line: each player, the server delay, the last save and the free
   const failed = { tookMs: 5_000, endedAt: at('14:04:57'), ok: false };
   assert.equal(
     describeStatus({ checks: [], delay: { averageMs: 0, worstMs: 0 }, saves: { last: failed, failed: 6 }, freeBytes: 0.8 * gigabyte, now: at('14:05:00') }),
-    '14:05 | Players: none | Server delay: 0 ms, worst 0 ms | Last save: failed after 5.0 s, 3 s ago, 6 failed this minute | Free memory: 0.8 GB',
+    '14:05 | Players: none | Server delay: 0 ms, worst 0 ms | Last save: failed after 5.0 s, 3 s ago, 6 failed this minute | Free memory: 819 MB',
   );
   assert.match(describeStatus({ checks: [], delay: { averageMs: 1, worstMs: 2 }, saves: { last: null, failed: 0 }, freeBytes: gigabyte, now: at('09:00:00') }), /Last save: none yet/);
 });

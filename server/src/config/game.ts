@@ -145,14 +145,30 @@ export const timing = {
 /** At most this many events in this time. */
 export type Limit = { max: number; perMs: number };
 
-export const limits = {
+export type Limits = {
+  eventsPerConnection: Limit;
+  roomsPerAddress: Limit;
+  joinsPerAddress: Limit;
+  /** New connections to the game, also those that are refused. */
+  connectionsPerAddress: Limit;
+  /** Open at the same time. */
+  openPerAddress: number;
+  /** /api/config, /api/showcase and /api/health together. */
+  requestsPerAddress: Limit;
+  /** Started matches and rematches. Each is saved, at about 11 KB, and the free database has 512 MB. */
+  matchesPerAddress: Limit;
+};
+
+export const limits: Limits = {
   eventsPerConnection: { max: 10, perMs: 1_000 },
   // Loose, because everyone in a hostel or on a campus can share one address.
   roomsPerAddress: { max: 20, perMs: 10 * 60_000 },
   joinsPerAddress: { max: 30, perMs: 60_000 },
-} satisfies Record<string, Limit>;
-
-export type Limits = Record<keyof typeof limits, Limit>;
+  connectionsPerAddress: { max: 200, perMs: 60_000 },
+  openPerAddress: 100,
+  requestsPerAddress: { max: 300, perMs: 60_000 },
+  matchesPerAddress: { max: 200, perMs: 60 * 60_000 },
+};
 
 /**
  * Accounts. Like the limits above, these count in memory only. They are loose for each
@@ -192,8 +208,8 @@ export const accountSettings = {
    * is "Try again in a moment", so a flood of sign-ins can't slow down running matches.
    */
   scrypt: { N: 2 ** 15, r: 8, p: 3 },
-  passwordsAtOnce: 2,
-  passwordsWaiting: 10,
+  passwordsAtOnce: 1,
+  passwordsWaiting: 4,
   /** How long a request waits for the database, and a signed-in player who enters a room. */
   databaseLimitMs: 8_000,
   enterLimitMs: 4_000,

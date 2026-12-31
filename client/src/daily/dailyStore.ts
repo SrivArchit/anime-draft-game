@@ -24,6 +24,8 @@ export type DailyStoreOptions = {
   onXp: () => void;
   /** The server no longer knows who this is. */
   onSignedOut: () => void;
+  /** Nobody uses this page right now, so it sends nothing. */
+  isResting?: () => boolean;
 };
 
 const replyLimitMs = 20_000;
@@ -39,7 +41,7 @@ function isOlder(daily: Daily, than: Daily): boolean {
   return daily.date < than.date || (daily.date === than.date && steps(daily) < steps(than));
 }
 
-export function createDailyStore({ fetch, now, onXp, onSignedOut }: DailyStoreOptions) {
+export function createDailyStore({ fetch, now, onXp, onSignedOut, isResting = () => false }: DailyStoreOptions) {
   let view = nothing;
   const listeners = new Set<() => void>();
   let isOpen = false;
@@ -64,7 +66,8 @@ export function createDailyStore({ fetch, now, onXp, onSignedOut }: DailyStoreOp
 
   function lookAgainIn(milliseconds: number): void {
     clearTimeout(timer);
-    if (isOpen) timer = setTimeout(() => void load(), milliseconds);
+    // A page that rests asks nothing. It loads again when someone comes back.
+    if (isOpen) timer = setTimeout(() => void (isResting() || load()), milliseconds);
   }
 
   async function send(path: string, body?: object): Promise<DailyResult> {

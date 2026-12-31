@@ -7,7 +7,7 @@ import { useIsSlowConnection, useRoom } from '../room/useRoom.ts';
  * the player knows a late move is the connection, not the game.
  */
 export function ConnectionStatus() {
-  const { isConnected, state, session, config } = useRoom();
+  const { isConnected, isWaking, state, session, config } = useRoom();
   const isSlow = useIsSlowConnection() && isConnected;
   const isLost = !isConnected && state !== null;
   // A seat is held in a lobby and in a match, and on the results page a place for the rematch.
@@ -39,8 +39,7 @@ export function ConnectionStatus() {
             </span>
           </>
         )}
-        {/* Before the first connection. A server that has been asleep can take a while to wake up. */}
-        {!isConnected && !state && !session && 'Connecting to the server…'}
+        {!isConnected && !state && !session && (isWaking ? 'The server was asleep. Waking it takes about a minute.' : 'Connecting to the server…')}
         {isSlow && (
           <span data-slow className="flex items-center gap-2">
             <span aria-hidden className="size-2 shrink-0 rounded-full bg-crimson" />

@@ -8,6 +8,7 @@ import { createAccountStore } from '../account/accountStore.ts';
 import { isOnlyThisComputer, pathTo, readInviteCode } from './address.ts';
 import { createConnectionCheck } from './connectionCheck.ts';
 import { secondsLeft } from './countdown.ts';
+import { createRest } from './rest.ts';
 import { createRoomStore, replyLimitMs, type RoomStoreOptions } from './roomStore.ts';
 
 export { checkCreate, checkJoin, noProblems } from './checkEntry.ts';
@@ -70,6 +71,7 @@ export const accounts = createAccountStore({
   },
   fetch: (...request) => fetch(...request),
   onNewCookie: () => connectWithNewCookie(),
+  isResting: () => resting.isResting(),
 });
 
 // One connection and one store for the whole page.
@@ -87,18 +89,34 @@ const store = createRoomStore({
 socket.on('xp_update', ({ status }) => void (status === 'added' && accounts.load()));
 // After leaving a room, the start page needs a connection that knows who is signed in.
 store.subscribe(() => void (hasOldCookie && !store.read().session && connectWithNewCookie()));
+/** Outside a room, a page that nobody uses closes its connection. */
+export const resting = createRest({
+  now: () => performance.now(),
+  isInRoom: () => store.read().session !== null,
+  rest: store.rest,
+  wake: store.wake,
+});
+store.subscribe(resting.checkRoom);
+for (const event of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']) {
+  window.addEventListener(event, resting.touch, { capture: true, passive: true });
+}
+resting.setHidden(document.visibilityState !== 'visible');
 // A tab that is already in a room stays there. If another room's link was opened
 // in it, OtherRoom.tsx asks what to do.
 const savedSession = store.read().session;
 if (savedSession) showPath(pathTo(savedSession.roomCode));
 document.addEventListener('visibilitychange', () => {
+  resting.setHidden(document.visibilityState !== 'visible');
   if (document.visibilityState !== 'visible') return;
   store.wakeUp();
   void accounts.load(); // the player may have signed in or out in another tab
 });
 // Before connecting, so that it times the first connection too.
 const connection = createConnectionCheck({ socket, now: () => performance.now() });
-socket.connect();
+store.start();
+
+/** Runs this each time the page has connected. */
+export const onConnect = (run: () => void): void => void socket.on('connect', run);
 
 /** Everything a page can show and do. The component draws again after every change. */
 export function useRoom() {

@@ -596,7 +596,7 @@ An account has a username with a password, or Google, or both. The two are joine
 - **Username:** the same rules as a player's name, and no two accounts share one, compared in the simplified form. It can't be changed. Sign-up has to say when a name is taken, so that is the one place that tells which names exist. Such an answer counts towards the limits, so nobody can go through a long list.
 - **Password:** 8 to 128 characters, and spaces count. Refused as too easy to guess: very common ones, also with only digits or signs behind them, the player's own name, and one or two characters repeated.
 - **How it is saved:** Node's own scrypt with OWASP's setting for 32 MB (N = 2^15, r = 8, p = 3) and 16 random bytes of salt for each account. The setting is saved with it, so it can be made stronger later.
-- **The line:** one check takes about half a second of one processor core. So two run at once and ten more wait. After that the answer is "Try again in a moment". Node works them out beside the game, not in between, so a flood of sign-ins can't slow down running matches.
+- **The line:** one check takes about half a second of a whole processor core, and up to 3 seconds on the small free host. So one runs at a time and four more wait, and a full line still fits into the 20 seconds that the page waits. After that the answer is "Try again in a moment". Node works them out beside the game, not in between, so a flood of sign-ins can't slow down running matches.
 - **Recovery code:** 16 letters and digits, such as `K7MP-Q2AB-W4XY-Z9CD`, shown once at sign-up. Only its SHA-256 hash is saved. It works once: it sets a new password, signs out every device, disconnects Google and gives a new code. Whoever knew the old password could have connected a Google account of their own. An account made with Google gets its code with its first password. A signed-in player who lost the code gets a new one on the profile page, for the password. The old one then stops working, and nobody is signed out. `npm run accounts:recovery -- NAME` makes a new one for a friend who lost both.
 - **No hints:** a wrong name and a wrong password get the same answer after the same time, and so do a wrong name and a wrong code.
 - **A new password** signs out every other device. The recovery code stays the same. Someone who knew the old password could have got a code of their own with it, so the page then suggests a new one. With Google connected, it also says to disconnect it if the player didn't connect it.
@@ -1440,7 +1440,9 @@ daily: {
 
 - **Per connection:** 10 events per second and 10 KB per message. Socket.IO's default message limit is 1 MB.
 - **Per address:** 20 new rooms per 10 minutes and 30 join attempts per minute. These are loose because a hostel or campus network can share one address.
-
+- **Connections, per address:** 100 open at the same time and 200 new ones a minute. A refused page keeps trying by itself.
+- **Plain requests, per address:** 300 a minute to `/api/config`, `/api/showcase` and `/api/health` together.
+- **Started matches, per address:** 200 an hour, with rematches. A saved match is about 11 KB and the free database has 512 MB, so a script that plays rematch after rematch can't fill it in a day. A start that the rules refuse doesn't count. The message is "Too many matches were started from your network. Try again in an hour."
 - **Accounts, per address:** 300 requests a minute, together with those about the daily questions, 20 sign-ups an hour, and 60 wrong tries in 15 minutes.
 - **Accounts, wrong tries for one account:** 10 in 15 minutes from one address, so typing wrong passwords can't lock out a friend. From all addresses together 200 an hour, against many that guess at once. A right try doesn't count here.
 - **Accounts, right passwords for one account:** 20 in 10 minutes from all addresses together, wherever the password is asked for: signing in, a new password, a new recovery code and deleting. After that nothing is checked, so the answer is the same for a right and a wrong one. Recovery codes have the same limit but a count of their own, so whoever knows the password can't stop the owner from setting a new one.
@@ -1453,6 +1455,7 @@ The numbers are in `config/game.ts`. Each count starts with the first event and 
 - **What counts as a join attempt:** only a valid `join_room` from a player who isn't in a room. Reconnecting never counts, so a whole hostel can return at once after a restart.
 - **What counts as one address:** one IPv4 address, or one IPv6 /64 block, which is normally one home or network. An IPv4 address written as `::ffff:203.0.113.5` is turned into plain IPv4 first. Otherwise all IPv4 players would share one count.
 - **Behind a hosting proxy:** anyone can send a forwarded header with any address in it. The server ignores it unless the connection comes from a proxy named in `TRUSTED_PROXY`, a comma-separated list of addresses and ranges. It then reads the header from the right and takes the first address that isn't a trusted proxy. If the header is missing or broken, it uses the connection's own address. A header that can't be read also gives one warning in the log, without the address.
+- **What the proxies look like:** the first connection through a trusted proxy writes one line into the log: whether the player's address could be read, how many trusted proxies were in front, and how many more addresses the header had. It never holds an address. If you opened the page yourself and there were more, a proxy is missing from `TRUSTED_PROXY`.
 - **A missing setting:** if a forwarded header arrives and `TRUSTED_PROXY` isn't set, the server warns once in its log.
 - **In `npm run dev:phone`:** everyone reaches the server through Vite, which runs on the same computer. So `server/phone.env` trusts only this computer, and Vite adds the address it saw. Players who come through a Cloudflare tunnel then each count by their own address.
 - **Memory:** ended counts are deleted once a minute. Addresses are never saved or logged.
@@ -1598,6 +1601,9 @@ Showing:
 - Copying needs `https` or `localhost`. Anywhere else the Copy button selects the text instead.
 - At `localhost`, the lobby says that the invite link only works on this computer.
 - The lobby warns players to keep the page open, because a locked phone forfeits after about 20 seconds.
+- From a match's start until its results, the page keeps a phone's screen on, where the browser can (Screen Wake Lock). Browsers allow it only on https and `localhost`.
+- A page that is in no room rests: it closes its connection when its tab has been hidden for 2 minutes, or when nobody has touched it for 10. It then sends nothing at all and looks the same. A touch, a key or showing the tab connects it again, and a tap on a button counts even if it is the one that wakes the page. A page in a room never rests.
+- If connecting takes longer than 4 seconds outside a room, the page says: "The server was asleep. Waking it takes about a minute."
 - For `INVALID_SESSION`: "We couldn't find your seat. The room may have closed."
 - Divide a score by 100. In a walkover, and for players who forfeited, the score and both pick labels are null.
 - A paused turn has `paused: true`, and its time left stands still.
@@ -1622,7 +1628,7 @@ Showing:
 - **Security headers** come with the page: scripts only from our own address and Google's button, connections only to those two, pictures from any https address, and no other site may show the game in a frame. `Cross-Origin-Opener-Policy` is `same-origin-allow-popups`, because Google's window has to answer the page. They are in `server/src/http/page.ts`.
 - Accounts need https, and a host that passes on the `Host` header as the browser sent it. Otherwise the server thinks that every page is a stranger's and refuses sign-ins and connections.
 - The live site's own settings then also need `ATTRIBUTE_WEIGHTS`, `ACCOUNTS`, `GOOGLE_CLIENT_ID` and `GOOGLE_ADDRESSES`. `.env.example` explains each.
-- Once the site has HTTPS, the page can keep phone screens awake during a match (Screen Wake Lock). Browsers don't allow that on plain http.
+- **A host that sleeps:** a free host puts the server to sleep after some minutes without traffic, and every message from an open page counts as traffic. So a page that nobody uses closes its connection. `client/src/room/rest.ts` has the times.
 
 ## Future scope
 

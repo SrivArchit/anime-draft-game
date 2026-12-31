@@ -30,14 +30,20 @@ test('an unknown name takes as long as a wrong password, and never fits', async 
   assert.ok(unknown > known * 0.6 && unknown < known * 1.7, `known ${known.toFixed()} ms, unknown ${unknown.toFixed()} ms`);
 });
 
-test('two are worked out at once, a few wait, and the rest are told to come back', async () => {
+test('one is worked out at a time, a few wait, and the rest are told to come back', async () => {
   const passwords = createPasswords({ ...accountSettings, scrypt: { N: 2 ** 14, r: 8, p: 1 }, passwordsWaiting: 3 });
   const tries = await Promise.allSettled(Array.from({ length: 20 }, () => passwords.hash('seven purple kites')));
-  assert.equal(tries.filter(({ status }) => status === 'fulfilled').length, 2 + 3);
+  assert.equal(tries.filter(({ status }) => status === 'fulfilled').length, 1 + 3);
   for (const result of tries) if (result.status === 'rejected') assert.ok(result.reason instanceof BusyError);
   // The line is empty again, and a failure in it doesn't block it.
   assert.equal(await passwords.check('x', { hash: '', salt: '', N: 3, r: 8, p: 1 }).catch(() => 'failed'), 'failed');
   assert.ok(await passwords.hash('seven purple kites'));
+});
+
+test('a full line fits into the 20 seconds that a page waits', () => {
+  // Measured on a tenth of a processor core, as on the free host: up to 3 seconds each.
+  assert.ok((accountSettings.passwordsAtOnce + accountSettings.passwordsWaiting) * 3 < 20);
+  assert.deepEqual([accountSettings.passwordsAtOnce, accountSettings.passwordsWaiting], [1, 4]);
 });
 
 test('a flood of password checks doesn’t slow down the game’s own timers', async () => {

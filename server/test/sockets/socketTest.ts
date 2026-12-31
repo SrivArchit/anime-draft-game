@@ -199,7 +199,7 @@ type Options = {
 // These tests send events much faster than a person could, on a clock that stands
 // still. Only the tests about the limits use the real ones.
 const none = { max: Number.MAX_SAFE_INTEGER, perMs: 1 };
-const noLimits: Limits = { eventsPerConnection: none, roomsPerAddress: none, joinsPerAddress: none };
+const noLimits: Limits = { eventsPerConnection: none, roomsPerAddress: none, joinsPerAddress: none, connectionsPerAddress: none, openPerAddress: Infinity, requestsPerAddress: none, matchesPerAddress: none };
 
 export function socketTest(name: string, run: (world: World) => Promise<void>, testOptions: Options = {}): void {
   const { buildState, limits = noLimits, trustedProxy, realNumbers } = testOptions;

@@ -12,7 +12,7 @@ test('a hostel of 60 players on one address returns after a restart and can stil
   const database = makeFileDatabase(folder);
 
   // Opening 20 rooms at once would itself be limited, so only the second server has the real limits.
-  const unlimited = { eventsPerConnection: none, roomsPerAddress: none, joinsPerAddress: none };
+  const unlimited = { ...limits, eventsPerConnection: none, roomsPerAddress: none, joinsPerAddress: none };
   const first = await startServer({ host: '127.0.0.1', port: 0, database, trustedProxies: null, limits: unlimited });
   const rooms = await Promise.all(Array.from({ length: 20 }, () => makeMatch(first.port, 'Archit', 'Rin', 'Sora')));
   const everyone = rooms.flat();
