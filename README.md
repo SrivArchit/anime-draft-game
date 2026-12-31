@@ -65,7 +65,7 @@ While `npm run dev:phone` runs, the server prints one line a minute, so you can 
 
 ## Turn on accounts
 
-Players can sign in with a username and a password, or with Google, and get a profile page. Nobody has to: a name and a room code are still enough to play. Accounts are off until you turn them on, and then the game works as if there were none.
+Players can sign in with a username and a password, or with Google, and get a profile page. They collect XP, ranks and titles in matches against others who are signed in. Nobody has to: a name and a room code are still enough to play. Accounts are off until you turn them on, and then the game works as if there were none.
 
 1. Add this line to `.env`: `ACCOUNTS=on`
 2. Restart the server. It says "Accounts are on, without Google."
@@ -144,6 +144,7 @@ Columns: `Id`, `Anime Name`, `Name`, `Title`, `Strength`, `Speed`, `Durability`,
 | `server/src/persistence/` | MongoDB connection, character model and loading |
 | `server/src/http/` | `/api/health`, `/api/config`, `/api/showcase` and `/api/account` |
 | `server/src/accounts/` | Accounts: passwords, the cookie, Google and who may ask |
+| `server/src/xp/` | XP, levels, ranks and titles |
 | `server/src/domain/` | Game rules |
 | `server/src/rooms/` | Live matches and their timers |
 | `server/src/sockets/` | Socket.IO setup |

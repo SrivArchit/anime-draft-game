@@ -587,7 +587,7 @@ Three details are easy to miss:
 
 ## Accounts
 
-Players can sign in, but never have to: a name and a room code are enough to play. Accounts are on only with `ACCOUNTS=on` in `.env`. Missing or anything else means off, and then the game works exactly as it did before, message for message: no cookie, no `/api/account`, and nothing in `/api/config` or on the page that mentions them. The whole plan, with the two parts that come later, is in `docs/accounts-plan.md`.
+Players can sign in, but never have to: a name and a room code are enough to play. Accounts are on only with `ACCOUNTS=on` in `.env`. Missing or anything else means off, and then the game works exactly as it did before, message for message: no cookie, no `/api/account`, and nothing in `/api/config` or on the page that mentions them. XP, ranks and titles have [their own section](#xp-ranks-and-titles). The whole plan, with the daily questions that come later, is in `docs/accounts-plan.md`.
 
 An account has a username with a password, or Google, or both. The two are joined only on the profile page while signed in, never automatically, not even when the names are the same.
 
@@ -628,15 +628,68 @@ An account has a username with a password, or Google, or both. The two are joine
 - One account can't hold two seats in one room. A second tab can still join as a guest.
 - Guests may use an account's name. If a guest in the room already has yours, the page says so, and you can play as a guest under another name.
 - Returning to a match never waits for the account check, so a slow database costs nobody a seat. Creating or joining a room waits at most 4 seconds. Then the player can try again or play as a guest.
-- `room_state` doesn't say who has an account.
+- `room_state` gives every signed-in player a rank, and a title if they show one. So it says who is signed in, but never their account ID, XP or level.
 
 ### Deleting an account
 
-It needs the password or Google again, and the player can't be in a room. It removes the account, every sign-in, and the name and account ID in saved matches, which then say "Deleted player". Matches that others are still looking at change at once. The last way to sign in can't be taken away on its own.
+It needs the password or Google again, and the player can't be in a room. It removes the account with its XP and titles, every sign-in, what each match gave the player, and the name and account ID in saved matches, which then say "Deleted player". Matches that others are still looking at change at once. The last way to sign in can't be taken away on its own.
+
+## XP, ranks and titles
+
+Signed-in players collect XP. It changes nothing in the game, and nobody's chances of winning. Guests get none and hear nothing about it. The rules are in `server/src/xp/`, and their numbers in `xpSettings` in `server/src/config/game.ts`.
+
+### XP
+
+- **How much:** 20 XP for playing to the end, and 30 more for winning or sharing first place.
+- **Who:** a player with at least one opponent, not a teammate, who was signed in with another account. An opponent who left early still counts as one.
+- **Someone left:** they get nothing. Those who stayed get XP if at least half of their own slots are filled, in a team the team's slots. Someone who leaves with a full build keeps their result, and gets XP.
+- **Idle:** no XP for a player if the server placed more than half of the cards they had to place.
+- **10 a day:** only the first 10 matches a day against the same account give XP. With several opponents, one who is under 10 is enough. Only matches that gave XP are counted. The day is the one the match ended on, and it starts at midnight India time.
+- **When:** when the results open. Straight after the last pick it would give away the winner before the vote or the Clash. If everyone leaves during those, it comes when their time is up.
+
+### Levels and ranks
+
+Level L starts at 25 × L × (L − 1) XP: level 2 at 50, level 5 at 500, level 10 at 2,250, level 20 at 9,500 and level 50 at 61,250. There is no highest level.
+
+| From level | 1 | 5 | 10 | 15 | 20 | 30 | 40 | 50 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Rank | Rookie | Challenger | Rival | Ace | Captain | Master | Legend | Mythic |
+
+### Titles
+
+| Title | How to earn it |
+| --- | --- |
+| Unlucky Genius | Win with very unlucky cards, by the label in "Luck or skill?" |
+| Perfect Fit | Place your cards at 95%, or at 100% in a Mega draft, where players choose their cards |
+| Broke Billionaire | Win a Bid war after having 0 coins with at least 3 rounds left: after round 7 of 10, or earlier |
+| No Mercy | Win a Clash and at least 2 Neg diff rounds in it |
+| Trash Collector | Win 5 matches with Lowest score |
+| By a Hair | Win by less than 1 point. Not in a Clash, where rounds decide, and not in a draw |
+| So Close | Lose 3 matches by less than 1 point each. Not in a Clash |
+
+- A title needs what XP needs: a signed-in opponent, half of the slots filled, and not idle. It also counts after the tenth match of the day.
+- Teammates share a build, so they share its titles.
+- A player chooses on the profile page which one shows, or none. A new one never shows by itself.
+- For titles that take several matches, the page doesn't say how many are done. It would tell a player that a match was that close.
+
+### Matches and wins
+
+The profile counts matches and wins for each mode. Every finished match counts, also against guests, because only the player sees the numbers. For someone who left, it counts as a match without a win. A match that everyone left doesn't count.
+
+### How XP stays right
+
+1. The account is tied to the seat when it is taken, and saved with the match.
+2. A finished match is saved with `xpDue: true`.
+3. When the results open, one database transaction for each account adds the XP, the titles and the record, together with an entry in `xpEvents`. The entry's ID is the match plus the account. A second try finds it and adds nothing.
+4. Matches are handled one at a time, so two that end together can't both be a player's tenth.
+5. If the database doesn't answer, the page says "Your XP can’t be saved yet. It comes later." The server tries again after 1, 2, 4 and up to 30 seconds, also once the room has closed.
+6. Then `xpDue` becomes false. At start-up, the server finishes every match that still has it.
+
+Two titles need "Luck or skill?". If that isn't ready when the results open, the XP waits up to 1 second for it.
 
 ## Database schema
 
-Five collections: `characters`, `games`, `flags`, `accounts` and `signIns`. The last two are used only while accounts are on. Fields marked PRIVATE never leave the server.
+Six collections: `characters`, `games`, `flags`, `accounts`, `signIns` and `xpEvents`. The last three are used only while accounts are on. Fields marked PRIVATE never leave the server.
 
 ### characters
 
@@ -856,6 +909,9 @@ The import script prints each anime with its character count. A spelling slip su
     activeAt: Date                   // the last Play again, undo, team switch or change. The room closes 10 minutes later.
   },
 
+  broke: [{ playerId: String, round: 6 }],   // PRIVATE, only in a Bid war: who had no coins left, and after which round
+  xpDue: false,                      // PRIVATE, true while signed-in players may still wait for their XP
+
   startedAt: Date, completedAt: Date, updatedAt: Date,
   expiresAt: Date                    // 30 days after the match ends
 }
@@ -916,7 +972,7 @@ The turn holds the whole character, not only its ID. A Mega draft's open cards a
 
 ### accounts
 
-One player's account. The player sees the username, the picture and which ways to sign in there are, and a room shows the username. Everything else is PRIVATE.
+One player's account. The player sees the username, the picture, which ways to sign in there are, the XP, the titles and the record. A room shows the username, the title and the rank that comes from the XP. Everything else is PRIVATE.
 
 ```js
 {
@@ -930,7 +986,14 @@ One player's account. The player sees the username, the picture and which ways t
   recoveryHash: String,              // PRIVATE, null until there is a password
   googleId: String,                  // PRIVATE, Google's own ID for the player. Missing without Google
   pictureId: "12",                   // the Id of the character on the profile, or null
-  createdAt: Date
+  createdAt: Date,
+
+  // The rest is missing until the first finished match, or until a title is chosen.
+  xp: 1230,                          // the level and the rank come from it, so they aren't saved
+  record: { normal: { matches: 21, wins: 9 } },   // only the modes played
+  titles: ["no-mercy", "by-a-hair"], // those earned, the first one first
+  titleCounts: { "so-close": 2 },    // PRIVATE, how often the player did what a title asks for
+  title: "by-a-hair"                 // the one that shows, or null
 }
 ```
 
@@ -947,6 +1010,23 @@ One browser that is signed in. All of it is PRIVATE.
 }
 ```
 
+### xpEvents
+
+What one match gave one account. All of it is PRIVATE.
+
+```js
+{
+  _id: String,                       // the match's _id, ":" and the account's, so a match can't count twice
+  accountId: "a_5tYk2mQx1Zb8fKaP",
+  day: "2026-12-31",                 // the day in India on which the match ended
+  opponentIds: [String],             // the accounts of the signed-in opponents, for the limit of 10
+  xp: 50,
+  reason: null,                      // why there was none: no-opponent | too-short | idle | too-many
+  newTitles: [],
+  expiresAt: Date                    // 30 days later. MongoDB deletes it at this time
+}
+```
+
 ### Indexes
 
 | Collection | Index | Purpose |
@@ -959,6 +1039,9 @@ One browser that is signed in. All of it is PRIVATE.
 | `accounts` | `googleId`, unique, only where there is one | One Google account belongs to one player |
 | `signIns` | `accountId` | Finds every sign-in of an account, to end them all |
 | `signIns` | `endsAt`, TTL | Deletes ended sign-ins automatically |
+| `games` | `xpDue`, only where it is `true` | Finds the few matches whose players still wait for XP |
+| `xpEvents` | `accountId`, `day` | Counts a day's matches against the same account |
+| `xpEvents` | `expiresAt`, TTL | Deletes old events automatically |
 
 There is no index on `anime`, because all characters are read once at startup.
 
@@ -1036,6 +1119,7 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
 | --- | --- | --- | --- |
 | `room_state` | The whole room after every change, or one player on connect | The full public state below | The only source the interface draws from |
 | `side_state` | The players of one side, in a Bid war | See [The side_state payload](#the-side_state-payload) | What their own side has set in secret |
+| `xp_update` | One signed-in player, once a match's results are shown | See [The xp_update payload](#the-xp_update-payload) | What the match gave them |
 | `room_notice` | The whole room | `{ type, playerId, attributeKey? }` | Toasts and animations. Missing one breaks nothing. |
 | `session_ended` | One connection | `{ reason }` | Leaves the room page and says why |
 | `reaction` | The whole room | `{ playerId, emoji }`, and nothing else | A bubble beside the sender's name for about 3 seconds. Never sent again. Missing one breaks nothing. |
@@ -1062,7 +1146,8 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
     wantsToSwitch,                   // in a lobby with teams: waiting to swap teams
     status,                          // active | forfeited
     connection,                      // connected | reconnecting | offline
-    graceRemainingMs                 // up to 120,000 while reconnecting, otherwise null
+    graceRemainingMs,                // up to 120,000 while reconnecting, otherwise null
+    rank, title                      // keys, such as "rival" and "by-a-hair". Null for a guest. Missing while accounts are off
   }],
 
   openCards: [                       // a Mega draft's 30 cards, from the start of the match to its results. Otherwise null.
@@ -1171,11 +1256,26 @@ Only in a Bid war, and only to the players of one side: what that side has set i
 }
 ```
 
+### The xp_update payload
+
+Only to the player it is about, and only while accounts are on. The server sends it when the XP is saved, and again behind `room_state` on every connect while the results are open.
+
+```js
+{
+  roomCode, matchNumber,
+  status,                            // added | later. later: the database doesn't answer, and this comes again
+  gained,                            // 50, 20, or 0 with a reason
+  reason,                            // null | no-opponent | too-short | idle | too-many
+  level: { level, rank, xp, from, to },   // with this match's XP. from and to: where this level and the next one start. Null while it comes later
+  newTitles                          // keys of the titles this match brought
+}
+```
+
 ### HTTP endpoints
 
 | Endpoint | Returns |
 | --- | --- |
-| `GET /api/config` | Attribute names, descriptions, kanji and short labels, anime categories with character counts, the modes (key, name, description, the seat counts the host can choose, whether every seat must be filled, players needed, whether it has a vote, how many characters it needs, and how long everyone looks at open cards), the ways to win (key, name, description, and the notice shown on every turn), the Clash labels' names and phrases, the six emoji and the seconds between two, the allowed settings, how many seconds a lost player's seat is held during a match, how many seconds their place for a rematch is held, and how many seconds the vote lasts. Only while accounts are on also `accounts`, with the Google client ID, or null on an address where Google's button can't work. No ratings or weights. |
+| `GET /api/config` | Attribute names, descriptions, kanji and short labels, anime categories with character counts, the modes (key, name, description, the seat counts the host can choose, whether every seat must be filled, players needed, whether it has a vote, how many characters it needs, and how long everyone looks at open cards), the ways to win (key, name, description, and the notice shown on every turn), the Clash labels' names and phrases, the six emoji and the seconds between two, the allowed settings, how many seconds a lost player's seat is held during a match, how many seconds their place for a rematch is held, and how many seconds the vote lasts. Only while accounts are on also `accounts`: the Google client ID, or null on an address where Google's button can't work, the names of the ranks, and the titles with how to earn each. No ratings or weights. |
 | `GET /api/showcase` | 12 random characters for the cards on the landing page and in the lobby: ID, name, anime and picture. No titles, ratings or weights, and never a character marked Hidden in the sheet. With fewer characters in the game, it returns them all. `?categories=naruto,bleach` keeps only those anime, as ticked in the lobby. A list that can't be read, or names no anime, returns no characters. It never uses a match's deck: the lobby's cards say nothing about which characters a match will deal. |
 | `GET /api/health` | Server status, for the host's health check |
 | `/api/account` | Only while accounts are on: see below |
@@ -1186,7 +1286,7 @@ A new lobby starts in Normal, with 4 seats, 15-second turns and every category s
 
 ### Account requests
 
-These go over HTTP, because only an HTTP answer can set the cookie. They exist only while accounts are on. Every request except the list of pictures gets the same answer: `{ ok: true, data: { account, recoveryCode } }` or `{ ok: false, error: { code, message } }`. The `account` is `{ username, picture, hasPassword, hasGoogle }`, or null for a guest. The `recoveryCode` is null except in the one answer that shows a new one.
+These go over HTTP, because only an HTTP answer can set the cookie. They exist only while accounts are on. Every request except the list of pictures gets the same answer: `{ ok: true, data: { account, recoveryCode } }` or `{ ok: false, error: { code, message } }`. The `account` is `{ username, picture, hasPassword, hasGoogle, level, title, titles, record }`, or null for a guest. The `recoveryCode` is null except in the one answer that shows a new one.
 
 | Request | Sends | Does |
 | --- | --- | --- |
@@ -1198,6 +1298,7 @@ These go over HTTP, because only an HTTP answer can set the cookie. They exist o
 | `POST …/recover` | `username`, `code`, `password` | Uses up the recovery code: see above |
 | `POST …/sign-out`, `…/sign-out-everywhere` | `{}` | Ends this sign-in, or all of them |
 | `POST …/picture` | `characterId`, or null for none | Changes the picture |
+| `POST …/title` | `title`, or null for none | Changes the title that shows. Only one that the player has earned |
 | `POST …/password` | `current`, `password` | Changes the password. `current` is null for the first one |
 | `POST …/recovery-code` | `password` | Shows a new recovery code. The one from before stops working |
 | `POST …/connect-google`, `…/disconnect-google` | `credential`, or `{}` | Adds Google, or takes it away |
@@ -1208,7 +1309,7 @@ These go over HTTP, because only an HTTP answer can set the cookie. They exist o
 | 400 | `INVALID_REQUEST`, `WEAK_PASSWORD`, `UNKNOWN_PICTURE` |
 | 401 | `NOT_SIGNED_IN`, `WRONG_SIGN_IN`, `WRONG_PASSWORD`, `WRONG_RECOVERY`, `WRONG_GOOGLE` |
 | 403 | `WRONG_PAGE`, `NOT_SECURE` |
-| 409 | `NAME_TAKEN`, `NEEDS_USERNAME`, `GOOGLE_TAKEN`, `LAST_WAY`, `IN_ROOM` |
+| 409 | `NAME_TAKEN`, `NEEDS_USERNAME`, `GOOGLE_TAKEN`, `LAST_WAY`, `IN_ROOM`, `TITLE_NOT_EARNED` |
 | 429 | `TOO_MANY_TRIES` |
 | 503 | `BUSY` when the line for password checks is full, `TRY_AGAIN` when the database or Google doesn't answer |
 
@@ -1409,7 +1510,7 @@ What still has to be done first is in `docs/going-online.md`.
 
 Written down only. Nothing is built or prepared for these.
 
-- XP, ranks and titles, then daily questions: approved, as parts 2 and 3 of `docs/accounts-plan.md`
+- Daily questions: approved, as part 3 of `docs/accounts-plan.md`
 - Daily challenge: planned in `docs/daily-challenge-plan.md`. The daily questions will take its place
 - Daily leaderboard
 - A share picture of the results
@@ -1439,6 +1540,7 @@ anime-draft/
     domain/                 game rules, with no sockets or database
     rooms/                  live rooms, timers, room service
     accounts/               signing in, passwords, the cookie, Google
+    xp/                     XP, levels, ranks and titles
     sockets/                event handlers, identity, rate limits
     persistence/            Mongoose models, loading and saving
     http/                   /api/config, /api/showcase, /api/health and /api/account

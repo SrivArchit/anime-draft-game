@@ -63,6 +63,7 @@ Run `npm test` and `npm run typecheck` before saying something is finished.
 - The client has no game rules. It draws `room_state` and sends requests.
 - `client/src/room/` holds the connection, the session and the state. Pages and components import only `useRoom.ts` from it.
 - `server/src/accounts/` holds the rules for signing in, and knows nothing about HTTP: that is `server/src/http/accounts.ts`. `client/src/account/` holds who is signed in, and pages and components import only `useAccount.ts` from it.
+- `server/src/xp/` holds the rules for XP, ranks and titles, and gives each match's XP once. XP never changes the game.
 - Accounts are on only with `ACCOUNTS=on` in `.env`. With them off, no message, page or cookie may differ from before.
 - Attributes and lobby options live only in `server/src/config/game.ts`. Its weights are equal placeholders: the repository is public, so the real ones come only from `ATTRIBUTE_WEIGHTS` in `.env`.
 
@@ -86,6 +87,7 @@ Run `npm test` and `npm run typecheck` before saying something is finished.
 - **A socket that closes starts a forfeit countdown only if it is still that player's current socket.** Otherwise a second tab forfeits someone who is online.
 - **Never log what a player typed about an account**: no password, recovery code, cookie, token, hash or Google ID, and no error text that quotes a request. Google's library quotes the whole token in its errors, and Node quotes a broken message.
 - **With accounts on, only our own page may act for a player.** Every change to an account and every connection to the game must pass the check in `server/src/accounts/ownPage.ts`.
+- **XP is only added through `xpService.ts`**, in one transaction with its `xpEvents` entry, so no match counts twice. Only the player sees their XP and level: `room_state` has the rank and the title, never the account ID.
 - **Scores use whole numbers only**, so draws are exact.
 - **The repository is public.** No secret, real rating or real weight may ever be committed, not even in a test or an example.
 - **Never commit** `.env`, `server/data/characters.csv` or the pictures in `server/data/images/`, and never print the contents of the first two.
