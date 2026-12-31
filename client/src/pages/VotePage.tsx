@@ -65,7 +65,7 @@ export function VotePage({ state, vote, myId }: VotePageProps) {
             {describeWaiting(waitingFor, myId)}
           </p>
           <div className={`shrink-0 ${isEnding ? '[&>button]:text-text' : ''}`}>
-            <LeaveButton label="Leave" />
+            <LeaveButton label={<span className="block text-right">Leave</span>} />
           </div>
         </div>
       </div>

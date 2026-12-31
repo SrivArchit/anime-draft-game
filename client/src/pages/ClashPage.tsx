@@ -124,7 +124,7 @@ export function ClashPage({ state, clash, myId }: ClashPageProps) {
         <p className="m-0 min-w-0 flex-1 text-[13px] leading-snug text-text-2 tablet:text-[15px]">
           {skipping > 0 && skipping < here.length ? `${skipping} of ${here.length} want to skip.` : 'The results come after the last round.'}
         </p>
-        <LeaveButton label="Leave" />
+        <LeaveButton label={<span className="block text-right">Leave</span>} />
         <div className="w-full font-bold text-highlight empty:hidden">
           <Problem text={problem} />
         </div>

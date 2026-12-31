@@ -81,7 +81,7 @@ export function StatusLine({ state, myId, label, above, title, text, seconds, is
             {/* "Leave match" where there is room: on a tablet held upright and on a laptop. */}
             <LeaveButton
               label={
-                <span>
+                <span className="block text-center">
                   <span className={`tablet:hidden short:inline ${above ? narrowOnly : ''}`}>Leave</span>
                   <span className={`max-tablet:hidden short:hidden ${above ? wideOnly : ''}`}>Leave match</span>
                 </span>
