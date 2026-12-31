@@ -82,8 +82,8 @@ The game rules are plain functions with no sockets, database or clock inside the
 
 ### Frontend
 
-- **Routes:** `/` for landing, create and join, `/profile` for a signed-in player's own account, and `/room/:code` for everything else. The room page shows the lobby, draft or results based on `status`.
-- **State:** one room store in `client/src/room/` holds the latest `room_state`, the session and the connection status. No Redux is needed. Pages and components use only `useRoom.ts` from that folder, so their look can change without touching the connection. `client/src/account/` holds who is signed in the same way, and they use only `useAccount.ts` from it. A test checks both.
+- **Routes:** `/` for landing, create and join, `/profile` for a signed-in player's own account, `/daily` for their daily questions, and `/room/:code` for everything else. The room page shows the lobby, draft or results based on `status`.
+- **State:** one room store in `client/src/room/` holds the latest `room_state`, the session and the connection status. No Redux is needed. Pages and components use only `useRoom.ts` from that folder, so their look can change without touching the connection. `client/src/account/` holds who is signed in the same way, and they use only `useAccount.ts` from it. So does `client/src/daily/` with the daily questions and `useDaily.ts`. A test checks all three.
 - **Addresses:** the store's data decides which page shows, not the address. An invite link only fills in the room code. A tab that is already in a room stays there, and the page offers to leave it for the other one.
 - **Rules:** none. The server sends the list of available attributes, so the client never works it out.
 - **Countdown:** starts from the `remainingMs` in each update and is only a display. When it shows 0, the pick buttons stay active until the next `room_state` arrives, because the server still accepts picks during the hidden 1.5-second buffer.
@@ -587,7 +587,7 @@ Three details are easy to miss:
 
 ## Accounts
 
-Players can sign in, but never have to: a name and a room code are enough to play. Accounts are on only with `ACCOUNTS=on` in `.env`. Missing or anything else means off, and then the game works exactly as it did before, message for message: no cookie, no `/api/account`, and nothing in `/api/config` or on the page that mentions them. XP, ranks and titles have [their own section](#xp-ranks-and-titles). The whole plan, with the daily questions that come later, is in `docs/accounts-plan.md`.
+Players can sign in, but never have to: a name and a room code are enough to play. Accounts are on only with `ACCOUNTS=on` in `.env`. Missing or anything else means off, and then the game works exactly as it did before, message for message: no cookie, no `/api/account`, and nothing in `/api/config` or on the page that mentions them. [XP, ranks and titles](#xp-ranks-and-titles) and the [daily questions](#daily-questions) have sections of their own. The plan they came from is in `docs/accounts-plan.md`.
 
 An account has a username with a password, or Google, or both. The two are joined only on the profile page while signed in, never automatically, not even when the names are the same.
 
@@ -633,13 +633,15 @@ An account has a username with a password, or Google, or both. The two are joine
 
 ### Deleting an account
 
-It needs the password or Google again, and the player can't be in a room. It removes the account with its XP and titles, every sign-in, what each match gave the player, and the name and account ID in saved matches, which then say "Deleted player". Matches that others are still looking at change at once. The last way to sign in can't be taken away on its own.
+It needs the password or Google again, and the player can't be in a room. It removes the account with its XP and titles, every sign-in, what each match gave the player, their daily questions, and the name and account ID in saved matches, which then say "Deleted player". Matches that others are still looking at change at once. The last way to sign in can't be taken away on its own.
 
 ## XP, ranks and titles
 
-Signed-in players collect XP. It changes nothing in the game, and nobody's chances of winning. Guests get none and hear nothing about it. The rules are in `server/src/xp/`, and their numbers in `xpSettings` in `server/src/config/game.ts`.
+Signed-in players collect XP, in matches and with the [daily questions](#daily-questions). It changes nothing in the game, and nobody's chances of winning. Guests get none and hear nothing about it. The rules are in `server/src/xp/`, and their numbers in `xpSettings` in `server/src/config/game.ts`.
 
 ### XP
+
+This is about matches.
 
 - **How much:** 20 XP for playing to the end, and 30 more for winning or sharing first place.
 - **Who:** a player with at least one opponent, not a teammate, who was signed in with another account. An opponent who left early still counts as one.
@@ -667,8 +669,9 @@ Level L starts at 25 × L × (L − 1) XP: level 2 at 50, level 5 at 500, level 
 | Trash Collector | Win 5 matches with Lowest score |
 | By a Hair | Win by less than 1 point. Not in a Clash, where rounds decide, and not in a draw |
 | So Close | Lose 3 matches by less than 1 point each. Not in a Clash |
+| Big Brain | Get all 5 daily questions right on 5 days, not necessarily in a row |
 
-- A title needs what XP needs: a signed-in opponent, half of the slots filled, and not idle. It also counts after the tenth match of the day.
+- A title from a match needs what XP needs: a signed-in opponent, half of the slots filled, and not idle. It also counts after the tenth match of the day.
 - Teammates share a build, so they share its titles.
 - A player chooses on the profile page which one shows, or none. A new one never shows by itself.
 - For titles that take several matches, the page doesn't say how many are done. It would tell a player that a match was that close.
@@ -688,9 +691,47 @@ The profile counts matches and wins for each mode. Every finished match counts, 
 
 Two titles need "Luck or skill?". If that isn't ready when the results open, the XP waits up to 1 second for it.
 
+The daily questions add their XP in another way: see [How it stays right](#how-it-stays-right).
+
+## Daily questions
+
+Every signed-in player gets 5 questions a day, such as "Who has more Speed?", with two characters to choose from. They are at `/daily`, and only there while accounts are on. The rules are in `server/src/daily/`, and their numbers in `dailySettings` in `server/src/config/game.ts`.
+
+### The questions
+
+- **Drawn for each player:** the server picks them at random with `crypto.randomInt` when the player presses Start for the first time that day. It saves all five with their right answers before it sends the first one. The names and pictures are saved too, so importing a new sheet can't change a question halfway.
+- **1 easy, 2 medium and 2 hard,** by how far apart the two ratings are: at least 35, 20 to 34, and 10 to 19. They come in a mixed order, and nobody hears which kind a question is.
+- **Five different attributes and ten different characters.** Characters marked Hidden never appear.
+- **Left or right** is a coin flip of its own, so the place of a character says nothing.
+- **The words** come from the attribute: "Who has more Speed?" unless `question` in `config/game.ts` says it in another way. Trash Bin asks "Trash Bin: who loses more often?", because a high rating is no compliment there.
+- **Too few characters:** if no five such questions can be found, the page says so.
+
+### Answering
+
+- **15 seconds each,** counted by the server from the moment it first sends the question. A reload or a second tab shows the same question with the time that is left. As in a match, 1.5 seconds more pass before an answer is too late.
+- **One try.** Only the first answer counts. No answer in time counts as wrong.
+- **One at a time:** the next question comes only after the current one is over, and when the player asks for it. So there is time to breathe in between.
+- **What the player hears:** only right or wrong, never a number or how close it was. If the time ran out, the page doesn't say who was right.
+- **XP:** 10 for each right answer, and 20 more for all 5. It comes at once, so a day that isn't finished keeps what it gave.
+- **The day** starts at midnight India time, by the server's clock. Questions that aren't answered by then are gone. A page that was open gets the new day.
+
+### "This feels wrong" about a question
+
+After an answer, the player can say that it should be the other way round, and take it back. The server also counts how often players choose the character that the sheet rates lower. Both are counted for each character and attribute, without saying who answered, and neither ever changes a rating.
+
+`npm run flags` writes them to `server/data/daily-questions.csv`, which git ignores, but only characters that players see differently: how many answers there were, how many players ranked the character higher or lower than the sheet, and how many said it should be higher or lower. A question without an answer counts nowhere.
+
+### How it stays right
+
+- **One step:** one database transaction saves the answer, its XP and a new title together. So there is never an answer without its XP, and never the XP twice, also with two tabs, a repeated message or a restart.
+- **Every request names its day and its question.** A page that is behind can't start or answer another one by accident.
+- **No message before an answer depends on the right one.** A test plays the same day twice with the right answers swapped, and compares every message. An answer for a character who isn't in the open question is refused. For a question that isn't open yet, any answer gets the same reply, so nobody can find out who comes next.
+- **If the database can't be reached,** the page says "That didn’t work right now. Try again." The time of an open question runs on.
+
+
 ## Database schema
 
-Six collections: `characters`, `games`, `flags`, `accounts`, `signIns` and `xpEvents`. The last three are used only while accounts are on. Fields marked PRIVATE never leave the server.
+Eight collections: `characters`, `games`, `flags`, `accounts`, `signIns`, `xpEvents`, `dailies` and `questionStats`. The last five are used only while accounts are on. Fields marked PRIVATE never leave the server.
 
 ### characters
 
@@ -1028,6 +1069,45 @@ What one match gave one account. All of it is PRIVATE.
 }
 ```
 
+### dailies
+
+One account's questions for one day. All of it is PRIVATE: it has the right answers, also of the questions still to come. The player gets only what `describeDaily` copies.
+
+```js
+{
+  _id: "2027-01-05:a_5tYk2mQx1Zb8fKaP",   // the day in India and the account, so there is only one
+  accountId: "a_5tYk2mQx1Zb8fKaP",
+  day: "2027-01-05",
+  questions: [{
+    attributeKey: "speed", text: "Who has more Speed?",
+    characters: [{ characterId, name, anime, imageUrl }, …],   // the left one first
+    answerId: String,                // the one with the higher rating. No rating is saved
+    kind: "hard",                    // easy | medium | hard
+    openedAt: Date,                  // null until the player gets it. Its time runs from here
+    closedAt: Date,                  // null until it is answered or its time is over
+    chosenId: String,                // null without an answer
+    feelsWrong: false
+  }],
+  xp: 30,                            // what it gave so far. Already in the account's XP
+  newTitles: [],
+  expiresAt: Date                    // 30 days later. MongoDB deletes it at this time
+}
+```
+
+### questionStats
+
+How often players see a character differently from the sheet. All of it is PRIVATE. It never says who answered, so it stays when an account is deleted.
+
+```js
+{
+  _id: "12:speed",                   // the character's Id and the attribute
+  characterId: "12", attributeKey: "speed",
+  answers: 40,
+  higher: 9, lower: 2,               // players who ranked the character higher or lower than the sheet
+  shouldBeHigher: 3, shouldBeLower: 0   // "This feels wrong"
+}
+```
+
 ### Indexes
 
 | Collection | Index | Purpose |
@@ -1043,6 +1123,8 @@ What one match gave one account. All of it is PRIVATE.
 | `games` | `xpDue`, only where it is `true` | Finds the few matches whose players still wait for XP |
 | `xpEvents` | `accountId`, `day` | Counts a day's matches against the same account |
 | `xpEvents` | `expiresAt`, TTL | Deletes old events automatically |
+| `dailies` | `accountId` | Finds an account's days, to delete them with it |
+| `dailies` | `expiresAt`, TTL | Deletes old days automatically |
 
 There is no index on `anime`, because all characters are read once at startup.
 
@@ -1276,10 +1358,10 @@ Only to the player it is about, and only while accounts are on. The server sends
 
 | Endpoint | Returns |
 | --- | --- |
-| `GET /api/config` | Attribute names, descriptions, kanji and short labels, anime categories with character counts, the modes (key, name, description, the seat counts the host can choose, whether every seat must be filled, players needed, whether it has a vote, how many characters it needs, and how long everyone looks at open cards), the ways to win (key, name, description, and the notice shown on every turn), the Clash labels' names and phrases, the six emoji and the seconds between two, the allowed settings, how many seconds a lost player's seat is held during a match, how many seconds their place for a rematch is held, and how many seconds the vote lasts. Only while accounts are on also `accounts`: the Google client ID, or null on an address where Google's button can't work, the names of the ranks, and the titles with how to earn each. No ratings or weights. |
+| `GET /api/config` | Attribute names, descriptions, kanji and short labels, anime categories with character counts, the modes (key, name, description, the seat counts the host can choose, whether every seat must be filled, players needed, whether it has a vote, how many characters it needs, and how long everyone looks at open cards), the ways to win (key, name, description, and the notice shown on every turn), the Clash labels' names and phrases, the six emoji and the seconds between two, the allowed settings, how many seconds a lost player's seat is held during a match, how many seconds their place for a rematch is held, and how many seconds the vote lasts. Only while accounts are on also `accounts`: the Google client ID, or null on an address where Google's button can't work, the names of the ranks, the titles with how to earn each, and the numbers of the daily questions: how many, the seconds and the XP. No ratings or weights. |
 | `GET /api/showcase` | 12 random characters for the cards on the landing page and in the lobby: ID, name, anime and picture. No titles, ratings or weights, and never a character marked Hidden in the sheet. With fewer characters in the game, it returns them all. `?categories=naruto,bleach` keeps only those anime, as ticked in the lobby. A list that can't be read, or names no anime, returns no characters. It never uses a match's deck: the lobby's cards say nothing about which characters a match will deal. |
 | `GET /api/health` | Server status, for the host's health check |
-| `/api/account` | Only while accounts are on: see below |
+| `/api/account`, `/api/daily` | Only while accounts are on: see below |
 
 "All Anime" is a shortcut in the interface that selects every category. The server only ever sees a list of categories.
 
@@ -1314,6 +1396,35 @@ These go over HTTP, because only an HTTP answer can set the cookie. They exist o
 | 429 | `TOO_MANY_TRIES` |
 | 503 | `BUSY` when the line for password checks is full, `TRY_AGAIN` when the database or Google doesn't answer |
 
+### Requests about the daily questions
+
+Also over HTTP, and also only while accounts are on. Every one gets the same answer: `{ ok: true, data: { daily } }` or `{ ok: false, error: { code, message } }`.
+
+| Request | Sends | Does |
+| --- | --- | --- |
+| `GET /api/daily` | Nothing | Says how far the player is today. It starts no time |
+| `POST …/next` | `date`, `number` | Shows this question and starts its time, if it is the next one. Otherwise nothing changes |
+| `POST …/answer` | `date`, `number`, `characterId` | Answers it, if it is open. Otherwise nothing changes |
+| `POST …/feels-wrong` | `date`, `number`, `feelsWrong` | "This feels wrong", or false to take it back |
+
+```js
+daily: {
+  date, endsInMs, count,             // the day in India, the time until the next one, and 5
+  closed: [{ number, attributeKey, text, characters, chosenId, isRight, feelsWrong }],
+  open: { number, attributeKey, text, characters, remainingMs },   // or null
+  xp, level, newTitles               // what the day gave, and the player's level with it
+}
+```
+
+| Status | Codes |
+| --- | --- |
+| 400 | `INVALID_REQUEST` |
+| 401 | `NOT_SIGNED_IN` |
+| 403 | `WRONG_PAGE`, `NOT_SECURE` |
+| 409 | `DAY_OVER`, `NOT_ANSWERED` |
+| 429 | `TOO_MANY_TRIES` |
+| 503 | `TRY_AGAIN`, `NO_QUESTIONS` |
+
 ### Where the 19 suggested events went
 
 | Suggested events | In this contract |
@@ -1329,7 +1440,7 @@ These go over HTTP, because only an HTTP answer can set the cookie. They exist o
 - **Per connection:** 10 events per second and 10 KB per message. Socket.IO's default message limit is 1 MB.
 - **Per address:** 20 new rooms per 10 minutes and 30 join attempts per minute. These are loose because a hostel or campus network can share one address.
 
-- **Accounts, per address:** 300 requests a minute, 20 sign-ups an hour, and 60 wrong tries in 15 minutes.
+- **Accounts, per address:** 300 requests a minute, together with those about the daily questions, 20 sign-ups an hour, and 60 wrong tries in 15 minutes.
 - **Accounts, wrong tries for one account:** 10 in 15 minutes from one address, so typing wrong passwords can't lock out a friend. From all addresses together 200 an hour, against many that guess at once. A right try doesn't count here.
 - **Accounts, right passwords for one account:** 20 in 10 minutes from all addresses together, wherever the password is asked for: signing in, a new password, a new recovery code and deleting. After that nothing is checked, so the answer is the same for a right and a wrong one. Recovery codes have the same limit but a count of their own, so whoever knows the password can't stop the owner from setting a new one.
 
@@ -1443,6 +1554,8 @@ Final scores still leak a little, even with hidden weights. With a 15-character 
 
 "Luck or skill?" says a little more than the score alone, because a percentage also depends on what the cards would have brought in other slots. So a script may need fewer matches than that. To keep it small, players get only whole percentages and one of five labels, and only once a match is over.
 
+The daily questions say a little too: "right" or "wrong" tells which of two characters has the higher rating in one attribute, but not by how much. That is 5 pairs a day for each account, and the server chooses them.
+
 Analyze Game in Version 2.0 should be a separate endpoint with its own view function. It should only answer for finished matches, and only to their players.
 
 ## Risks
@@ -1503,7 +1616,7 @@ What still has to be done first is in `docs/going-online.md`.
 - The live site probably needs `HOST=0.0.0.0`. By default, the server takes connections only from its own computer.
 - Set `TRUSTED_PROXY` to the host's proxies. Without it, all players share one limit.
 - Check whether the host sends addresses with a port, such as `203.0.113.5:8080`. The server can't read those, so it logs a warning and those players share one limit.
-- The host must answer `/room/CODE` and `/profile` with the page itself (`index.html`). Otherwise invite links, and a refresh during a match, give a 404.
+- The host must answer `/room/CODE`, `/profile` and `/daily` with the page itself (`index.html`). Otherwise invite links, and a refresh during a match, give a 404.
 - Accounts need https, and a host that passes on the `Host` header as the browser sent it. Otherwise the server thinks that every page is a stranger's and refuses sign-ins and connections.
 - The live site's own settings then also need `ATTRIBUTE_WEIGHTS`, `ACCOUNTS`, `GOOGLE_CLIENT_ID` and `GOOGLE_ADDRESSES`. `.env.example` explains each.
 - Once the site has HTTPS, the page can keep phone screens awake during a match (Screen Wake Lock). Browsers don't allow that on plain http.
@@ -1512,9 +1625,7 @@ What still has to be done first is in `docs/going-online.md`.
 
 Written down only. Nothing is built or prepared for these.
 
-- Daily questions: approved, as part 3 of `docs/accounts-plan.md`
-- Daily challenge: planned in `docs/daily-challenge-plan.md`. The daily questions will take its place
-- Daily leaderboard
+- Daily leaderboard, for the [daily questions](#daily-questions)
 - A share picture of the results
 - Quick emoji reactions
 

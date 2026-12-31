@@ -6,7 +6,7 @@ Approved on 31 December 2026. It has three parts, each on its own branch from `m
 | --- | --- | --- |
 | 1. Accounts | `accounts` | Done, and merged on 31 December 2026. How it works is in `docs/game-rules.md`, under "Accounts" |
 | 2. XP, ranks and titles | `xp` | Done, and merged on 31 December 2026. How it works is in `docs/game-rules.md`, under "XP, ranks and titles" |
-| 3. Daily questions | `daily` | Not started. Show the files first and wait for the go |
+| 3. Daily questions | `daily` | Built, but not merged yet. The browser tests still have to run. How it works is in `docs/game-rules.md`, under "Daily questions" |
 
 The repository is public. No secret, real rating or real weight may ever be committed, not even in a test.
 
@@ -89,7 +89,7 @@ TTL means MongoDB deletes the entry by itself. Private fields never leave the se
 | `signIns` | Nothing | Hash of the cookie's token, account ID, start, end | Account ID; TTL at the end |
 | `xpEvents` (Part 2) | Nothing | Match + account as its ID, day, opponents, XP, new titles | Account ID + day; TTL 30 days |
 | `dailies` (Part 3) | The open question, their answers, right or wrong | Day + account as its ID, right answers, difficulty, later questions, sending times | Account ID; TTL 30 days |
-| `questionStats` (Part 3) | Nothing | Character + attribute as its ID, times asked, ranked higher, ranked lower, "feels wrong" | Only its ID |
+| `questionStats` (Part 3) | Nothing | Character + attribute as its ID, answers, ranked higher, ranked lower, should be higher, should be lower | Only its ID |
 | `games`, new fields | Nothing | Part 1: each player's account ID. Part 2: "XP due", the round a Bid war side reached 0 coins | Part 2: "XP due", only where set |
 
 ## Tests against cheating
