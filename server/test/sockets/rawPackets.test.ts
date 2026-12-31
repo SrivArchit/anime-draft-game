@@ -19,6 +19,11 @@ type RawConnection = {
 
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 25));
 
+/** Waits for something that must happen, also on a busy computer. Without it, the test goes on after 2 seconds and says what is wrong. */
+async function until(hasHappened: () => boolean): Promise<void> {
+  for (let tries = 0; tries < 80 && !hasHappened(); tries += 1) await settle();
+}
+
 async function openRaw({ url }: World): Promise<RawConnection> {
   const socket = new WebSocket(`${url.replace('http', 'ws')}/socket.io/?EIO=4&transport=websocket`);
   const received: string[] = [];
@@ -45,15 +50,16 @@ socketTest('disconnecting and connecting again on the same connection gives no n
   const { host } = await makeRoom(world, 'Archit');
   const raw = await openRaw(world);
   await raw.send('40');
-  let answered = 0;
-  for (let round = 0; round < 3 && raw.isOpen(); round += 1) {
-    const before = raw.received.length;
-    await raw.send(...Array.from({ length: limits.eventsPerConnection.max }, (_, id) => check(id)));
-    answered += raw.received.slice(before).filter((text) => text.includes('"ok":true')).length;
+  const { max } = limits.eventsPerConnection;
+  const countAnswers = () => raw.received.filter((text) => text.includes('"ok":true')).length;
+  for (let round = 1; round <= 3 && raw.isOpen(); round += 1) {
+    await raw.send(...Array.from({ length: max }, (_, id) => check(id)));
+    await until(() => countAnswers() >= round * max);
     await raw.send('41');
     await raw.send('40');
+    await until(() => !raw.isOpen());
   }
-  assert.equal(answered, limits.eventsPerConnection.max, 'the clock stands still, so this is one second');
+  assert.equal(countAnswers(), max, 'the clock stands still, so this is one second');
   assert.equal(raw.isOpen(), false, 'a second connect ends the connection');
   assert.deepEqual(await host.client.ask('request_sync'), done, 'nobody else notices');
 }, { limits });
