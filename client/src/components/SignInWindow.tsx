@@ -9,7 +9,7 @@ import { Problem } from './Problem.tsx';
 import { PasswordField, TextField } from './TextField.tsx';
 import { useAccountAction } from './useAccountAction.ts';
 
-type Step = 'sign-in' | 'sign-up' | 'recover' | 'choose-name' | 'not-here';
+type Step = 'google' | 'sign-in' | 'sign-up' | 'recover' | 'choose-name' | 'not-here';
 
 type StepProps = {
   /** Typed once, and kept when the player goes from one form to another. */
@@ -21,14 +21,18 @@ type StepProps = {
 
 const nameHint = 'Other players see it. You can’t change it later.';
 
-/** Signing in, making an account and choosing a new password. It is on the page only while it is open, and closes once someone is signed in. */
+/**
+ * Signing in, making an account and choosing a new password. Where Google's button works, that
+ * comes first and alone, because it needs no password and no code to remember. It is on the page
+ * only while it is open, and closes once someone is signed in.
+ */
 export function SignInWindow({ onClose }: { onClose: () => void }) {
-  const [step, setStep] = useState<Step>(canSignInHere ? 'sign-in' : 'not-here');
+  const { account, googleClientId } = useAccount();
+  const [step, setStep] = useState<Step>(!canSignInHere ? 'not-here' : googleClientId ? 'google' : 'sign-in');
   const [username, setUsername] = useState('');
   /** Google's answer, while a new player still has to choose a username. */
   const [credential, setCredential] = useState('');
   const ref = useOpenDialog(step);
-  const { account } = useAccount();
   useEffect(() => void (account && ref.current?.close()), [account, ref]); // done: someone is signed in
   const close = () => ref.current?.close();
   const props: StepProps = { username, setUsername, goTo: setStep, close };
@@ -38,8 +42,9 @@ export function SignInWindow({ onClose }: { onClose: () => void }) {
   }
   return (
     <Dialog ref={ref} labelledBy="account-title" onClose={onClose}>
-      {step === 'sign-in' && <SignIn {...props} onNewGoogle={chooseName} />}
-      {step === 'sign-up' && <SignUp {...props} onNewGoogle={chooseName} />}
+      {step === 'google' && <WithGoogle {...props} onNewGoogle={chooseName} />}
+      {step === 'sign-in' && <SignIn {...props} />}
+      {step === 'sign-up' && <SignUp {...props} />}
       {step === 'recover' && <Recover {...props} />}
       {step === 'choose-name' && <ChooseName {...props} credential={credential} />}
       {step === 'not-here' && <NotHere onClose={close} />}
@@ -83,7 +88,21 @@ const Close = ({ close }: { close: () => void }) => (
   </LinkButton>
 );
 
-function useGoogle(onNewGoogle: (credential: string) => void) {
+/** Back to the first step, where there is one. */
+function UseGoogle({ goTo }: { goTo: (step: Step) => void }) {
+  const { googleClientId } = useAccount();
+  if (!googleClientId) return null;
+  return (
+    <LinkButton type="button" onClick={() => goTo('google')}>
+      Use Google instead
+    </LinkButton>
+  );
+}
+
+const NoAccountNeeded = () => <p className="mt-2 text-[14px] leading-snug text-text-2">You don’t need an account to play. A name and a room code are enough.</p>;
+
+/** The first step, on addresses where Google's button works. */
+function WithGoogle({ goTo, close, onNewGoogle }: StepProps & { onNewGoogle: (credential: string) => void }) {
   const { signInWithGoogle } = useAccount();
   const { problem, run } = useAccountAction();
   async function signIn(credential: string) {
@@ -95,28 +114,31 @@ function useGoogle(onNewGoogle: (credential: string) => void) {
     });
     if (isNew) onNewGoogle(credential);
   }
-  return { problem, signIn };
-}
-
-/** Google's button over the form, on addresses where it works. */
-function WithGoogle({ text, problem, onCredential }: { text: 'signin_with' | 'signup_with'; problem: string | null; onCredential: (credential: string) => void }) {
-  const { googleClientId } = useAccount();
-  if (!googleClientId) return null;
   return (
-    <div className="mt-5">
-      <GoogleButton text={text} onCredential={onCredential} />
+    <>
+      <Title>Sign in</Title>
+      <div className="mt-5">
+        <GoogleButton onCredential={(credential) => void signIn(credential)} />
+      </div>
       <div className="text-[15px] text-highlight not-empty:mt-2">
         <Problem text={problem} />
       </div>
+      <p className="mt-3 text-[15px] leading-snug text-text-2">No password and no code to remember. The game gets only an ID from Google, not your name, email or photo.</p>
       <Divider>or</Divider>
-    </div>
+      <LinkButton type="button" onClick={() => goTo('sign-in')}>
+        Use a username and password
+      </LinkButton>
+      <NoAccountNeeded />
+      <Links>
+        <Close close={close} />
+      </Links>
+    </>
   );
 }
 
-function SignIn({ username, setUsername, goTo, close, onNewGoogle }: StepProps & { onNewGoogle: (credential: string) => void }) {
+function SignIn({ username, setUsername, goTo, close }: StepProps) {
   const { signIn } = useAccount();
   const { problem, isRunning, run } = useAccountAction();
-  const google = useGoogle(onNewGoogle);
   const [password, setPassword] = useState('');
   const [missing, setMissing] = useState<{ name: string | null; password: string | null }>({ name: null, password: null });
 
@@ -129,7 +151,6 @@ function SignIn({ username, setUsername, goTo, close, onNewGoogle }: StepProps &
   return (
     <>
       <Title>Sign in</Title>
-      <WithGoogle text="signin_with" problem={google.problem} onCredential={(credential) => void google.signIn(credential)} />
       <Form problem={problem} isRunning={isRunning} label="Sign in" runningLabel="Signing in…" onSubmit={submit}>
         <TextField id="account-username" label="Username" problem={missing.name} value={username} onChange={setUsername} autoComplete="username" autoCapitalize="none" spellCheck={false} />
         <PasswordField id="account-password" label="Password" problem={missing.password} value={password} onChange={setPassword} autoComplete="current-password" />
@@ -142,18 +163,18 @@ function SignIn({ username, setUsername, goTo, close, onNewGoogle }: StepProps &
           Forgot your password?
         </LinkButton>
       </Links>
-      <p className="mt-2 text-[14px] leading-snug text-text-2">You don’t need an account to play. A name and a room code are enough.</p>
+      <NoAccountNeeded />
       <Links>
         <Close close={close} />
+        <UseGoogle goTo={goTo} />
       </Links>
     </>
   );
 }
 
-function SignUp({ username, setUsername, goTo, close, onNewGoogle }: StepProps & { onNewGoogle: (credential: string) => void }) {
-  const { signUp } = useAccount();
+function SignUp({ username, setUsername, goTo, close }: StepProps) {
+  const { signUp, googleClientId } = useAccount();
   const { problem, code, isRunning, run } = useAccountAction();
-  const google = useGoogle(onNewGoogle);
   const [password, setPassword] = useState('');
   const [wrong, setWrong] = useState<{ name: string | null; password: string | null }>({ name: null, password: null });
   // The server's answer stands next to the field it is about.
@@ -169,7 +190,9 @@ function SignUp({ username, setUsername, goTo, close, onNewGoogle }: StepProps &
   return (
     <>
       <Title>Create an account</Title>
-      <WithGoogle text="signup_with" problem={google.problem} onCredential={(credential) => void google.signIn(credential)} />
+      {googleClientId && (
+        <p className="mt-3 text-[15px] leading-snug text-text-2">The game has no email address, so only the recovery code can replace a forgotten password. Google needs neither.</p>
+      )}
       <Form problem={isAboutName || isAboutPassword ? null : problem} isRunning={isRunning} label="Create account" runningLabel="Creating…" onSubmit={submit}>
         <TextField id="account-username" label="Username" hint={nameHint} problem={wrong.name ?? (isAboutName ? problem : null)} value={username} onChange={setUsername} autoComplete="username" spellCheck={false} />
         <PasswordField id="account-new-password" label="Password" hint="At least 8 characters. A few random words are strong and easy to remember." problem={wrong.password ?? (isAboutPassword ? problem : null)} value={password} onChange={setPassword} autoComplete="new-password" />
@@ -179,6 +202,7 @@ function SignUp({ username, setUsername, goTo, close, onNewGoogle }: StepProps &
         <LinkButton type="button" onClick={() => goTo('sign-in')}>
           I already have an account
         </LinkButton>
+        <UseGoogle goTo={goTo} />
       </Links>
     </>
   );

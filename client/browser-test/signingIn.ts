@@ -29,9 +29,17 @@ export async function saveCode(page: Page): Promise<string> {
   return code;
 }
 
+/** Opens the window for signing in, and the form if Google's button came first. */
+export async function openForm(page: Page): Promise<void> {
+  if (!(await inWindow(page).isVisible())) await button(page, 'Sign in').click();
+  const link = inWindow(page).getByRole('button', { name: 'Use a username and password' });
+  await inWindow(page).getByRole('heading', { name: 'Sign in' }).waitFor();
+  if (await link.isVisible()) await link.click();
+}
+
 /** Makes an account from the start page, and returns its recovery code. */
 export async function signUp(page: Page, username: string, password = strongPassword): Promise<string> {
-  await button(page, 'Sign in').click();
+  await openForm(page);
   await press(page, 'Create an account');
   await fill(page, { Username: username, Password: password });
   await press(page, 'Create account');
@@ -42,7 +50,7 @@ export async function signUp(page: Page, username: string, password = strongPass
 
 /** Only sends the form. The test says what should happen then. */
 export async function signIn(page: Page, username: string, password = strongPassword): Promise<void> {
-  if (!(await inWindow(page).isVisible())) await button(page, 'Sign in').click();
+  await openForm(page);
   await fill(page, { Username: username, Password: password });
   await press(page, 'Sign in');
 }

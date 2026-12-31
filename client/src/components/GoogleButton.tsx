@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { drawGoogleButton, useAccount, type GoogleButtonText } from '../account/useAccount.ts';
+import { drawGoogleButton, useAccount } from '../account/useAccount.ts';
 
 /** Google draws the button itself. Nothing shows on an address where it can't work. */
-export function GoogleButton({ text, onCredential }: { text: GoogleButtonText; onCredential: (credential: string) => void }) {
+export function GoogleButton({ onCredential }: { onCredential: (credential: string) => void }) {
   const { googleClientId } = useAccount();
   const holder = useRef<HTMLDivElement>(null);
   const [hasFailed, setHasFailed] = useState(false);
@@ -14,7 +14,7 @@ export function GoogleButton({ text, onCredential }: { text: GoogleButtonText; o
     if (!googleClientId || !holder.current) return;
     let isOpen = true;
     let stop = () => {};
-    drawGoogleButton(holder.current, { clientId: googleClientId, text, onCredential: (credential) => newest.current(credential) }).then(
+    drawGoogleButton(holder.current, { clientId: googleClientId, onCredential: (credential) => newest.current(credential) }).then(
       (stopListening) => (isOpen ? (stop = stopListening) : stopListening()),
       () => void (isOpen && setHasFailed(true)),
     );
@@ -22,7 +22,7 @@ export function GoogleButton({ text, onCredential }: { text: GoogleButtonText; o
       isOpen = false;
       stop();
     };
-  }, [googleClientId, text]);
+  }, [googleClientId]);
 
   if (!googleClientId) return null;
   return (

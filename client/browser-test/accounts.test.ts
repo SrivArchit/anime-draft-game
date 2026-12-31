@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import type { Page } from 'playwright-core';
 import { button, heading, phoneHost, sees, startChrome, startGameServer, startPage, until } from './browser.ts';
-import { fill, inWindow, isGuest, openProfile, playsAs, press, saveCode, signIn, signUp, strongPassword } from './signingIn.ts';
+import { fill, inWindow, isGuest, openForm, openProfile, playsAs, press, saveCode, signIn, signUp, strongPassword } from './signingIn.ts';
 
 const game = await startGameServer({ hasAccounts: true });
 const gamePort = await game.start();
@@ -32,9 +32,18 @@ const readStorage = (page: Page) => page.evaluate(() => JSON.stringify([{ ...loc
 
 test('a new player signs up, saves the recovery code, and stays signed in', limit, async () => {
   const page = await openPage();
+  // Google comes first, and only the link opens the form.
   await button(page, 'Sign in').click();
+  await button(page, 'Continue with Google').waitFor();
+  assert.equal(await page.locator('input[type=password]').count(), 0);
+  await sees(page, 'The game gets only an ID from Google, not your name, email or photo.');
+  await press(page, 'Use a username and password');
   assert.equal(await focused(page), 'account-username', 'with a mouse, the first field is ready');
+  await press(page, 'Use Google instead');
+  await button(page, 'Continue with Google').waitFor();
+  await press(page, 'Use a username and password');
   await press(page, 'Create an account');
+  await sees(page, 'The game has no email address, so only the recovery code can replace a forgotten password. Google needs neither.');
   await press(page, 'Create account');
   assert.equal(await inWindow(page).getByRole('alert').count(), 2, 'both fields say what is missing');
   await fill(page, { Username: 'Rin', Password: 'password1' });
@@ -51,6 +60,7 @@ test('a new player signs up, saves the recovery code, and stays signed in', limi
   await page.keyboard.press('Escape');
   await page.mouse.click(5, 5);
   assert.equal(await inWindow(page).isVisible(), true);
+  await sees(page, 'You can also connect Google on your profile.');
   const code = await saveCode(page);
   assert.match(code, /^([A-HJKMNP-Z2-9]{4}-){3}[A-HJKMNP-Z2-9]{4}$/);
   await playsAs(page, 'Rin');
@@ -68,10 +78,10 @@ test('a new player signs up, saves the recovery code, and stays signed in', limi
   // Nothing but a visible link closes the window on a phone.
   const touch = await (await openWindow({ isTouch: true })).newPage();
   await touch.goto(home);
-  for (const step of ['Sign in', 'Create an account']) {
+  for (const steps of [[], ['Use a username and password'], ['Use a username and password', 'Create an account']]) {
     await button(touch, 'Sign in').tap();
-    if (step !== 'Sign in') await inWindow(touch).getByRole('button', { name: step }).tap();
-    await heading(touch, step).waitFor();
+    for (const step of steps) await inWindow(touch).getByRole('button', { name: step }).tap();
+    await heading(touch, steps[1] ?? 'Sign in').waitFor();
     await inWindow(touch).getByRole('button', { name: 'Close', exact: true }).tap();
     await inWindow(touch).waitFor({ state: 'hidden' });
     assert.equal(await focused(touch), 'Sign in');
@@ -79,7 +89,7 @@ test('a new player signs up, saves the recovery code, and stays signed in', limi
 
   // The name is taken now, also in other letters.
   const other = await openPage();
-  await button(other, 'Sign in').click();
+  await openForm(other);
   await press(other, 'Create an account');
   await fill(other, { Username: 'RIN', Password: strongPassword });
   await press(other, 'Create account');
@@ -101,7 +111,7 @@ test('a lost password: the code sets a new one, works once, and signs out every 
   assert.equal(pathOf(phone), '/');
 
   const recover = async (typed: string, password: string) => {
-    if (!(await inWindow(phone).isVisible())) await button(phone, 'Sign in').click();
+    if (!(await inWindow(phone).isVisible())) await openForm(phone);
     if (await inWindow(phone).getByRole('button', { name: 'Forgot your password?' }).isVisible()) await press(phone, 'Forgot your password?');
     await fill(phone, { Username: 'Mei', 'Recovery code': typed, 'New password': password });
     await press(phone, 'Save new password');
@@ -178,7 +188,7 @@ test('the profile: a picture, a new password, a new recovery code, and signing o
   await other.reload();
   await playsAs(other, 'Kai');
   const lost = await openPage();
-  await button(lost, 'Sign in').click();
+  await openForm(lost);
   await press(lost, 'Forgot your password?');
   await fill(lost, { Username: 'Kai', 'Recovery code': code, 'New password': 'three slow turtles' });
   await press(lost, 'Save new password');
@@ -267,12 +277,12 @@ async function connectGoogle(page: Page, password = strongPassword): Promise<voi
 test('Google asks for a username the first time, and is joined and taken away in the profile', limit, async () => {
   const page = await openWithGoogle('good:sanji');
   await button(page, 'Sign in').click();
-  await press(page, 'Sign in with Google');
+  await press(page, 'Continue with Google');
   await heading(page, 'Choose a username').waitFor();
   await press(page, 'Close');
   await isGuest(page);
   await button(page, 'Sign in').click();
-  await press(page, 'Sign in with Google');
+  await press(page, 'Continue with Google');
   await heading(page, 'Choose a username').waitFor();
   await fill(page, { Username: 'Sanji' });
   await press(page, 'Create account');
@@ -309,7 +319,7 @@ test('Google asks for a username the first time, and is joined and taken away in
   await button(page, 'Sign out').click();
   await isGuest(page);
   await button(page, 'Sign in').click();
-  await press(page, 'Sign in with Google');
+  await press(page, 'Continue with Google');
   await playsAs(page, 'Sanji');
 
   // Nobody else can join the same Google account.
@@ -341,7 +351,7 @@ test('a recovery code disconnects Google, and a changed password says to look at
   await sees(page, 'If you didn’t connect Google yourself, disconnect it.');
 
   const owner = await openPage();
-  await button(owner, 'Sign in').click();
+  await openForm(owner);
   await press(owner, 'Forgot your password?');
   await sees(owner, 'If Google was connected, this disconnects it. You can connect it again on your profile.');
   await fill(owner, { Username: 'Jinbe', 'Recovery code': code, 'New password': 'three slow turtles' });
@@ -352,7 +362,7 @@ test('a recovery code disconnects Google, and a changed password says to look at
   await page.reload();
   await isGuest(page);
   await button(page, 'Sign in').click();
-  await press(page, 'Sign in with Google');
+  await press(page, 'Continue with Google');
   await heading(page, 'Choose a username').waitFor(); // it belongs to nobody any more
 });
 
@@ -368,6 +378,7 @@ test('without Google’s script, the username and password still work', limit, a
   assert.ok(!asked.includes('accounts.google.com'), 'Google hears nothing of anyone who doesn’t sign in');
   await button(page, 'Sign in').click();
   await sees(page, 'Google’s button didn’t load. Check your connection, then open this again.');
+  await openForm(page);
   await press(page, 'Create an account');
   await fill(page, { Username: 'Franky', Password: strongPassword });
   await press(page, 'Create account');

@@ -6,7 +6,7 @@ import { readPlayerPage, subscribeToPath, type PlayerPage } from './pagePath.ts'
 
 export type { AccountResult } from './accountStore.ts';
 export { checkFilled, checkNewName, checkNewPassword, checkRecoveryCode } from './checkAccount.ts';
-export { drawGoogleButton, type GoogleButtonText } from './googleButton.ts';
+export { drawGoogleButton } from './googleButton.ts';
 export { closePage, openPage } from './pagePath.ts';
 
 /** No password may cross a network in plain text, so the server refuses every sign-in on such an address. */

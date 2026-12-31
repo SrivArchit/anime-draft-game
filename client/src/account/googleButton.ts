@@ -39,12 +39,10 @@ function loadGoogle(clientId: string): Promise<GoogleId> {
   return ready;
 }
 
-export type GoogleButtonText = 'signin_with' | 'signup_with' | 'continue_with';
-
 /** Draws the button into the holder. Returns how to stop listening to it. */
 export async function drawGoogleButton(
   holder: HTMLElement,
-  { clientId, text, onCredential }: { clientId: string; text: GoogleButtonText; onCredential: (credential: string) => void },
+  { clientId, onCredential }: { clientId: string; onCredential: (credential: string) => void },
 ): Promise<() => void> {
   const id = await loadGoogle(clientId);
   buttonCount += 1;
@@ -53,6 +51,6 @@ export async function drawGoogleButton(
   holder.replaceChildren();
   // Google allows 200 to 400 pixels.
   const width = Math.round(Math.min(400, Math.max(200, holder.clientWidth)));
-  id.renderButton(holder, { type: 'standard', theme: 'filled_black', size: 'large', shape: 'rectangular', logo_alignment: 'center', text, width, state });
+  id.renderButton(holder, { type: 'standard', theme: 'filled_black', size: 'large', shape: 'rectangular', logo_alignment: 'center', text: 'continue_with', width, state });
   return () => void receivers.delete(state);
 }

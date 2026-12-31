@@ -141,6 +141,11 @@ const openSignUp = async (page: Page) => {
   await button(page, 'Create an account').click();
   await heading(page, 'Create an account').waitFor();
 };
+/** Where Google's button works, it comes before the form. */
+const openForm = async (page: Page) => {
+  await openSignIn(page);
+  await button(page, 'Use a username and password').click();
+};
 const inWindow = (page: Page) => page.getByRole('dialog');
 const send = (page: Page, name: string) => inWindow(page).getByRole('button', { name, exact: true }).click();
 const alerts = (page: Page, count: number) => until(`${count} problems`, async () => (await page.getByRole('alert').count()) === count);
@@ -178,7 +183,8 @@ const screens: ({ name: string } & AccountsOnScreen)[] = [
   },
   // --- Signing in ---
   { name: 'account-sign-in', account: null, steps: openSignIn },
-  { name: 'account-sign-in-google', account: null, hasGoogle: true, steps: async (page) => (await openSignIn(page), await button(page, 'Sign in with Google').waitFor()) },
+  { name: 'account-sign-in-google', account: null, hasGoogle: true, steps: async (page) => (await openSignIn(page), await button(page, 'Continue with Google').waitFor()) },
+  { name: 'account-sign-in-form', account: null, hasGoogle: true, steps: openForm },
   {
     name: 'account-sign-in-wrong',
     account: null,
@@ -191,7 +197,7 @@ const screens: ({ name: string } & AccountsOnScreen)[] = [
     },
   },
   { name: 'account-sign-up', account: null, steps: openSignUp },
-  { name: 'account-sign-up-google', account: null, hasGoogle: true, steps: async (page) => (await openSignUp(page), await button(page, 'Sign up with Google').waitFor()) },
+  { name: 'account-sign-up-google', account: null, hasGoogle: true, steps: async (page) => (await openForm(page), await button(page, 'Create an account').click(), await heading(page, 'Create an account').waitFor()) },
   {
     name: 'account-sign-up-empty',
     account: null,
@@ -215,8 +221,10 @@ const screens: ({ name: string } & AccountsOnScreen)[] = [
   {
     name: 'account-recovery-code',
     account: null,
+    hasGoogle: true,
     steps: async (page) => {
-      await openSignUp(page);
+      await openForm(page);
+      await button(page, 'Create an account').click();
       await fill(page, { Username: 'Archit', Password: 'seven purple kites' });
       await send(page, 'Create account');
       await page.locator('[data-code]').waitFor();
@@ -225,9 +233,10 @@ const screens: ({ name: string } & AccountsOnScreen)[] = [
   {
     name: 'account-recover',
     account: null,
+    hasGoogle: true,
     refuses: 'WRONG_RECOVERY',
     steps: async (page) => {
-      await openSignIn(page);
+      await openForm(page);
       await send(page, 'Forgot your password?');
       await fill(page, { Username: 'Archit', 'Recovery code': 'K7MP-Q2AB-W4XY-Z9CD', 'New password': 'seven purple kites' });
       await send(page, 'Save new password');
@@ -241,7 +250,7 @@ const screens: ({ name: string } & AccountsOnScreen)[] = [
     refuses: 'NEEDS_USERNAME',
     steps: async (page) => {
       await openSignIn(page);
-      await button(page, 'Sign in with Google').click();
+      await button(page, 'Continue with Google').click();
       await heading(page, 'Choose a username').waitFor();
     },
   },

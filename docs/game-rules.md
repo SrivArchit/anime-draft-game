@@ -620,7 +620,7 @@ An account has a username with a password, or Google, or both. The two are joine
 - **The server checks Google's ID token** with `google-auth-library`: the signature, that it was made for this game, who made it, and its times. The token also holds the player's email, name and photo. The server reads only the account ID, and saves nothing else.
 - **The first time,** the player chooses a username. An account that already exists is never joined, whatever its name.
 - **A new way in needs proof.** Being signed in isn't enough, because anyone could sit at that device. Connecting Google asks for the password, and counts only while that password is still the one that was checked. The first password of an account made with Google asks Google again, and the answer must be for the Google account that is connected.
-- **The button** shows only on the addresses in `GOOGLE_ADDRESSES`, because Google refuses it everywhere else.
+- **The button** shows only on the addresses in `GOOGLE_ADDRESSES`, because Google refuses it everywhere else. There it is the main way in: the sign-in window opens with it, and the username and password are one link away.
 - **Google's script** loads only when a window with the button opens, so a player who never signs in never reaches Google. Once it has loaded, it also sets a small cookie of its own, `g_state`.
 - **Its errors are never logged,** because the library quotes the whole token in them.
 
