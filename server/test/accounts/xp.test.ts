@@ -13,6 +13,13 @@ const statesOf = ({ messages }: Player) => messages.filter((message) => isEvent(
 /** Every xp_update that this connection received. */
 const xpOf = ({ messages }: Player): XpUpdate[] => messages.filter((message) => isEvent(message, 'xp_update')).map((message) => xpUpdateSchema.parse((message as [string, unknown])[1]));
 
+/** Every field name in a message, and the event's own name. */
+function namesIn(value: unknown): string[] {
+  if (Array.isArray(value)) return [...(typeof value[0] === 'string' ? [value[0]] : []), ...value.flatMap(namesIn)];
+  if (typeof value !== 'object' || value === null) return [];
+  return Object.entries(value).flatMap(([name, inside]) => [name, ...namesIn(inside)]);
+}
+
 async function until(what: string, check: () => boolean): Promise<void> {
   for (let tries = 0; !check(); tries += 1) {
     assert.ok(tries < 600, `waited too long for ${what}`);
@@ -260,8 +267,10 @@ accountTest('with accounts off, no message says that there could be ranks', asyn
   await skip(seats);
   await settle(seats);
   for (const { player } of seats) {
-    const text = JSON.stringify(player.messages);
-    for (const name of ['rank":"', 'rank":null', 'title":null', 'xp', 'newTitles']) assert.ok(!text.includes(name), `a message has ${name}`);
+    // The names of events and fields, not the whole text: a random token can have any letters in it.
+    const names = player.messages.flatMap(namesIn);
+    assert.ok(names.includes('room_state') && names.includes('ranking'));
+    for (const name of ['xp_update', 'xp', 'gained', 'level', 'newTitles']) assert.ok(!names.includes(name), `a message has ${name}`);
     for (const state of statesOf(player)) for (const seat of state.players) assert.ok(!('rank' in seat) && !('title' in seat));
   }
   assert.ok(!(await browser().get('/api/config')).text.includes('accounts'));

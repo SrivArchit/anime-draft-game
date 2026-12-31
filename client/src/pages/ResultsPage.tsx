@@ -1,5 +1,5 @@
-import type { RoomState } from '@anime-draft/shared';
-import { useRef, useState } from 'react';
+import type { RoomState, XpUpdate } from '@anime-draft/shared';
+import { useRef, useState, type CSSProperties } from 'react';
 import { ClashRounds } from '../components/ClashRounds.tsx';
 import { Dialog, panelHeading } from '../components/Dialog.tsx';
 import { FlagDialog } from '../components/FlagDialog.tsx';
@@ -11,6 +11,8 @@ import { NextMatchWindow, RematchButtons, RematchStatus } from '../components/Re
 import { ResultCards } from '../components/ResultCards.tsx';
 import { teamOf } from '../components/teams.ts';
 import { WinNotice } from '../components/WinNotice.tsx';
+import { describeBadge, describeNewTitles, hasBadges } from '../components/xp.ts';
+import { XpLine } from '../components/XpLine.tsx';
 import { useRoom } from '../room/useRoom.ts';
 import { useMedia } from '../scene/useMedia.ts';
 
@@ -19,6 +21,8 @@ type ResultsPageProps = {
   state: RoomState;
   results: Results;
   myId: string;
+  /** What a finished match gave this player. Null for a guest, and until the server has saved it. */
+  xpUpdate: XpUpdate | null;
   /** This page saw the match end, so the cards are dealt. After a refresh they are just there. */
   hasJustEnded: boolean;
   /** A rematch started without this player. They still see these results. */
@@ -26,11 +30,11 @@ type ResultsPageProps = {
 };
 
 /**
- * Who won, every score, "Luck or skill?", one build's cards, and the rematch. The winner's
- * cards come first. In a Team duel, each team has one button and one build, and each card
- * says who placed it.
+ * Who won, a signed-in player's XP, every score, "Luck or skill?", one build's cards, and the
+ * rematch. The winner's cards come first. In a Team duel, each team has one button and one
+ * build, and each card says who placed it.
  */
-export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = false }: ResultsPageProps) {
+export function ResultsPage({ state, results, myId, xpUpdate, hasJustEnded, isLeftOut = false }: ResultsPageProps) {
   const { config, choices } = useRoom();
   const nameOf = (id: string) => (id === myId ? 'You' : (state.players.find(({ playerId }) => playerId === id)?.username ?? 'Unknown player'));
   const tiles = results.teams ? teamTiles(results.teams, state, myId) : playerTiles(results, nameOf);
@@ -87,16 +91,35 @@ export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = fa
   );
   const hasLine = text !== '' || verdict !== '' || hasNotice;
 
+  // A guest gets no XP, and a match that everyone left gives none. The news can still be about the match before.
+  const hasXp = Boolean(state.players.find(({ playerId }) => playerId === myId)?.rank) && results.endReason !== 'abandoned';
+  const xp = xpUpdate?.matchNumber === state.matchNumber ? xpUpdate : null;
+  // By the name of whoever's cards show, because the score buttons are too narrow for them.
+  const showsBadges = hasBadges(state);
+  const badges = state.players
+    .filter(({ playerId }) => shown?.builderIds.includes(playerId))
+    .map((player) => ({ name: player.username, badge: describeBadge(config, player) }))
+    .filter(({ badge }) => badge !== '')
+    .map(({ name, badge }) => (results.teams ? `${name}: ${badge}.` : `${badge}.`))
+    .join(' ');
+  // These lines make the panel taller, and the cards give up the room for them.
+  const addedPx = (hasXp ? 28 : 0) + (showsBadges ? 18 : 0) + (hasXp && xp && describeNewTitles(config, xp) ? 20 : 0);
+  const added: CSSProperties & Record<'--added', string> = { '--added': `${addedPx}px` };
+  const titleSize = hasXp
+    ? 'text-[42px] max-tablet:[@media(height<720px)]:text-[34px] tablet:text-[clamp(44px,7svh,76px)]'
+    : 'text-[42px] tablet:text-[clamp(48px,9.4svh,76px)]';
+
   return (
     <div
+      style={added}
       // On phones and tablets the cards take 44% of the height, or what the tallest panel leaves
-      // over if that is less. 440px and 556px are everything but the cards.
-      className="absolute inset-x-0 top-0 grid min-h-svh grid-cols-[minmax(0,1fr)] grid-rows-[minmax(12px,1fr)_auto_minmax(236px,min(44svh,100svh-440px))_48px] gap-y-2 p-3 pt-0 tablet:grid-rows-[minmax(28px,1fr)_auto_minmax(300px,min(44svh,100svh-556px))_48px] tablet:gap-y-5 tablet:p-6 tablet:pt-0 desktop:min-h-[max(100svh,600px)] desktop:grid-rows-[auto_minmax(250px,1fr)_minmax(48px,auto)] desktop:gap-y-3 desktop:px-10 desktop:pt-[26px] desktop:pb-[22px]"
+      // over if that is less. 440px and 556px are everything but the cards, without what is added.
+      className="absolute inset-x-0 top-0 grid min-h-svh grid-cols-[minmax(0,1fr)] grid-rows-[minmax(12px,1fr)_auto_minmax(calc(236px-var(--added)/2),min(44svh,100svh-440px-var(--added)))_48px] gap-y-2 p-3 pt-0 tablet:grid-rows-[minmax(28px,1fr)_auto_minmax(calc(300px-var(--added)/2),min(44svh,100svh-556px-var(--added)))_48px] tablet:gap-y-5 tablet:p-6 tablet:pt-0 desktop:min-h-[max(100svh,600px)] desktop:grid-rows-[auto_minmax(calc(250px-var(--added)/2),1fr)_minmax(48px,auto)] desktop:gap-y-3 desktop:px-10 desktop:pt-[26px] desktop:pb-[22px]"
     >
       <div className="row-start-2 desktop:row-start-1 desktop:flex desktop:gap-6">
         <div className="punched bg-card px-4 pt-7 pb-3 max-tablet:[@media(height<720px)]:pb-2 tablet:px-8 tablet:pt-10 tablet:pb-5 desktop:w-[clamp(560px,47vw,760px)] desktop:shrink-0">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-            <PageHeading className={`m-0 min-w-0 text-balance ${isLong ? 'text-[26px] tablet:text-[36px]' : 'text-[42px] tablet:text-[clamp(48px,9.4svh,76px)]'}`}>
+            <PageHeading className={`m-0 min-w-0 text-balance ${isLong ? 'text-[26px] tablet:text-[36px]' : titleSize}`}>
               <span className="sr-only">Results: </span>
               {title}
             </PageHeading>
@@ -118,8 +141,9 @@ export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = fa
               {luckLink && <> {luckLink}</>}
             </p>
           )}
+          {hasXp && <XpLine update={xp} />}
           <ol
-            className="mt-3 grid items-end gap-1.5 tablet:gap-2.5 desktop:mt-4"
+            className={`mt-3 grid items-end gap-1.5 tablet:gap-2.5 desktop:mt-4 ${hasXp ? 'max-tablet:[@media(height<720px)]:mt-2' : ''}`}
             style={{ gridTemplateColumns: tiles.map(({ isWinner }) => `minmax(0, ${isWinner ? 1.4 : 1}fr)`).join(' ') }}
           >
             {tiles.map(({ key, builderIds, label, members, isWinner, rank, score, roundsWon }) => (
@@ -181,18 +205,26 @@ export function ResultsPage({ state, results, myId, hasJustEnded, isLeftOut = fa
               </li>
             ))}
           </ol>
-          {/* The full name, because a long one doesn't fit on its button. */}
-          <div className="mt-2.5 text-[14px] leading-tight text-text-2 max-tablet:[@media(height<720px)]:mt-2 desktop:mt-4 desktop:text-[16px]">
+          {/* The full name, because a long one doesn't fit on its button. With ranks in the room, a
+              phone always keeps two lines for it, or the buttons above would move when a guest's cards show. */}
+          <div className={`mt-2.5 text-[14px] leading-tight text-text-2 max-tablet:[@media(height<720px)]:mt-2 desktop:mt-4 desktop:text-[16px] ${showsBadges ? 'max-tablet:min-h-[2.5em]' : ''}`}>
             <h2 className="m-0 mr-2 inline font-body text-[length:inherit] font-bold text-text" aria-live="polite">
               {shown === mine ? (results.teams ? 'Your team’s cards' : 'Your cards') : `${shown?.label ?? ''}’s cards`}
             </h2>
+            {badges && (
+              <span data-badges className="mr-2 text-text">
+                {badges}
+              </span>
+            )}
             {isLeftOut ? (
               <p className="inline">Choose a player to see theirs.</p>
             ) : (
               <p className="inline">
                 {/* A phone has room for one line. Its player buttons already look like buttons. */}
                 <span className="tablet:hidden">Tap a card if it feels wrong.</span>
-                <span className="max-tablet:hidden">Choose a {results.teams ? 'team' : 'player'} to see theirs, or a card that feels wrong.</span>
+                <span className="max-tablet:hidden">
+                  {showsBadges ? 'Choose a card that feels wrong.' : `Choose a ${results.teams ? 'team' : 'player'} to see theirs, or a card that feels wrong.`}
+                </span>
               </p>
             )}
           </div>

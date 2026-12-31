@@ -20,6 +20,7 @@ import type {
   SessionEnded,
   SideState,
   UpdateLobbySettings,
+  XpUpdate,
 } from '@anime-draft/shared';
 import type { Socket } from 'socket.io-client';
 import { pathTo } from './address.ts';
@@ -40,6 +41,8 @@ export type RoomView = {
   state: RoomState | null;
   /** In a Bid war: what only this player's side may see, such as the bid it has set. It belongs to the step it names. */
   sideState: SideState | null;
+  /** What a finished match gave this player, if they are signed in. It belongs to the match it names. */
+  xpUpdate: XpUpdate | null;
   /** This player's flags and vote in the match on screen. Null when it is in no room. */
   choices: Choices | null;
   /** When it arrived, for countdowns. */
@@ -47,7 +50,7 @@ export type RoomView = {
   /** Why the server ended this tab's session. */
   ended: SessionEnded['reason'] | null;
   /** The results a player still sees after a rematch started without them. */
-  leftOut: { state: RoomState; myId: string } | null;
+  leftOut: { state: RoomState; myId: string; xpUpdate: XpUpdate | null } | null;
   notice: Notice | null;
   /** Emoji sent in the last 3 seconds, at most one per player: a new one replaces their last. */
   reactions: ShownReaction[];
@@ -101,6 +104,7 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     session: loadSession(storage),
     state: null,
     sideState: null,
+    xpUpdate: null,
     choices: null,
     stateAt: 0,
     ended: null,
@@ -147,6 +151,11 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     if (sideState.roomCode === view.session?.roomCode) change({ sideState });
   });
 
+  // Once the results show: at once, or later if the server could not save it.
+  socket.on('xp_update', (xpUpdate) => {
+    if (xpUpdate.roomCode === view.session?.roomCode) change({ xpUpdate });
+  });
+
   socket.on('room_notice', (notice) => {
     const { state } = view;
     const username = state?.players.find(({ playerId }) => playerId === notice.playerId)?.username;
@@ -168,10 +177,10 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
   });
 
   socket.on('session_ended', ({ reason }) => {
-    const { state, session } = view;
+    const { state, session, xpUpdate } = view;
     // A player left out of a rematch keeps seeing the results they had.
     const isLeftOut = reason === 'REMATCH_STARTED' && state?.results && session;
-    forgetRoom({ ended: reason, leftOut: isLeftOut ? { state, myId: session.playerId } : null });
+    forgetRoom({ ended: reason, leftOut: isLeftOut ? { state, myId: session.playerId, xpUpdate } : null });
   });
 
   /** Loads again on every connect, so a restarted server shows its new characters. */
@@ -208,7 +217,7 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
     clearTimeout(categoryTimer);
     // An invite to another room still counts. One to this room would lead back here.
     const inviteCode = view.inviteCode === view.session?.roomCode ? '' : view.inviteCode;
-    const empty = { session: null, state: null, sideState: null, choices: null, notice: null, reactions: [], chosenCategories: null, categoryProblem: null };
+    const empty = { session: null, state: null, sideState: null, xpUpdate: null, choices: null, notice: null, reactions: [], chosenCategories: null, categoryProblem: null };
     change({ ...empty, inviteCode, ...changes });
   }
 
@@ -251,7 +260,7 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
         const { session, state } = reply.data;
         saveSession(storage, session);
         acceptAnyVersion = false;
-        change({ session, state, sideState: null, choices: choicesFor(state), stateAt: now(), ended: null, leftOut: null, notice: null, inviteCode: '' });
+        change({ session, state, sideState: null, xpUpdate: null, choices: choicesFor(state), stateAt: now(), ended: null, leftOut: null, notice: null, inviteCode: '' });
         showPath(pathTo(session.roomCode));
         return done;
       });

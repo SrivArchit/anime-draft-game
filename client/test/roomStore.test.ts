@@ -365,6 +365,37 @@ test("a Bid war: what only this side may see comes from side_state, and goes whe
 
 // --- Accounts ---------------------------------------------------------------------------
 
+test('XP from another room says nothing, and the news goes when the room does', async () => {
+  const update = { roomCode: 'K7MPQ2', matchNumber: 1, status: 'later', gained: 0, reason: null, level: null, newTitles: [] };
+  const { server, store } = setUp({ saved: true });
+  server.connect();
+  server.send('room_state', stateOf(3));
+  server.send('xp_update', { ...update, roomCode: 'W4XYZ9' });
+  assert.equal(store.read().xpUpdate, null);
+  server.send('xp_update', update);
+  assert.deepEqual(store.read().xpUpdate, update);
+  const added = { ...update, status: 'added', gained: 50, level: { level: 2, rank: 'rookie', xp: 70, from: 50, to: 150 } };
+  server.send('xp_update', added);
+  assert.deepEqual(store.read().xpUpdate, added, 'the newest one counts');
+
+  const leaving = store.actions.leave();
+  server.answer(ok);
+  await leaving;
+  assert.equal(store.read().xpUpdate, null);
+});
+
+test('a player left out of a rematch keeps the XP that their results show', () => {
+  const update = { roomCode: 'K7MPQ2', matchNumber: 1, status: 'later', gained: 0, reason: null, level: null, newTitles: [] };
+  const { server, store } = setUp({ saved: true });
+  server.connect();
+  const state = stateOf(3, { results: {} as RoomState['results'] });
+  server.send('room_state', state);
+  server.send('xp_update', update);
+  server.send('session_ended', { reason: 'REMATCH_STARTED' });
+  assert.deepEqual(store.read().leftOut, { state, myId: session.playerId, xpUpdate: update });
+  assert.equal(store.read().xpUpdate, null);
+});
+
 test('without accounts, entering a room sends exactly the name and the code', () => {
   const { server, store } = setUp();
   server.connect();

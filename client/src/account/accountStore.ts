@@ -12,6 +12,7 @@ import {
   type AccountReply,
   type DeleteAccount,
   type PublicConfig,
+  type TitleKey,
 } from '@anime-draft/shared';
 import { loadAccount, rememberAccount } from './rememberedAccount.ts';
 
@@ -124,6 +125,8 @@ export function createAccountStore({ storage, fetch, onNewCookie }: AccountStore
   }
 
   const actions = {
+    /** Asks again, for XP that came in the meantime. The page keeps what it has until then. */
+    refresh: load,
     signUp: (username: string, password: string) => send('/sign-up', { username, password }, true),
     signIn: (username: string, password: string) => send('/sign-in', { username, password }, true),
     /** Without a username, a Google account that has no player yet gets NEEDS_USERNAME. */
@@ -132,6 +135,8 @@ export function createAccountStore({ storage, fetch, onNewCookie }: AccountStore
     signOut: () => send('/sign-out', {}, true),
     signOutEverywhere: () => send('/sign-out-everywhere', {}, true),
     choosePicture: (characterId: string | null) => send('/picture', { characterId }, false),
+    /** The one that shows by the name. Null shows none. */
+    chooseTitle: (title: TitleKey | null) => send('/title', { title }, false),
     /** `current` is null for an account that has no password yet. */
     changePassword: (current: string | null, password: string) => send('/password', { current, password }, current !== null),
     /** The answer brings the new code, and its window then opens by itself. */

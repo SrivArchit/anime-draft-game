@@ -233,11 +233,11 @@ export const ranks: { key: RankKey; name: string; from: number }[] = [
 export const titles: { key: TitleKey; name: string; how: string; times: number }[] = [
   { key: 'unlucky-genius', name: 'Unlucky Genius', how: 'Win with very unlucky cards.', times: 1 },
   { key: 'perfect-fit', name: 'Perfect Fit', how: 'Place your cards at 95%, or at 100% in a Mega draft.', times: 1 },
-  { key: 'broke-billionaire', name: 'Broke Billionaire', how: 'Win a Bid war after your coins ran out with at least 3 rounds left.', times: 1 },
-  { key: 'no-mercy', name: 'No Mercy', how: 'Win a Clash with at least 2 Neg diff rounds of your own.', times: 1 },
+  { key: 'broke-billionaire', name: 'Broke Billionaire', how: 'Win a Bid war with 0 coins in the last 3 rounds.', times: 1 },
+  { key: 'no-mercy', name: 'No Mercy', how: 'Win a Clash and at least 2 Neg diff rounds in it.', times: 1 },
   { key: 'trash-collector', name: 'Trash Collector', how: 'Win 5 matches where the lowest score wins.', times: 5 },
-  { key: 'by-a-hair', name: 'By a Hair', how: 'Win by less than 1 point. A Clash doesn’t count.', times: 1 },
-  { key: 'so-close', name: 'So Close', how: 'Lose 3 matches by less than 1 point each. A Clash doesn’t count.', times: 3 },
+  { key: 'by-a-hair', name: 'By a Hair', how: 'Win by less than 1 point. Not in a Clash.', times: 1 },
+  { key: 'so-close', name: 'So Close', how: 'Lose 3 times by less than 1 point. Not in a Clash.', times: 3 },
 ];
 
 export const saving = {

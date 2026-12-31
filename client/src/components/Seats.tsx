@@ -5,6 +5,7 @@ import { PlayerStatus } from "./PlayerStatus.tsx";
 import { Problem } from "./Problem.tsx";
 import { hasTeams, playersOf, teams, type Team } from "./teams.ts";
 import { useAction } from "./useAction.ts";
+import { rankName, titleName } from "./xp.ts";
 
 type SeatsProps = { state: RoomState; myId: string };
 type Player = RoomState["players"][number];
@@ -119,18 +120,37 @@ function TakenSeat({
   state: RoomState;
   myId: string;
 }) {
+  const { config } = useRoom();
   const isMe = player.playerId === myId;
+  const { rank, title } = player;
   return (
     <li className={`${box} min-w-0 border-line bg-bg-2`}>
       <div>
         <p className="font-display text-[18px] leading-tight">
           {player.username}
         </p>
+        {/* Only signed-in players have a rank, and those who chose one a title. */}
+        {title && (
+          <p data-title className="text-[14px] leading-tight">
+            {titleName(config, title)}
+          </p>
+        )}
         <div className="mt-1 text-[14px] text-text-2">
           {player.connection === "connected" ? (
             <p>
               {player.playerId === state.hostId ? "Host" : "Joined"}
               {isMe && " (you)"}
+              {rank && (
+                <>
+                  {" "}
+                  <strong
+                    data-rank
+                    className="ml-1 inline-block whitespace-nowrap text-text"
+                  >
+                    {rankName(config, rank)}
+                  </strong>
+                </>
+              )}
             </p>
           ) : (
             <PlayerStatus player={player} />

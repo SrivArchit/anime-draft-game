@@ -140,6 +140,29 @@ test('a new recovery code from the profile shows once, and needs no new connecti
   assert.deepEqual([store.read().recoveryCode, store.read().account, connections()], [code, rin, 0]);
 });
 
+test('choosing a title sends it, and none at all takes it away', async () => {
+  const { store, sent, storage, connections } = await setUpWith(rin);
+  const titled: Account = { ...rin, titles: ['by-a-hair'], title: 'by-a-hair' };
+  const choosing = store.actions.chooseTitle('by-a-hair');
+  assert.deepEqual([sent[1]!.path, sent[1]!.body], ['/title', { title: 'by-a-hair' }]);
+  await sent[1]!.answer(answerWith(titled));
+  assert.deepEqual(await choosing, { ok: true });
+  assert.deepEqual([store.read().account, storage.get(key)], [titled, JSON.stringify(titled)]);
+  void store.actions.chooseTitle(null);
+  assert.deepEqual(sent[2]!.body, { title: null });
+  assert.equal(connections(), 0, 'the same cookie');
+});
+
+test('an account remembered from before there were levels is no account until the server answers', async () => {
+  const { level, title, titles, record, ...old } = rin;
+  const { store, sent } = setUp({ storage: new Map([[key, JSON.stringify(old)]]) });
+  assert.deepEqual([store.read().isOn, store.read().account], [false, null]);
+  store.learn({ googleClientId: null, ...named });
+  assert.equal(store.isGuest(), false, 'the server has not said so yet');
+  await sent[0]!.answer(answerWith(rin));
+  assert.deepEqual(store.read().account, rin);
+});
+
 test('a sign-in that ended elsewhere shows as signed out', async () => {
   const { store, sent, connections } = await setUpWith(rin);
   const choosing = store.actions.choosePicture('gin-ichimaru');

@@ -83,6 +83,8 @@ const store = createRoomStore({
   isGuest: accounts.isGuest,
   renewSignIn,
 });
+// So that the profile and what this browser remembers have the new XP too.
+socket.on('xp_update', ({ status }) => void (status === 'added' && accounts.load()));
 // After leaving a room, the start page needs a connection that knows who is signed in.
 store.subscribe(() => void (hasOldCookie && !store.read().session && connectWithNewCookie()));
 // A tab that is already in a room stays there. If another room's link was opened

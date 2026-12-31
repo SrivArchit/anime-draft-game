@@ -51,11 +51,11 @@ export function App() {
 
 /** The server's status decides which page a player sees. */
 function CurrentPage({ state, hasJustEnded }: ReturnType<typeof useShownRoom>) {
-  const { ended, session, leftOut } = useRoom();
+  const { ended, session, leftOut, xpUpdate } = useRoom();
   // A rematch started without this player. They keep their results, with a note.
   if (ended === 'REMATCH_STARTED' && leftOut?.state.results) {
     const { state: last, myId } = leftOut;
-    return <ResultsPage state={last} results={leftOut.state.results} myId={myId} hasJustEnded={false} isLeftOut />;
+    return <ResultsPage state={last} results={leftOut.state.results} myId={myId} xpUpdate={leftOut.xpUpdate} hasJustEnded={false} isLeftOut />;
   }
   if (ended) return <SessionEndedPage reason={ended} />;
   if (!session) return <StartOrProfile />;
@@ -67,7 +67,7 @@ function CurrentPage({ state, hasJustEnded }: ReturnType<typeof useShownRoom>) {
   if (state.vote?.isOpen) return <VotePage state={state} vote={state.vote} myId={session.playerId} />;
   if (state.clash) return <ClashPage state={state} clash={state.clash} myId={session.playerId} />;
   if (!state.results) return null; // the server always sends them with a match that is over
-  return <ResultsPage state={state} results={state.results} myId={session.playerId} hasJustEnded={hasJustEnded} />;
+  return <ResultsPage state={state} results={state.results} myId={session.playerId} xpUpdate={xpUpdate} hasJustEnded={hasJustEnded} />;
 }
 
 /** The profile is at /profile, and only while someone is signed in. */
