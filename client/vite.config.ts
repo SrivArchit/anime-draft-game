@@ -71,10 +71,15 @@ export default defineConfig(({ mode, isPreview = false }) => {
     // Read once when Vite starts. After replacing a sound, restart npm run dev.
     define: { __SOUND_VERSIONS__: JSON.stringify(soundVersions()) },
     server: {
+      // Google's button needs to know which page it is on, also on http://localhost. Never do
+      // this below, where people use the game: every picture's host would get the room's link.
+      headers: { 'Referrer-Policy': 'no-referrer-when-downgrade' },
       // The browser talks only to Vite, which passes these paths to our server.
       // Both apps then share one address, so no cross-site (CORS) setup is needed.
       proxy: {
-        '/api': server,
+        // Not only the address: Vite would then change the Host header, and the server compares
+        // that with the page's own address before anyone signs in.
+        '/api': { target: server },
         '/socket.io': { target: server, ws: true },
       },
     },
@@ -86,8 +91,8 @@ export default defineConfig(({ mode, isPreview = false }) => {
       strictPort: true, // on another port, the tunnel would lead to some other program
       allowedHosts: ['.trycloudflare.com'],
       proxy: {
-        '/api': server,
         // xfwd adds the address of whoever connected, so that players don't share one limit.
+        '/api': { target: server, xfwd: true },
         '/socket.io': { target: server, ws: true, xfwd: true },
       },
     },

@@ -1,0 +1,288 @@
+// Signing up and in, the recovery code, the profile and Google's button in real Chrome, on
+// the real start-up code with the real limits and the real password checks.
+
+import assert from 'node:assert/strict';
+import { afterEach, test } from 'node:test';
+import type { Page } from 'playwright-core';
+import { button, heading, phoneHost, sees, startChrome, startGameServer, startPage, until } from './browser.ts';
+import { fill, inWindow, isGuest, openProfile, playsAs, press, saveCode, signIn, signUp, strongPassword } from './signingIn.ts';
+
+const game = await startGameServer({ hasAccounts: true });
+const gamePort = await game.start();
+const port = await startPage(gamePort);
+const home = `http://localhost:${port}`;
+const { openWindow, problems } = await startChrome();
+const limit = { timeout: 120_000 };
+
+afterEach(() => assert.deepEqual(problems.splice(0), [], 'the browser console has errors'));
+
+async function openPage(path = ''): Promise<Page> {
+  const page = await (await openWindow()).newPage();
+  await page.goto(home + path);
+  await page.getByRole('heading', { level: 1 }).waitFor();
+  return page;
+}
+
+const alert = (page: Page, text: string) => inWindow(page).getByRole('alert').getByText(text).waitFor();
+const pathOf = (page: Page) => new URL(page.url()).pathname;
+const focused = (page: Page) => page.evaluate(() => document.activeElement?.id || document.activeElement?.textContent);
+
+/** Everything the page's own code could read later. */
+const readStorage = (page: Page) => page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie]));
+
+test('a new player signs up, saves the recovery code, and stays signed in', limit, async () => {
+  const page = await openPage();
+  await button(page, 'Sign in').click();
+  assert.equal(await focused(page), 'account-username', 'with a mouse, the first field is ready');
+  await press(page, 'Create an account');
+  await press(page, 'Create account');
+  assert.equal(await inWindow(page).getByRole('alert').count(), 2, 'both fields say what is missing');
+  await fill(page, { Username: 'Rin', Password: 'password1' });
+  await press(page, 'Create account');
+  await alert(page, 'That password is too easy to guess. Choose another one.');
+  await press(page, 'Show password');
+  assert.equal(await inWindow(page).getByLabel('Password', { exact: true }).getAttribute('type'), 'text');
+  await fill(page, { Password: strongPassword });
+  await inWindow(page).getByLabel('Password', { exact: true }).press('Enter');
+
+  // The code shows only once, so only its own button closes the window.
+  await heading(page, 'Save your recovery code').waitFor();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.mouse.click(5, 5);
+  assert.equal(await inWindow(page).isVisible(), true);
+  const code = await saveCode(page);
+  assert.match(code, /^([A-HJKMNP-Z2-9]{4}-){3}[A-HJKMNP-Z2-9]{4}$/);
+  await playsAs(page, 'Rin');
+  assert.equal(await page.getByLabel('Your name').count(), 0, 'the account has the name');
+
+  await page.reload();
+  await playsAs(page, 'Rin');
+  assert.equal(await inWindow(page).count(), 0);
+  const stored = await readStorage(page);
+  for (const secret of [strongPassword, code, code.replaceAll('-', '')]) assert.ok(!stored.includes(secret), 'the page kept a secret');
+  const [cookie] = await page.context().cookies(home);
+  assert.deepEqual([cookie?.httpOnly, cookie?.sameSite], [true, 'Lax']);
+  assert.ok(!stored.includes(cookie!.value), 'the page can read the cookie');
+
+  // The name is taken now, also in other letters.
+  const other = await openPage();
+  await button(other, 'Sign in').click();
+  await press(other, 'Create an account');
+  await fill(other, { Username: 'RIN', Password: strongPassword });
+  await press(other, 'Create account');
+  await alert(other, 'That name is taken. Choose another one.');
+  await other.keyboard.press('Escape');
+  await inWindow(other).waitFor({ state: 'hidden' });
+  assert.equal(await focused(other), 'Sign in', 'the focus goes back to where it was');
+});
+
+test('a lost password: the code sets a new one, works once, and signs out every other device', limit, async () => {
+  const [phone, laptop] = [await openPage(), await openPage()];
+  const code = await signUp(phone, 'Mei');
+  await signIn(laptop, 'mei'); // capital letters don't matter
+  await playsAs(laptop, 'Mei');
+
+  await openProfile(phone, 'Mei');
+  await button(phone, 'Sign out').click();
+  await isGuest(phone);
+  assert.equal(pathOf(phone), '/');
+
+  const recover = async (typed: string, password: string) => {
+    if (!(await inWindow(phone).isVisible())) await button(phone, 'Sign in').click();
+    if (await inWindow(phone).getByRole('button', { name: 'Forgot your password?' }).isVisible()) await press(phone, 'Forgot your password?');
+    await fill(phone, { Username: 'Mei', 'Recovery code': typed, 'New password': password });
+    await press(phone, 'Save new password');
+  };
+  await recover('K7MP', 'nine quiet lanterns');
+  await alert(phone, 'A recovery code has 16 letters and numbers, in groups of four.');
+  await recover(code.toLowerCase().replaceAll('-', ' '), 'nine quiet lanterns');
+  const next = await saveCode(phone);
+  assert.notEqual(next, code);
+  await playsAs(phone, 'Mei');
+
+  await laptop.reload();
+  await isGuest(laptop);
+  await signIn(laptop, 'Mei');
+  await alert(laptop, 'That username and password don’t go together.');
+  await signIn(laptop, 'Mei', 'nine quiet lanterns');
+  await playsAs(laptop, 'Mei');
+
+  await openProfile(phone, 'Mei');
+  await button(phone, 'Sign out').click();
+  await isGuest(phone);
+  await recover(code, 'three slow turtles');
+  await alert(phone, 'That username and recovery code don’t go together.');
+});
+
+test('the profile: a picture, a new password, and signing out everywhere', limit, async () => {
+  const [page, other] = [await openPage(), await openPage()];
+  await signUp(page, 'Kai');
+  await signIn(other, 'Kai');
+  await playsAs(other, 'Kai');
+
+  // A phone's Back button closes the profile instead of leaving the game.
+  await openProfile(page, 'Kai');
+  assert.equal(pathOf(page), '/profile');
+  await page.goBack();
+  await playsAs(page, 'Kai');
+  await page.goForward();
+  await button(page, 'Choose a picture').click();
+  await press(page, 'Tony Tony Chopper 12');
+  await inWindow(page).waitFor({ state: 'hidden' });
+  await sees(page, 'Now it’s Tony Tony Chopper 12.');
+  await page.reload();
+  await sees(page, 'Now it’s Tony Tony Chopper 12.');
+  await button(page, 'Change picture').click();
+  assert.equal(await inWindow(page).getByRole('button', { name: 'Tony Tony Chopper 12', exact: true }).getAttribute('aria-pressed'), 'true');
+  await press(page, 'Use no picture');
+  await button(page, 'Choose a picture').waitFor();
+
+  await button(page, 'Change password').click();
+  await fill(page, { 'Current password': 'not the right one', 'New password': 'nine quiet lanterns' });
+  await press(page, 'Save password');
+  await alert(page, 'That isn’t your current password.');
+  await fill(page, { 'Current password': strongPassword });
+  await press(page, 'Save password');
+  await sees(page, 'Your password is changed. Every other device is signed out.');
+  await other.reload();
+  await isGuest(other);
+  await signIn(other, 'Kai', 'nine quiet lanterns');
+  await playsAs(other, 'Kai');
+
+  await button(page, 'Sign out everywhere').click();
+  await isGuest(page);
+  await other.reload();
+  await isGuest(other);
+  // Nobody is signed in, so there is no profile.
+  await other.goto(`${home}/profile`);
+  await isGuest(other);
+  await until('the start page’s own address', async () => pathOf(other) === '/');
+});
+
+test('deleting the account needs the password, and then nothing is left', limit, async () => {
+  const page = await openPage();
+  await signUp(page, 'Usopp');
+  await openProfile(page, 'Usopp');
+  await button(page, 'Delete my account').click();
+  await press(page, 'Delete my account');
+  await alert(page, 'Enter your password.');
+  await fill(page, { 'Your password': 'not the right one' });
+  await press(page, 'Delete my account');
+  await alert(page, 'That isn’t your current password.');
+  await fill(page, { 'Your password': strongPassword });
+  await press(page, 'Delete my account');
+  await isGuest(page);
+  assert.equal(await inWindow(page).count(), 0);
+  assert.ok(!(await readStorage(page)).includes('Usopp'));
+  assert.deepEqual(await page.context().cookies(home), []);
+  await signIn(page, 'Usopp');
+  await alert(page, 'That username and password don’t go together.');
+});
+
+test('on the plain Wi-Fi address nobody can type a password, and everyone can still play', limit, async () => {
+  const page = await (await openWindow({ isTouch: true })).newPage();
+  await page.goto(`http://${phoneHost}:${port}`);
+  await button(page, 'Sign in').click();
+  await heading(page, 'You can’t sign in here').waitFor();
+  assert.equal(await focused(page), 'account-title', 'on a phone, no keyboard opens');
+  assert.equal(await page.locator('input[type=password]').count(), 0);
+  await press(page, 'Got it');
+  await page.getByLabel('Your name').fill('Guest');
+  await button(page, 'Create room').click();
+  await heading(page, 'Lobby').waitFor();
+});
+
+test('while the server is away, signing in says so, and afterwards everyone is still signed in', limit, async () => {
+  const [page, guest] = [await openPage(), await openPage()];
+  await signUp(page, 'Brook');
+  await button(guest, 'Sign in').click();
+  await game.kill();
+  await signIn(guest, 'Brook');
+  await alert(guest, 'The server didn’t answer. Try again.');
+  await page.reload();
+  await page.locator('[data-player]').getByText('Brook').waitFor(); // this browser remembers the name
+  await game.start(gamePort);
+  await signIn(guest, 'Brook');
+  await playsAs(guest, 'Brook');
+  await button(page, 'Create room').click();
+  await heading(page, 'Lobby').waitFor();
+  await sees(page.getByRole('listitem').first(), 'Brook');
+});
+
+// --- Google -------------------------------------------------------------------------------
+
+/** A window where Google's button gives this credential. "good:sanji" is Google's account "sanji". */
+async function openWithGoogle(credential: string): Promise<Page> {
+  const window = await openWindow();
+  await window.addInitScript((given) => Object.assign(window, { googleCredential: given }), credential);
+  const page = await window.newPage();
+  await page.goto(home);
+  await page.getByRole('heading', { level: 1 }).waitFor();
+  return page;
+}
+
+test('Google asks for a username the first time, and is joined and taken away in the profile', limit, async () => {
+  const page = await openWithGoogle('good:sanji');
+  await button(page, 'Sign in').click();
+  await press(page, 'Sign in with Google');
+  await heading(page, 'Choose a username').waitFor();
+  await fill(page, { Username: 'Sanji' });
+  await press(page, 'Create account');
+  await playsAs(page, 'Sanji');
+  assert.equal(await inWindow(page).count(), 0, 'without a password there is no recovery code');
+
+  await openProfile(page, 'Sanji');
+  await sees(page, 'Your only way in');
+  assert.equal(await button(page, 'Disconnect').count(), 0);
+  await button(page, 'Add a password').click();
+  await fill(page, { 'New password': strongPassword });
+  await press(page, 'Save password');
+  await saveCode(page);
+  await sees(page, 'Your password is saved.');
+  await button(page, 'Disconnect').click();
+  await sees(page, 'Google is disconnected.');
+  await button(page, 'Continue with Google').click();
+  await sees(page, 'Google is connected.');
+
+  // The next time, one click is enough.
+  await button(page, 'Sign out').click();
+  await isGuest(page);
+  await button(page, 'Sign in').click();
+  await press(page, 'Sign in with Google');
+  await playsAs(page, 'Sanji');
+
+  // Nobody else can join the same Google account.
+  const other = await openWithGoogle('good:sanji');
+  await signUp(other, 'Zoro');
+  await openProfile(other, 'Zoro');
+  await button(other, 'Continue with Google').click();
+  await sees(other, 'That Google account already belongs to another player.');
+
+  // Google is enough to delete the account, but only the last click does it.
+  await openProfile(page, 'Sanji');
+  await button(page, 'Delete my account').click();
+  await press(page, 'Continue with Google');
+  await sees(page, 'Google has confirmed that it’s you.');
+  await press(page, 'Delete my account');
+  await isGuest(page);
+});
+
+test('without Google’s script, the username and password still work', limit, async () => {
+  const window = await openWindow();
+  await window.route('https://accounts.google.com/**', (route) => route.abort());
+  const page = await window.newPage();
+  const asked: string[] = [];
+  page.on('request', (request) => void asked.push(new URL(request.url()).host));
+  await page.goto(home);
+  await page.getByRole('heading', { level: 1 }).waitFor();
+  await until('the start page', async () => (await button(page, 'Sign in').count()) === 1);
+  assert.ok(!asked.includes('accounts.google.com'), 'Google hears nothing of anyone who doesn’t sign in');
+  await button(page, 'Sign in').click();
+  await sees(page, 'Google’s button didn’t load. Check your connection, then open this again.');
+  await press(page, 'Create an account');
+  await fill(page, { Username: 'Franky', Password: strongPassword });
+  await press(page, 'Create account');
+  await saveCode(page);
+  await playsAs(page, 'Franky');
+});

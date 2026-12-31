@@ -13,7 +13,7 @@ type LinkButtonProps = ComponentProps<'button'> & {
 export function LinkButton({ isInline = false, ...props }: LinkButtonProps) {
   const height = isInline
     ? "relative after:absolute after:inset-x-0 after:-bottom-2 after:h-11 after:content-['']"
-    : 'min-h-8 max-tablet:min-h-11 pointer-coarse:min-h-11';
+    : 'min-h-8 text-left max-tablet:min-h-11 max-tablet:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11';
   return (
     <button
       {...props}

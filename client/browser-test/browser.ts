@@ -70,18 +70,18 @@ export async function startPhonePage(gamePort: number): Promise<number> {
   return port;
 }
 
-/** `isPhoneMode` gives the server the settings of npm run dev:phone. */
 /**
  * The game server for one test file. Its turns last 10 minutes longer than they show, so
  * that a slow computer never makes the server pick. Tests about the timer ask for real turns.
+ * `isPhoneMode` gives it the settings of npm run dev:phone, and `hasAccounts` turns them on.
  */
-export async function startGameServer({ isPhoneMode = false, hasRealTurns = false } = {}) {
+export async function startGameServer({ isPhoneMode = false, hasRealTurns = false, hasAccounts = false } = {}) {
   const folder = await mkdtemp(join(tmpdir(), 'anime-draft-browser-'));
   let child: ChildProcess | null = null;
 
   async function start(port = 0): Promise<number> {
     const settings = isPhoneMode ? [`--env-file=${phoneSettings}`] : [];
-    const started = spawn(process.execPath, [...settings, serverFile, folder, String(port), hasRealTurns ? 'real' : 'long']);
+    const started = spawn(process.execPath, [...settings, serverFile, folder, String(port), hasRealTurns ? 'real' : 'long', hasAccounts ? 'accounts' : 'off']);
     child = started;
     let output = '';
     started.stderr.on('data', (data: Buffer) => void (output += data.toString()));
@@ -140,6 +140,8 @@ export async function startChrome() {
     context.on('close', () => void windows.delete(context));
     context.setDefaultTimeout(15_000);
     await context.route('https://example.com/**', (route) => route.fulfill({ contentType: 'image/png', body: pixel }));
+    // No test ever asks Google itself.
+    await context.route('https://accounts.google.com/**', (route) => route.fulfill({ contentType: 'text/javascript', body: `(${standInForGoogle.toString()})()` }));
     context.on('page', (page) => {
       page.on('pageerror', (error) => void problems.push(String(error)));
       page.on('console', (message) => {
@@ -198,6 +200,28 @@ function muteSound(): void {
   } catch {
     // about:blank has no storage
   }
+}
+
+/**
+ * Runs in the page in place of Google's script. It draws a plain button of the same size,
+ * and gives back the credential that the test left in window.googleCredential.
+ */
+function standInForGoogle(): void {
+  type Options = { callback: (answer: { credential: string; state: string }) => void };
+  let options: Options | null = null;
+  const names: Record<string, string> = { signin_with: 'Sign in with Google', signup_with: 'Sign up with Google', continue_with: 'Continue with Google' };
+  const id = {
+    initialize: (given: Options) => void (options = given),
+    renderButton(holder: HTMLElement, { text, width, state }: { text: string; width: number; state: string }) {
+      const element = document.createElement('button');
+      element.type = 'button';
+      element.textContent = names[text] ?? text;
+      element.style.cssText = `width:${width}px;height:44px;margin:0;border:0;border-radius:4px;background:#202124;color:#e8eaed;font:500 14px arial`;
+      element.onclick = () => options?.callback({ credential: (window as Window & { googleCredential?: string }).googleCredential ?? 'good:rin', state });
+      holder.append(element);
+    },
+  };
+  Object.assign(window, { google: { accounts: { id } } });
 }
 
 /** Runs inside the page, before its own code. The page then finds no WebGL, as on an old device. */

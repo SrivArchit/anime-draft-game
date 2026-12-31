@@ -1,0 +1,117 @@
+import type { Account } from '@anime-draft/shared';
+import { useState, type ReactNode } from 'react';
+import { closeProfile, useAccount } from '../account/useAccount.ts';
+import { ActionButton } from '../components/ActionButton.tsx';
+import { DeleteDialog } from '../components/DeleteDialog.tsx';
+import { GoogleButton } from '../components/GoogleButton.tsx';
+import { LinkButton } from '../components/LinkButton.tsx';
+import { PageHeading } from '../components/PageHeading.tsx';
+import { PasswordDialog } from '../components/PasswordDialog.tsx';
+import { PictureDialog } from '../components/PictureDialog.tsx';
+import { PlayerPicture } from '../components/PlayerPicture.tsx';
+import { Problem } from '../components/Problem.tsx';
+import { useAccountAction } from '../components/useAccountAction.ts';
+
+/** Only the player sees it. Its panel stands where the lobby's does, and so does the moon behind it. */
+export function ProfilePage({ account }: { account: Account }) {
+  const { googleClientId, signOut, signOutEverywhere, connectGoogle, disconnectGoogle } = useAccount();
+  const { problem, run } = useAccountAction();
+  const [open, setOpen] = useState<'picture' | 'password' | 'delete' | null>(null);
+  const [news, setNews] = useState('');
+  const { username, picture, hasPassword, hasGoogle } = account;
+
+  async function change(action: Parameters<typeof run>[0], done: string) {
+    setNews('');
+    if (await run(action)) setNews(done);
+  }
+
+  return (
+    <div className="absolute inset-x-0 top-0 min-h-svh">
+      <div className="relative flex min-h-svh flex-col px-4 pt-[19svh] pb-4 tablet:px-8 tablet:pt-[29svh] short:px-[68px] short:pt-4 desktop:justify-center desktop:py-2 desktop:pl-[min(4.2vw,64px)]">
+        <div data-profile className="punched w-full rounded-[3px] bg-card px-5 pt-8 pb-5 max-desktop:mx-auto max-desktop:max-w-[600px] tablet:px-9 tablet:pb-7 desktop:w-[min(52vw,600px)]">
+          <div className="flex items-center gap-4 tablet:gap-6">
+            <div className="size-24 shrink-0 border border-line-2 tablet:size-28">
+              <PlayerPicture account={account} />
+            </div>
+            <div className="min-w-0">
+              <PageHeading className="m-0 text-[clamp(20px,6.4vw,34px)] leading-[1.15] [overflow-wrap:anywhere]">{username}</PageHeading>
+              <div className="mt-1">
+                <LinkButton type="button" onClick={() => setOpen('picture')}>
+                  {picture ? 'Change picture' : 'Choose a picture'}
+                </LinkButton>
+                {picture && <span className="sr-only">Now it’s {picture.name}.</span>}
+              </div>
+            </div>
+          </div>
+
+          <h2 className="mt-6 mb-2 text-[20px]">Ways to sign in</h2>
+          <ul>
+            <Way name="Password" state={hasPassword ? 'Set' : 'Not set'}>
+              <LinkButton type="button" onClick={() => setOpen('password')}>
+                {hasPassword ? 'Change password' : 'Add a password'}
+              </LinkButton>
+            </Way>
+            {(hasGoogle || googleClientId) && (
+              <Way name="Google" state={hasGoogle ? 'Connected' : 'Not connected'}>
+                {hasGoogle && hasPassword && (
+                  <LinkButton type="button" onClick={() => void change(disconnectGoogle, 'Google is disconnected.')}>
+                    Disconnect
+                  </LinkButton>
+                )}
+                {hasGoogle && !hasPassword && <span className="text-[15px] text-text-2">Your only way in</span>}
+                {!hasGoogle && (
+                  <div className="w-full max-w-[320px] pb-1 tablet:w-[260px]">
+                    <GoogleButton text="continue_with" onCredential={(credential) => void change(() => connectGoogle(credential), 'Google is connected.')} />
+                  </div>
+                )}
+              </Way>
+            )}
+          </ul>
+
+          <p role="status" className="text-[15px] not-empty:mt-3">
+            {news}
+          </p>
+          <div className="text-[15px] text-highlight not-empty:mt-3">
+            <Problem text={problem} />
+          </div>
+
+          <div className="mt-5 grid grid-cols-2 gap-3">
+            <ActionButton type="button" onClick={() => closeProfile('/')}>
+              Back to start
+            </ActionButton>
+            <ActionButton type="button" outlined onClick={() => void run(signOut)}>
+              Sign out
+            </ActionButton>
+          </div>
+          <div className="mt-3 flex flex-wrap justify-between gap-x-6">
+            <LinkButton type="button" onClick={() => void run(signOutEverywhere)}>
+              Sign out everywhere
+            </LinkButton>
+            <LinkButton type="button" onClick={() => setOpen('delete')}>
+              Delete my account
+            </LinkButton>
+          </div>
+        </div>
+      </div>
+      {open === 'picture' && <PictureDialog current={picture?.characterId ?? null} onClose={() => setOpen(null)} />}
+      {open === 'password' && (
+        <PasswordDialog
+          account={account}
+          onDone={() => setNews(hasPassword ? 'Your password is changed. Every other device is signed out.' : 'Your password is saved.')}
+          onClose={() => setOpen(null)}
+        />
+      )}
+      {open === 'delete' && <DeleteDialog account={account} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+/** One way to sign in: its name, whether it is there, and what the player can do about it. */
+const Way = ({ name, state, children }: { name: string; state: string; children: ReactNode }) => (
+  <li className="flex min-h-12 flex-wrap items-center justify-between gap-x-4 border-t border-line py-1 last:border-b">
+    <span className="py-1">
+      <strong>{name}</strong> <span className="ml-2 text-[15px] text-text-2">{state}</span>
+    </span>
+    {children}
+  </li>
+);

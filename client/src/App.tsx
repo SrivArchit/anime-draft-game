@@ -1,6 +1,9 @@
+import { useEffect } from 'react';
+import { closeProfile, useAccount, useIsProfilePath } from './account/useAccount.ts';
 import { ConnectionStatus } from './components/ConnectionStatus.tsx';
 import { OtherRoom } from './components/OtherRoom.tsx';
 import { ReactionAnnouncer, ReactionButton } from './components/Reactions.tsx';
+import { RecoveryCodeWindow } from './components/RecoveryCodeWindow.tsx';
 import { SoundButton } from './components/SoundButton.tsx';
 import { useShownRoom } from './components/useShownRoom.ts';
 import { BidWarPage } from './pages/BidWarPage.tsx';
@@ -8,6 +11,7 @@ import { ClashPage } from './pages/ClashPage.tsx';
 import { DraftPage } from './pages/DraftPage.tsx';
 import { LobbyPage } from './pages/LobbyPage.tsx';
 import { MegaDraftPage } from './pages/MegaDraftPage.tsx';
+import { ProfilePage } from './pages/ProfilePage.tsx';
 import { ResultsPage } from './pages/ResultsPage.tsx';
 import { ReturningPage } from './pages/ReturningPage.tsx';
 import { SessionEndedPage } from './pages/SessionEndedPage.tsx';
@@ -19,6 +23,7 @@ import { useSounds } from './sound/useSounds.ts';
 
 export function App() {
   const { ended, isConnected, session, leftOut } = useRoom();
+  const { recoveryCode } = useAccount();
   const room = useShownRoom();
   const { state } = room;
   useSounds(state, session?.playerId ?? null, isConnected);
@@ -39,6 +44,7 @@ export function App() {
       {!isDraft && <SoundButton isFloating />}
       {canReact && !isDraft && <ReactionButton isFloating />}
       {canReact && <ReactionAnnouncer />}
+      {recoveryCode && <RecoveryCodeWindow code={recoveryCode} />}
     </>
   );
 }
@@ -52,7 +58,7 @@ function CurrentPage({ state, hasJustEnded }: ReturnType<typeof useShownRoom>) {
     return <ResultsPage state={last} results={leftOut.state.results} myId={myId} hasJustEnded={false} isLeftOut />;
   }
   if (ended) return <SessionEndedPage reason={ended} />;
-  if (!session) return <StartPage />;
+  if (!session) return <StartOrProfile />;
   if (!state) return <ReturningPage />;
   if (state.status === 'lobby') return <LobbyPage state={state} myId={session.playerId} />;
   if (state.status === 'in_progress' && state.openCards) return <MegaDraftPage state={state} myId={session.playerId} />;
@@ -62,4 +68,14 @@ function CurrentPage({ state, hasJustEnded }: ReturnType<typeof useShownRoom>) {
   if (state.clash) return <ClashPage state={state} clash={state.clash} myId={session.playerId} />;
   if (!state.results) return null; // the server always sends them with a match that is over
   return <ResultsPage state={state} results={state.results} myId={session.playerId} hasJustEnded={hasJustEnded} />;
+}
+
+/** The profile is at /profile, and only while someone is signed in. */
+function StartOrProfile() {
+  const { isOn, isChecked, account } = useAccount();
+  const isProfile = useIsProfilePath();
+  // Signed out, here or on another device, or a guest who typed the address.
+  const isForNobody = isProfile && isOn && isChecked && account === null;
+  useEffect(() => void (isForNobody && closeProfile('/')), [isForNobody]);
+  return isProfile && account ? <ProfilePage account={account} /> : <StartPage />;
 }

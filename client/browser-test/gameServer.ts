@@ -9,7 +9,7 @@ import { readTrustedProxies } from '../../server/src/config/env.ts';
 import { startServer } from '../../server/src/startServer.ts';
 import { makeFileDatabase } from '../../server/test/restart/fileDatabase.ts';
 
-const [folder = '', port = '0', turns = 'long'] = process.argv.slice(2);
+const [folder = '', port = '0', turns = 'long', accountsOn = 'off'] = process.argv.slice(2);
 if (turns === 'long') {
   // Hidden extra time: the page counts down the chosen seconds as usual, then waits at 0
   // for 10 minutes before the server would pick. Only this test entry can do this.
@@ -36,5 +36,12 @@ const catalogue = {
 };
 
 const database = { ...makeFileDatabase(folder), loadCatalogue: async () => catalogue };
-const server = await startServer({ host: '127.0.0.1', port: Number(port), database, trustedProxies: readTrustedProxies() });
+// Stands in for Google: "good:rin" is its account "rin". The test page can have any of these ports.
+const google = {
+  clientId: 'made-up.apps.googleusercontent.com',
+  addresses: Array.from({ length: 200 }, (_, index) => `http://localhost:${5_300 + index}`),
+  check: async (credential: string) => /^good:(\w+)$/.exec(credential)?.[1] ?? null,
+};
+const accounts = accountsOn === 'accounts' ? { google } : null;
+const server = await startServer({ host: '127.0.0.1', port: Number(port), database, trustedProxies: readTrustedProxies(), accounts });
 console.log(`ready ${server.port}`);

@@ -1,0 +1,263 @@
+// Every screen about accounts, for the pictures and the layout checks. Nobody here is in a
+// room, so each screen has steps instead: what a player clicks to get there.
+
+import { accountReplySchema, picturesReplySchema, type Account, type AccountErrorCode, type AccountPicture, type ErrorCode } from '@anime-draft/shared';
+import type { BrowserContext, Page } from 'playwright-core';
+import { button, heading, until } from './browser.ts';
+import { roomCode, type Screen } from './madeUpRooms.ts';
+
+/** What the stand-in server says while such a screen is open. */
+export type AccountsOnScreen = {
+  /** Who is signed in. Null is a guest. */
+  account: Account | null;
+  hasGoogle?: boolean;
+  /** Its answer to everything that the steps send. Without it, everything works. */
+  refuses?: AccountErrorCode;
+  /** The answer to Create room and Join room. */
+  refusesRoom?: ErrorCode;
+  path?: string;
+  /** The page has a plain http address, as on the same Wi-Fi. */
+  isOnWifi?: boolean;
+  steps?: (page: Page) => Promise<void>;
+};
+
+const problems: Partial<Record<AccountErrorCode | ErrorCode, string>> = {
+  WRONG_SIGN_IN: 'That username and password don’t go together.',
+  NAME_TAKEN: 'That name is taken. Choose another one.',
+  WEAK_PASSWORD: 'That password is too easy to guess. Choose another one.',
+  WRONG_RECOVERY: 'That username and recovery code don’t go together.',
+  WRONG_PASSWORD: 'That isn’t your current password.',
+  TOO_MANY_TRIES: 'Too many tries. Wait a while and try again.',
+  IN_ROOM: 'You’re still in a room, maybe in another tab. Leave it first.',
+  NEEDS_USERNAME: 'Choose a username to finish.',
+  USERNAME_TAKEN: 'Someone in that room already has that name.',
+  ACCOUNT_IN_ROOM: 'You’re already in that room, in another tab or on another device.',
+};
+
+const madeUpPicture = (name: string, anime: string, index: number): AccountPicture => ({
+  characterId: `made-up-${index}`,
+  name,
+  anime,
+  imageUrl: `https://res.cloudinary.com/demo/image/upload/c_limit,w_480/f_auto,q_auto/v1/${index}`,
+});
+const pictures = ['Attack on Titan', 'Bleach', 'Dragon Ball', 'Hunter x Hunter', 'Special Mentions'].flatMap((anime, row) =>
+  Array.from({ length: row === 4 ? 3 : 24 }, (_, index) => madeUpPicture(`${anime} character ${index + 1}`, anime, row * 24 + index)),
+);
+
+const signedIn: Account = { username: 'Archit', picture: pictures[30]!, hasPassword: true, hasGoogle: false };
+/** The widest name that can happen, and no picture yet. */
+const longName: Account = { ...signedIn, username: 'WWWWWWWWWWWWWWWW', picture: null };
+const recoveryCode = 'WWMQQ8ABWMXYZ9CD';
+
+export const clientId = 'made-up.apps.googleusercontent.com';
+
+/** Plays the server for /api/account, by the screen that is open. */
+export async function serveAccounts(window: BrowserContext, read: () => AccountsOnScreen | undefined): Promise<void> {
+  await window.route('**/api/account**', (route) => respond(route));
+  await window.route('**/api/account/**', (route) => respond(route));
+
+  async function respond(route: Parameters<Parameters<BrowserContext['route']>[1]>[0]): Promise<void> {
+    const { account = null, refuses } = read() ?? {};
+    const path = new URL(route.request().url()).pathname.replace('/api/account', '');
+    if (path === '/pictures') return route.fulfill({ json: picturesReplySchema.parse({ ok: true, data: { pictures } }) });
+    const isQuestion = route.request().method() === 'GET';
+    if (refuses && !isQuestion) {
+      const error = { code: refuses, message: problems[refuses] ?? refuses };
+      return route.fulfill({ status: 400, json: accountReplySchema.parse({ ok: false, error }) });
+    }
+    // Only signing up and choosing a new password make a code.
+    const makesCode = path === '/sign-up' || path === '/recover';
+    const data = { account: isQuestion ? account : (account ?? signedIn), recoveryCode: makesCode ? recoveryCode : null };
+    return route.fulfill({ json: accountReplySchema.parse({ ok: true, data }) });
+  }
+}
+
+/** The answer to create_room and join_room while such a screen is open. */
+export const refuseRoom = (code: ErrorCode) => ({ ok: false, error: { code, message: problems[code] ?? code } });
+
+const openSignIn = async (page: Page) => {
+  await button(page, 'Sign in').click();
+  await page.getByRole('dialog').waitFor();
+};
+const openSignUp = async (page: Page) => {
+  await openSignIn(page);
+  await button(page, 'Create an account').click();
+  await heading(page, 'Create an account').waitFor();
+};
+const inWindow = (page: Page) => page.getByRole('dialog');
+const send = (page: Page, name: string) => inWindow(page).getByRole('button', { name, exact: true }).click();
+const alerts = (page: Page, count: number) => until(`${count} problems`, async () => (await page.getByRole('alert').count()) === count);
+
+async function fill(page: Page, fields: Record<string, string>): Promise<void> {
+  for (const [label, text] of Object.entries(fields)) await inWindow(page).getByLabel(label, { exact: true }).fill(text);
+}
+
+const screens: ({ name: string } & AccountsOnScreen)[] = [
+  // --- The start page ---
+  { name: 'account-landing-guest', account: null },
+  { name: 'account-landing', account: signedIn },
+  { name: 'account-landing-invite', account: signedIn, path: `/room/${roomCode}` },
+  { name: 'account-landing-long-name', account: longName },
+  {
+    name: 'account-landing-name-in-use',
+    account: longName,
+    refusesRoom: 'USERNAME_TAKEN',
+    path: `/room/${roomCode}`,
+    steps: async (page) => {
+      await button(page, 'Join room').click();
+      await alerts(page, 1);
+    },
+  },
+  {
+    name: 'account-landing-as-guest',
+    account: longName,
+    refusesRoom: 'USERNAME_TAKEN',
+    path: `/room/${roomCode}`,
+    steps: async (page) => {
+      await button(page, 'Join room').click();
+      await button(page, 'Play as a guest').click();
+      await page.getByLabel('Your name').waitFor();
+    },
+  },
+  // --- Signing in ---
+  { name: 'account-sign-in', account: null, steps: openSignIn },
+  { name: 'account-sign-in-google', account: null, hasGoogle: true, steps: async (page) => (await openSignIn(page), await button(page, 'Sign in with Google').waitFor()) },
+  {
+    name: 'account-sign-in-wrong',
+    account: null,
+    refuses: 'WRONG_SIGN_IN',
+    steps: async (page) => {
+      await openSignIn(page);
+      await fill(page, { Username: 'Archit', Password: 'not the right one' });
+      await send(page, 'Sign in');
+      await alerts(page, 1);
+    },
+  },
+  { name: 'account-sign-up', account: null, steps: openSignUp },
+  { name: 'account-sign-up-google', account: null, hasGoogle: true, steps: async (page) => (await openSignUp(page), await button(page, 'Sign up with Google').waitFor()) },
+  {
+    name: 'account-sign-up-empty',
+    account: null,
+    steps: async (page) => {
+      await openSignUp(page);
+      await send(page, 'Create account');
+      await alerts(page, 2);
+    },
+  },
+  {
+    name: 'account-sign-up-weak',
+    account: null,
+    refuses: 'WEAK_PASSWORD',
+    steps: async (page) => {
+      await openSignUp(page);
+      await fill(page, { Username: 'Archit', Password: 'password1' });
+      await send(page, 'Create account');
+      await alerts(page, 1);
+    },
+  },
+  {
+    name: 'account-recovery-code',
+    account: null,
+    steps: async (page) => {
+      await openSignUp(page);
+      await fill(page, { Username: 'Archit', Password: 'seven purple kites' });
+      await send(page, 'Create account');
+      await page.locator('[data-code]').waitFor();
+    },
+  },
+  {
+    name: 'account-recover',
+    account: null,
+    refuses: 'WRONG_RECOVERY',
+    steps: async (page) => {
+      await openSignIn(page);
+      await send(page, 'Forgot your password?');
+      await fill(page, { Username: 'Archit', 'Recovery code': 'K7MP-Q2AB-W4XY-Z9CD', 'New password': 'seven purple kites' });
+      await send(page, 'Save new password');
+      await alerts(page, 1);
+    },
+  },
+  {
+    name: 'account-choose-name',
+    account: null,
+    hasGoogle: true,
+    refuses: 'NEEDS_USERNAME',
+    steps: async (page) => {
+      await openSignIn(page);
+      await button(page, 'Sign in with Google').click();
+      await heading(page, 'Choose a username').waitFor();
+    },
+  },
+  { name: 'account-not-here', account: null, isOnWifi: true, steps: openSignIn },
+  // --- The profile ---
+  { name: 'account-profile', account: signedIn, path: '/profile' },
+  { name: 'account-profile-long-name', account: { ...longName, hasGoogle: true }, hasGoogle: true, path: '/profile' },
+  { name: 'account-profile-google', account: signedIn, hasGoogle: true, path: '/profile', steps: async (page) => void (await button(page, 'Continue with Google').waitFor()) },
+  { name: 'account-profile-google-only', account: { ...signedIn, hasPassword: false, hasGoogle: true }, path: '/profile' },
+  {
+    name: 'account-picture',
+    account: signedIn,
+    path: '/profile',
+    steps: async (page) => {
+      await button(page, 'Change picture').click();
+      await page.locator('[data-pictures]').waitFor();
+    },
+  },
+  {
+    name: 'account-password',
+    account: signedIn,
+    refuses: 'WRONG_PASSWORD',
+    path: '/profile',
+    steps: async (page) => {
+      await button(page, 'Change password').click();
+      await fill(page, { 'Current password': 'not the right one', 'New password': 'seven purple kites' });
+      await send(page, 'Save password');
+      await alerts(page, 1);
+    },
+  },
+  {
+    name: 'account-password-first',
+    account: { ...signedIn, hasPassword: false, hasGoogle: true },
+    path: '/profile',
+    steps: async (page) => {
+      await button(page, 'Add a password').click();
+      await inWindow(page).waitFor();
+    },
+  },
+  {
+    name: 'account-password-changed',
+    account: signedIn,
+    path: '/profile',
+    steps: async (page) => {
+      await button(page, 'Change password').click();
+      await fill(page, { 'Current password': 'the old one', 'New password': 'seven purple kites' });
+      await send(page, 'Save password');
+      await inWindow(page).waitFor({ state: 'hidden' });
+    },
+  },
+  {
+    name: 'account-delete',
+    account: signedIn,
+    refuses: 'IN_ROOM',
+    path: '/profile',
+    steps: async (page) => {
+      await button(page, 'Delete my account').click();
+      await fill(page, { 'Your password': 'seven purple kites' });
+      await send(page, 'Delete my account');
+      await alerts(page, 1);
+    },
+  },
+  {
+    name: 'account-delete-google',
+    account: { ...signedIn, hasGoogle: true },
+    hasGoogle: true,
+    path: '/profile',
+    steps: async (page) => {
+      await button(page, 'Delete my account').click();
+      await inWindow(page).getByRole('button', { name: 'Continue with Google' }).waitFor();
+    },
+  },
+];
+
+/** In the form that the pictures use. */
+export const accountScreens: Screen[] = screens.map(({ name, ...accounts }) => ({ name, accounts }));

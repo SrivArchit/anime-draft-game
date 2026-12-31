@@ -1,31 +1,45 @@
-import type { ErrorCode } from '@anime-draft/shared';
+import type { Account, ErrorCode } from '@anime-draft/shared';
 import { useLayoutEffect, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
+import { useAccount } from '../account/useAccount.ts';
+import { AccountButton } from '../components/AccountButton.tsx';
 import { ActionButton } from '../components/ActionButton.tsx';
 import { CardHand } from '../components/CardHand.tsx';
+import { Divider } from '../components/Divider.tsx';
 import { HowToPlay } from '../components/HowToPlay.tsx';
+import { LinkButton } from '../components/LinkButton.tsx';
 import { PageHeading } from '../components/PageHeading.tsx';
-import { Problem } from '../components/Problem.tsx';
+import { PlayerPicture } from '../components/PlayerPicture.tsx';
+import { FieldProblem, Problem } from '../components/Problem.tsx';
+import { SignInWindow } from '../components/SignInWindow.tsx';
 import { useAction } from '../components/useAction.ts';
 import { checkCreate, checkJoin, noProblems, useRoom } from '../room/useRoom.ts';
 import { useSpot } from '../scene/useSpot.ts';
 
 const nameField = 'username';
 const codeField = 'room-code';
-/** The server's answers that are about the room code. */
+/** The server's answers that are about who the player is, and about the room code. */
+const aboutTheName: (ErrorCode | null)[] = ['USERNAME_TAKEN', 'ACCOUNT_IN_ROOM', 'SIGNED_OUT', 'ACCOUNT_NOT_CHECKED'];
 const aboutTheCode: (ErrorCode | null)[] = ['ROOM_NOT_FOUND', 'ROOM_FULL', 'GAME_ALREADY_STARTED'];
 
 export function StartPage() {
   const { isConnected, inviteCode, createRoom, joinRoom, dropInvite } = useRoom();
-  const [username, setUsername] = useState('');
+  const { account } = useAccount();
+  const [isSigningIn, setIsSigningIn] = useState(false);
+  /** A signed-in player who wants to be a guest this time, such as when a guest in the room has their name. */
+  const [wantsGuest, setWantsGuest] = useState(false);
+  const player = wantsGuest ? null : account;
+  const [typedName, setTypedName] = useState('');
+  const username = player?.username ?? typedName;
+  const asGuest = account && wantsGuest ? true : undefined;
   const [typedCode, setTypedCode] = useState('');
   const [problems, setProblems] = useState(noProblems);
-  const { problem, code: errorCode, run } = useAction();
+  const { problem, code: errorCode, run, forget } = useAction();
   const form = useRef<HTMLFormElement>(null);
   const roomCode = inviteCode || typedCode;
 
   // Every problem stands next to the field it is about. The rest go to the end of the form.
-  const isAboutName = errorCode === 'USERNAME_TAKEN';
+  const isAboutName = aboutTheName.includes(errorCode);
   const isAboutCode = !inviteCode && aboutTheCode.includes(errorCode); // an invite has no code field
   const nameProblem = problems.username ?? (isAboutName ? problem : null);
   const codeProblem = problems.roomCode ?? (isAboutCode ? problem : null);
@@ -41,13 +55,13 @@ export function StartPage() {
   function create() {
     const found = checkCreate(username);
     setProblems(found);
-    if (!found.username) void run(() => createRoom(username));
+    if (!found.username) void run(() => createRoom(username, asGuest));
   }
 
   function join() {
     const found = checkJoin(roomCode, username);
     setProblems(found);
-    if (!found.username && !found.roomCode) void run(() => joinRoom(roomCode, username));
+    if (!found.username && !found.roomCode) void run(() => joinRoom(roomCode, username, asGuest));
   }
 
   // The Join button and the Enter key. Enter after a name means Create, the button
@@ -69,11 +83,33 @@ export function StartPage() {
     document.getElementById(codeField)?.focus(); // the link it was on is gone
   }
 
+  function playAsGuest(wants: boolean) {
+    flushSync(() => {
+      setWantsGuest(wants);
+      setProblems(noProblems);
+      forget();
+    });
+    document.getElementById(nameField)?.focus(); // the link it was on is gone
+  }
+
+  /** Beside the name, whichever way it shows. */
+  const mainButton = inviteCode ? (
+    <ActionButton type="submit" disabled={!isConnected}>
+      Join room
+    </ActionButton>
+  ) : (
+    <ActionButton type="button" disabled={!isConnected} onClick={create}>
+      Create room
+    </ActionButton>
+  );
+
   const { horizon } = useSpot('landing');
 
   return (
     <div className="absolute inset-x-0 top-0 min-h-svh">
       <CardHand />
+      <AccountButton onSignIn={() => setIsSigningIn(true)} />
+      {isSigningIn && <SignInWindow onClose={() => setIsSigningIn(false)} />}
       {/* The sea starts at the horizon, and everything below stands in the middle of it. */}
       <div
         className="relative flex min-h-svh flex-col items-center justify-center px-4 pb-1 text-center"
@@ -98,17 +134,22 @@ export function StartPage() {
           )}
         </p>
         <form ref={form} onSubmit={submit} noValidate className="punched mt-3 w-full max-w-[560px] rounded-[3px] bg-card px-5 pt-6 pb-5 text-left">
-          <Field id={nameField} label="Your name" problem={nameProblem} value={username} onChange={setUsername} autoComplete="nickname">
-            {inviteCode ? (
-              <ActionButton type="submit" disabled={!isConnected}>
-                Join room
-              </ActionButton>
-            ) : (
-              <ActionButton type="button" disabled={!isConnected} onClick={create}>
-                Create room
-              </ActionButton>
-            )}
-          </Field>
+          {player ? (
+            <SignedInAs account={player} problem={isAboutName ? (errorCode === 'USERNAME_TAKEN' ? nameUsedByGuest : problem) : null} onPlayAsGuest={() => playAsGuest(true)}>
+              {mainButton}
+            </SignedInAs>
+          ) : (
+            <Field id={nameField} label="Your name" problem={nameProblem} value={typedName} onChange={setTypedName} autoComplete="nickname">
+              {mainButton}
+            </Field>
+          )}
+          {wantsGuest && account && (
+            <div className="mt-1">
+              <LinkButton type="button" onClick={() => playAsGuest(false)}>
+                Play as {account.username} instead
+              </LinkButton>
+            </div>
+          )}
           {inviteCode ? (
             <>
               <Divider>or</Divider>
@@ -170,16 +211,40 @@ function Field({ id, label, isDivider = false, problem, onChange, children, ...i
   );
 }
 
-/** What is wrong with the field above it. When it moves into view, the margins bring the field along. */
-const FieldProblem = ({ id, text }: { id: string; text: string | null }) => (
-  <div className="text-[15px] text-highlight not-empty:mt-2 *:scroll-mt-20 *:scroll-mb-3">
-    <Problem id={`${id}-problem`} text={text} />
-  </div>
-);
+/** The server's own text is for a guest, who can simply type another name. */
+const nameUsedByGuest = 'A guest in that room is using your name.';
 
-/** A line with a few words in the middle. */
-const Divider = ({ children }: { children: ReactNode }) => (
-  <div className="my-3 flex items-center gap-3 text-[15px] text-text-2 before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
-    {children}
-  </div>
-);
+type SignedInAsProps = {
+  account: Account;
+  problem: string | null;
+  onPlayAsGuest: () => void;
+  /** The button beside the name. */
+  children: ReactNode;
+};
+
+/** A signed-in player always has the account's name, so it takes the place of the field and is as tall. */
+function SignedInAs({ account, problem, onPlayAsGuest, children }: SignedInAsProps) {
+  return (
+    <>
+      <div className="mb-2 text-[15px] text-text-2">Playing as</div>
+      <div className="grid grid-cols-[minmax(0,1fr)_128px] gap-x-3 tablet:grid-cols-[minmax(0,1fr)_150px]">
+        <div className="flex h-12 items-center gap-3">
+          <span className="size-12 shrink-0">
+            <PlayerPicture account={account} />
+          </span>
+          {/* A long name takes up to three lines, so none is ever cut off. */}
+          <strong data-player className={`min-w-0 [overflow-wrap:anywhere] ${account.username.length > 8 ? 'text-[14px] leading-[1.1] tablet:text-[18px]' : 'text-[18px] leading-tight'}`}>
+            {account.username}
+          </strong>
+        </div>
+        {children}
+      </div>
+      <FieldProblem id="account" text={problem} />
+      {problem !== null && (
+        <LinkButton type="button" onClick={onPlayAsGuest}>
+          Play as a guest
+        </LinkButton>
+      )}
+    </>
+  );
+}

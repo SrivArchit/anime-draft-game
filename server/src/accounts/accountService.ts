@@ -259,16 +259,17 @@ export function createAccountService(options: AccountServiceOptions) {
       return { ok: true, account: await viewAgain(accountId), token: await startSignIn(accountId, hasPassword(newPassword)), recoveryCode };
     });
 
-  /** Who is signed in, for the page. A visit makes the sign-in last longer. */
-  const read = (address: string, token: string | null) =>
-    run(address, async () => {
-      if (token === null) return { ok: true, account: null };
+  /** Who is signed in, for the page. A visit makes the sign-in last longer. A guest needs no database. */
+  async function read(address: string, token: string | null): Promise<AccountResult> {
+    if (token === null) return requests.allow(address) ? { ok: true, account: null } : { ok: false, code: 'TOO_MANY_TRIES' };
+    return run(address, async () => {
       const owner = await findOwner(token);
       if (!owner) return { ok: true, account: null, token: null };
       if (owner.endsAt - now() > signInMs - extendAfterMs) return { ok: true, account: view(owner.account) };
       await ask(store.extendSignIn(hashToken(token), new Date(now() + signInMs)));
       return { ok: true, account: view(owner.account), token };
     });
+  }
 
   const signOut = (address: string, token: string | null) =>
     run(address, async () => {

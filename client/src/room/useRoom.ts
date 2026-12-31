@@ -4,10 +4,11 @@
 import { publicConfigSchema, showcasePath, showcaseSchema, type PublicConfig, type ShowcaseCharacter } from '@anime-draft/shared';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { io } from 'socket.io-client';
+import { createAccountStore } from '../account/accountStore.ts';
 import { isOnlyThisComputer, pathTo, readInviteCode } from './address.ts';
 import { createConnectionCheck } from './connectionCheck.ts';
 import { secondsLeft } from './countdown.ts';
-import { createRoomStore, type RoomStoreOptions } from './roomStore.ts';
+import { createRoomStore, replyLimitMs, type RoomStoreOptions } from './roomStore.ts';
 
 export { checkCreate, checkJoin, noProblems } from './checkEntry.ts';
 export { copyText } from './copyText.ts';
@@ -16,7 +17,9 @@ export type { ActionResult, Notice } from './roomStore.ts';
 async function loadConfig(): Promise<PublicConfig> {
   const response = await fetch('/api/config');
   if (!response.ok) throw new Error(`The server replied with status ${response.status}.`);
-  return publicConfigSchema.parse(await response.json());
+  const config = publicConfigSchema.parse(await response.json());
+  accounts.learn(config.accounts);
+  return config;
 }
 
 async function loadShowcase(path: string): Promise<ShowcaseCharacter[]> {
@@ -36,6 +39,39 @@ const socket: RoomStoreOptions['socket'] = io({
   auth: (send) => send(store.read().session ?? {}),
 });
 
+/** The server read the cookie when this page connected. In a room that can wait: the seat has its own secret. */
+let hasOldCookie = false;
+
+function connectWithNewCookie(): void {
+  hasOldCookie = store.read().session !== null;
+  if (!hasOldCookie) socket.disconnect().connect();
+}
+
+async function renewSignIn(): Promise<boolean> {
+  await accounts.load();
+  if (!accounts.read().account) return false;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), replyLimitMs);
+    socket.once('connect', () => {
+      clearTimeout(timer);
+      resolve(true);
+    });
+    connectWithNewCookie();
+  });
+}
+
+/** Who is signed in. Pages and components read it through account/useAccount.ts. */
+export const accounts = createAccountStore({
+  // Asked for each time, because a browser that blocks storage throws already here.
+  storage: {
+    getItem: (key) => localStorage.getItem(key),
+    setItem: (key, value) => localStorage.setItem(key, value),
+    removeItem: (key) => localStorage.removeItem(key),
+  },
+  fetch: (...request) => fetch(...request),
+  onNewCookie: () => connectWithNewCookie(),
+});
+
 // One connection and one store for the whole page.
 const store = createRoomStore({
   socket,
@@ -44,13 +80,19 @@ const store = createRoomStore({
   loadConfig,
   showPath,
   now: () => performance.now(),
+  isGuest: accounts.isGuest,
+  renewSignIn,
 });
+// After leaving a room, the start page needs a connection that knows who is signed in.
+store.subscribe(() => void (hasOldCookie && !store.read().session && connectWithNewCookie()));
 // A tab that is already in a room stays there. If another room's link was opened
 // in it, OtherRoom.tsx asks what to do.
 const savedSession = store.read().session;
 if (savedSession) showPath(pathTo(savedSession.roomCode));
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') store.wakeUp();
+  if (document.visibilityState !== 'visible') return;
+  store.wakeUp();
+  void accounts.load(); // the player may have signed in or out in another tab
 });
 // Before connecting, so that it times the first connection too.
 const connection = createConnectionCheck({ socket, now: () => performance.now() });
@@ -109,3 +151,6 @@ export const inviteLink = (roomCode: string): string => location.origin + pathTo
 
 /** True when nobody else can open this page's address. */
 export const isLinkOnlyForThisComputer = isOnlyThisComputer(location.hostname);
+
+/** An address like http://192.168.1.5:5173. Everything on it crosses the network unencrypted. */
+export const isPlainHttp = location.protocol === 'http:' && !isLinkOnlyForThisComputer;

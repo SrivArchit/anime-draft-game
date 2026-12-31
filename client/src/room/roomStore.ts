@@ -71,6 +71,10 @@ export type RoomStoreOptions = {
   /** Changes the address bar. */
   showPath: (path: string) => void;
   now: () => number;
+  /** With accounts on, and nobody signed in here. Missing where there are no accounts. */
+  isGuest?: () => boolean;
+  /** Connects again with the browser's newest cookie. False if the player isn't signed in any more. */
+  renewSignIn?: () => Promise<boolean>;
 };
 
 export type RoomStore = ReturnType<typeof createRoomStore>;
@@ -91,7 +95,7 @@ export const messages = {
   noCategory: 'Choose at least one anime.',
 };
 
-export function createRoomStore({ socket, storage, inviteCode, loadConfig, showPath, now }: RoomStoreOptions) {
+export function createRoomStore({ socket, storage, inviteCode, loadConfig, showPath, now, isGuest = () => false, renewSignIn = async () => false }: RoomStoreOptions) {
   let view: RoomView = {
     isConnected: false,
     session: loadSession(storage),
@@ -236,16 +240,26 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
   const request = (event: keyof ClientToServerEvents, payload: object = {}) =>
     ask<EmptyReply>(event, payload, (reply) => (reply.ok ? done : { ok: false, ...reply.error }));
 
-  const enter = (event: 'create_room' | 'join_room', payload: CreateRoom | JoinRoom) =>
-    ask<RoomReply>(event, payload, (reply) => {
-      if (!reply.ok) return { ok: false, ...reply.error };
-      const { session, state } = reply.data;
-      saveSession(storage, session);
-      acceptAnyVersion = false;
-      change({ session, state, sideState: null, choices: choicesFor(state), stateAt: now(), ended: null, leftOut: null, notice: null, inviteCode: '' });
-      showPath(pathTo(session.roomCode));
-      return done;
-    });
+  /**
+   * A signed-in player enters with the account, which the server knows from the cookie. A page
+   * that shows no account says so, or a cookie from another tab would name the player.
+   */
+  async function enter(event: 'create_room' | 'join_room', { asGuest, ...payload }: CreateRoom | JoinRoom): Promise<ActionResult> {
+    const send = () =>
+      ask<RoomReply>(event, asGuest || isGuest() ? { ...payload, asGuest: true } : payload, (reply) => {
+        if (!reply.ok) return { ok: false, ...reply.error };
+        const { session, state } = reply.data;
+        saveSession(storage, session);
+        acceptAnyVersion = false;
+        change({ session, state, sideState: null, choices: choicesFor(state), stateAt: now(), ended: null, leftOut: null, notice: null, inviteCode: '' });
+        showPath(pathTo(session.roomCode));
+        return done;
+      });
+    const result = await send();
+    // A new password, set in another tab, gave the browser a new cookie. This connection still has the old one.
+    const isOldCookie = !result.ok && result.code === 'SIGNED_OUT';
+    return isOldCookie && (await renewSignIn()) ? send() : result;
+  }
 
   async function leave(): Promise<ActionResult> {
     const result = await request('leave_room');
@@ -313,8 +327,9 @@ export function createRoomStore({ socket, storage, inviteCode, loadConfig, showP
   }
 
   const actions = {
-    createRoom: (username: string) => enter('create_room', { username }),
-    joinRoom: (roomCode: string, username: string) => enter('join_room', { roomCode, username }),
+    /** `asGuest` is for a signed-in player who wants to be a guest this time. */
+    createRoom: (username: string, asGuest?: true) => enter('create_room', { username, asGuest }),
+    joinRoom: (roomCode: string, username: string, asGuest?: true) => enter('join_room', { roomCode, username, asGuest }),
     changeSettings: (settings: UpdateLobbySettings) => request('update_lobby_settings', settings),
     /** In a Team duel lobby, or on its results page: move to the other team, or wait there to swap. False stops waiting. */
     switchTeam: (wants: boolean) => request('switch_team', { wants }),

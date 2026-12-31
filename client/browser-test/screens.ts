@@ -16,7 +16,8 @@ import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import type { BrowserContext, Page } from 'playwright-core';
 import { Server } from 'socket.io';
-import { startChrome, startPage, turnOffWebgl } from './browser.ts';
+import { accountScreens, clientId, refuseRoom, serveAccounts } from './accountScreens.ts';
+import { phoneHost, startChrome, startPage, turnOffWebgl } from './browser.ts';
 import { makeConfig, makeScreens, makeShowcase, otherCode, roomCode, type Screen } from './madeUpRooms.ts';
 
 const wanted = (process.argv[2] ?? '').split(',');
@@ -46,6 +47,9 @@ io.on('connection', (socket) => {
   if (current?.sideState) socket.emit('side_state', current.sideState);
   if (current?.ending) socket.emit('session_ended', { reason: current.ending });
   for (const reaction of current?.reactions ?? []) socket.emit('reaction', reaction);
+  for (const event of ['create_room', 'join_room']) {
+    socket.on(event, (_payload, reply) => void (current?.accounts?.refusesRoom && reply(refuseRoom(current.accounts.refusesRoom))));
+  }
   // The page times these. One with no answer makes it say "Slow connection".
   socket.on('check_connection', (_payload, reply) => {
     if (current?.then !== 'slow connection') reply({ ok: true, data: {} });
@@ -53,7 +57,8 @@ io.on('connection', (socket) => {
 });
 await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
 
-const home = `http://localhost:${await startPage((http.address() as AddressInfo).port)}`;
+const pagePort = await startPage((http.address() as AddressInfo).port);
+const home = `http://localhost:${pagePort}`;
 const { openWindow, problems } = await startChrome();
 
 /** A plain figure in the size that the link asks for, so a wrong crop is easy to see. */
@@ -66,7 +71,11 @@ function drawPicture(url: string): string {
 }
 
 async function prepare(window: BrowserContext, count: number): Promise<void> {
-  await window.route('**/api/config', (route) => route.fulfill({ json: makeConfig(count) }));
+  await window.route('**/api/config', (route) => {
+    const accounts = current?.accounts && { accounts: { googleClientId: current.accounts.hasGoogle ? clientId : null } };
+    return route.fulfill({ json: { ...makeConfig(count), ...accounts } });
+  });
+  await serveAccounts(window, () => current?.accounts);
   await window.route('**/api/showcase**', (route) => route.fulfill({ json: makeShowcase() })); // the lobby asks with its anime
   await window.route('https://res.cloudinary.com/**', (route) => {
     const url = route.request().url();
@@ -88,8 +97,10 @@ async function open(window: BrowserContext, screen: Screen): Promise<Page> {
     await page.addInitScript((saved) => sessionStorage.setItem('anime-draft-choices', saved), choices);
   }
   if (screen.onlySky === 'plain') await page.addInitScript(turnOffWebgl);
-  await page.goto(screen.then === 'open another invite' ? `${home}/room/${otherCode}` : home);
+  const { path = '', isOnWifi = false, steps } = screen.accounts ?? {};
+  await page.goto(screen.then === 'open another invite' ? `${home}/room/${otherCode}` : `${isOnWifi ? home.replace('localhost', phoneHost) : home}${path}`);
   await page.getByRole('heading', { level: 1 }).waitFor();
+  await steps?.(page);
   if (screen.then === 'open how to play') await page.getByRole('button', { name: 'How to play' }).click();
   if (screen.then === 'ask to leave') await page.getByRole('button', { name: 'Leave match' }).click();
   if (screen.then === 'choose a player') await page.getByRole('button', { name: 'Kabir' }).click();
@@ -140,7 +151,7 @@ let pictures = 0;
 for (const count of [10, 9, 8]) {
   const window = await openWindow({ hasSound: true }); // so the sound button looks as it first does
   await prepare(window, count);
-  for (const screen of makeScreens(count)) {
+  for (const screen of [...makeScreens(count), ...(count === 10 ? accountScreens : [])]) {
     if (!wanted.some((word) => screen.name.includes(word)) || (count < 10 && !screen.everyCount)) continue;
     if (screen.onlySky && !wanted.some((word) => word.startsWith('sky'))) continue; // the other pictures show the sky too
     const name = screen.everyCount ? `${screen.name}-${count}` : screen.name;

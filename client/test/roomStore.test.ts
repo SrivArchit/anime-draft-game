@@ -44,7 +44,9 @@ function makeServer() {
   };
 }
 
-function setUp({ saved = false, inviteCode = '' } = {}) {
+type SetUp = { saved?: boolean; inviteCode?: string } & Pick<RoomStoreOptions, 'isGuest' | 'renewSignIn'>;
+
+function setUp({ saved = false, inviteCode = '', ...accounts }: SetUp = {}) {
   const storage = makeStorage();
   if (saved) saveSession(storage, session);
   const server = makeServer();
@@ -56,6 +58,7 @@ function setUp({ saved = false, inviteCode = '' } = {}) {
     loadConfig: async () => ({}) as PublicConfig,
     showPath: (path) => void paths.push(path),
     now: () => 0,
+    ...accounts,
   });
   return { storage, server, store, paths };
 }
@@ -358,4 +361,59 @@ test("a Bid war: what only this side may see comes from side_state, and goes whe
 
   server.send('session_ended', { reason: 'ROOM_CLOSED' });
   assert.equal(store.read().sideState, null);
+});
+
+// --- Accounts ---------------------------------------------------------------------------
+
+test('without accounts, entering a room sends exactly the name and the code', () => {
+  const { server, store } = setUp();
+  server.connect();
+  void store.actions.createRoom('Rin');
+  void store.actions.joinRoom('K7MPQ2', 'Rin');
+  assert.deepEqual(server.sent.map(({ event, payload }) => [event, payload]), [
+    ['create_room', { username: 'Rin' }],
+    ['join_room', { roomCode: 'K7MPQ2', username: 'Rin' }],
+  ]);
+});
+
+test('a page that shows no account enters as a guest, even if the browser has a cookie by now', () => {
+  let isGuest = true;
+  const { server, store } = setUp({ isGuest: () => isGuest });
+  server.connect();
+  void store.actions.createRoom('Rin');
+  assert.deepEqual(server.sent.at(-1)?.payload, { username: 'Rin', asGuest: true });
+  isGuest = false; // signed in, or not known yet
+  void store.actions.createRoom('Archit');
+  assert.deepEqual(server.sent.at(-1)?.payload, { username: 'Archit' });
+  void store.actions.joinRoom('K7MPQ2', 'Rin', true); // signed in, but a guest this time
+  assert.deepEqual(server.sent.at(-1)?.payload, { roomCode: 'K7MPQ2', username: 'Rin', asGuest: true });
+});
+
+test('with an old cookie, the page connects again and enters once more, but only once', async () => {
+  const signedOut = { ok: false, error: { code: 'SIGNED_OUT', message: 'You were signed out.' } };
+  const refused = { ok: false, code: 'SIGNED_OUT', message: 'You were signed out.' };
+  let renewals = 0;
+  const { server, store } = setUp({ renewSignIn: async () => ((renewals += 1), true) });
+  server.connect();
+  const joining = store.actions.joinRoom('K7MPQ2', 'Rin');
+  server.answer(signedOut);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual([server.sent.length, renewals], [2, 1]);
+  server.answer({ ok: true, data: { session, state: stateOf(1) } });
+  assert.deepEqual(await joining, { ok: true });
+
+  const again = setUp({ renewSignIn: async () => ((renewals += 1), true) });
+  again.server.connect();
+  const creating = again.store.actions.createRoom('Rin');
+  again.server.answer(signedOut);
+  await new Promise((resolve) => setImmediate(resolve));
+  again.server.answer(signedOut);
+  assert.deepEqual([await creating, again.server.sent.length, renewals], [refused, 2, 2]);
+
+  // Really signed out: the player decides what to do.
+  const { server: last, store: lastStore } = setUp({ renewSignIn: async () => false });
+  last.connect();
+  const trying = lastStore.actions.createRoom('Rin');
+  last.answer(signedOut);
+  assert.deepEqual([await trying, last.sent.length], [refused, 1]);
 });

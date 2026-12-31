@@ -1,5 +1,6 @@
 import type { RoomState } from '@anime-draft/shared';
 import { useEffect, useRef } from 'react';
+import { useAccount, useIsProfilePath } from '../account/useAccount.ts';
 import { useRoom } from '../room/useRoom.ts';
 import { isLastLook } from '../components/rounds.ts';
 import { CssMoon } from './CssMoon.tsx';
@@ -12,6 +13,8 @@ import { useSpot } from './useSpot.ts';
 /** The sky, the moon and the sea behind every page. Only decoration: the seconds are always a number on the page too. */
 export function Scene({ state }: { state: RoomState | null }) {
   const { ended, stateAt, isConnected, config } = useRoom();
+  const { account } = useAccount();
+  const isProfile = useIsProfilePath() && account !== null;
   const isStill = useIsStill();
   const lastMoon = useRef<Moon>(fullMoon);
 
@@ -23,7 +26,7 @@ export function Scene({ state }: { state: RoomState | null }) {
   const spot = useSpot(findPlace());
 
   function findPlace(): Place {
-    if (!room) return 'landing';
+    if (!room) return isProfile ? 'lobby' : 'landing'; // the profile's panel stands like the lobby's
     if (room.status === 'lobby') return 'lobby';
     if (room.status !== 'in_progress') return 'results';
     return room.openCards || room.round ? 'mega' : 'draft';

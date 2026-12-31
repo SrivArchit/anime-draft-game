@@ -6,6 +6,8 @@ type Props = {
   shape: PictureShape;
   /** The page has loaded this picture before, so it must not fade in. */
   isLoaded?: boolean;
+  /** One of many in a long list. The browser loads it only once it is nearly in view. */
+  isLazy?: boolean;
 };
 
 /**
@@ -13,7 +15,7 @@ type Props = {
  * them when it has loaded. So a slow or missing picture never leaves a hole.
  * The character's name must stand next to it, because a screen reader skips this.
  */
-export function CharacterPicture({ character, shape, isLoaded = false }: Props) {
+export function CharacterPicture({ character, shape, isLoaded = false, isLazy = false }: Props) {
   const url = pictureUrl(character.imageUrl, shape);
   return (
     <div className="@container-[size] relative size-full overflow-hidden bg-bg-2" aria-hidden="true">
@@ -21,17 +23,18 @@ export function CharacterPicture({ character, shape, isLoaded = false }: Props) 
         {initialsOf(character.name)}
       </div>
       {/* The key starts again for every picture, so an old one never stands in for a new one. */}
-      <Picture key={url} url={url} isLoaded={isLoaded} />
+      <Picture key={url} url={url} isLoaded={isLoaded} isLazy={isLazy} />
     </div>
   );
 }
 
-function Picture({ url, isLoaded }: { url: string; isLoaded: boolean }) {
+function Picture({ url, isLoaded, isLazy }: { url: string; isLoaded: boolean; isLazy: boolean }) {
   const [hasLoaded, setHasLoaded] = useState(isLoaded);
   return (
     <img
       // A picture that the browser already has shows at once, without fading in again.
       ref={(image) => void (image?.complete && image.naturalWidth > 0 && setHasLoaded(true))}
+      loading={isLazy ? 'lazy' : undefined} // before src, or the browser starts loading at once
       src={url}
       alt=""
       draggable={false}

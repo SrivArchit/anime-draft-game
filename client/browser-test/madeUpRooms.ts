@@ -6,6 +6,7 @@ import { clashLabels, attributes as realAttributes, lobbyOptions, reactions, tim
 import { modes } from '../../server/src/domain/modes/index.ts';
 import { winRules } from '../../server/src/domain/winRules/index.ts';
 import { findVerdict } from '../../server/src/domain/vote.ts';
+import type { AccountsOnScreen } from './accountScreens.ts';
 
 export type Screen = {
   name: string;
@@ -23,6 +24,8 @@ export type Screen = {
   myVote?: string;
   /** Emoji that arrive just after the room, so the picture shows their bubbles. */
   reactions?: Reaction[];
+  /** With accounts on, and who is signed in. Only the screens in accountScreens.ts have it. */
+  accounts?: AccountsOnScreen;
   /** What to do before the picture is taken. */
   then?:
     | 'lose connection'
