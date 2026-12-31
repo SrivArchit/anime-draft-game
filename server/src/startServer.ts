@@ -3,7 +3,7 @@
 import { createServer, type Server as HttpServer } from 'node:http';
 import type { AddressInfo, BlockList } from 'node:net';
 import { setTimeout as wait } from 'node:timers/promises';
-import { createAccountService } from './accounts/accountService.ts';
+import { createAccountService, type AccountService } from './accounts/accountService.ts';
 import { SetupError } from './config/env.ts';
 import { startup, type AccountLimits, type Attribute, type Limits } from './config/game.ts';
 import type { Passwords } from './accounts/passwords.ts';
@@ -12,12 +12,15 @@ import { createApp, type GoogleButton } from './http/app.ts';
 import type { AccountStore } from './persistence/accountStore.ts';
 import type { CharacterCatalogue } from './persistence/characterCatalogue.ts';
 import type { FlagStore } from './persistence/flagStore.ts';
-import { describeError } from './persistence/savedMatch.ts';
+import { describeError, type SavedMatch } from './persistence/savedMatch.ts';
+import type { XpStore } from './persistence/xpStore.ts';
 import { loadRooms } from './rooms/loadRooms.ts';
 import { createMatchSaver, type MatchStore } from './rooms/matchSaver.ts';
 import type { Room } from './rooms/room.ts';
 import { createSocketServer, scheduleWithTimeout } from './sockets/socketServer.ts';
 import { startStatusLine } from './statusLine.ts';
+import { addBadges, loadDueMatches } from './xp/loadXp.ts';
+import { createXpService } from './xp/xpService.ts';
 
 /** Everything the server needs from the database. Only a test may pass something other than MongoDB. */
 export type Database = {
@@ -28,8 +31,9 @@ export type Database = {
   store: MatchStore;
   /** "This feels wrong" about a pick. Kept apart from the matches. */
   flags: FlagStore;
-  /** Used only when accounts are on. */
+  /** These two are used only when accounts are on. */
   accounts: AccountStore;
+  xp: XpStore;
 };
 
 /** Only when .env says ACCOUNTS=on. */
@@ -63,21 +67,38 @@ export async function startServer({ host, port, database, attributes, trustedPro
   // The port stays closed until the matches are loaded. Until then pages can't
   // connect, so they keep trying. If they could, the server would not know their
   // room, and the session_ended it sends would make them delete their session.
-  const { catalogue, savedRooms } = await loadUntilReady(database, retryMs);
+  const { catalogue, savedRooms, dueMatches } = await loadUntilReady(database, retryMs, accounts !== null);
 
   const { isConnected } = database;
-  const service =
+  // These two and the rooms call each other. They do so only later, when all of them exist.
+  const xp =
+    accounts &&
+    createXpService({
+      ...{ store: database.xp, isDatabaseConnected: isConnected, now: Date.now, schedule: scheduleWithTimeout },
+      isDeleted: (id) => service?.isDeleted(id) ?? false,
+      rooms: {
+        tellXp: (gameId, playerId, news) => rooms.tellXp(gameId, playerId, news),
+        updateBadge: (id, badge) => rooms.updateBadge(id, badge),
+        settleXp: (gameId) => rooms.settleXp(gameId),
+      },
+    });
+  const service: AccountService | null =
     accounts &&
     createAccountService({
       ...{ store: database.accounts, catalogue, isDatabaseConnected: isConnected, checkGoogle: accounts.google?.check ?? null, limits: accounts.limits, passwords: accounts.passwords },
-      // Called only once a request arrives, and by then the rooms below exist.
-      rooms: { isAccountSeated: (id) => rooms.isAccountSeated(id), forgetAccount: (id) => rooms.forgetAccount(id) },
+      rooms: {
+        isAccountSeated: (id) => rooms.isAccountSeated(id),
+        forgetAccount: (id) => rooms.forgetAccount(id),
+        updateBadge: (id, badge) => rooms.updateBadge(id, badge),
+      },
     });
   const onPage = service && accounts && { service, trustedProxies, google: accounts.google };
   const httpServer = createServer(createApp({ catalogue, isDatabaseConnected: isConnected, accounts: onPage }));
   const saver = createMatchSaver({ store: database.store, now: Date.now, schedule: scheduleWithTimeout });
-  const { io, rooms } = createSocketServer(httpServer, { catalogue, saver, flags: database.flags, accounts: service, attributes, trustedProxies, limits });
+  const { io, rooms } = createSocketServer(httpServer, { catalogue, saver, flags: database.flags, accounts: service, xp, attributes, trustedProxies, limits });
   rooms.restore(savedRooms);
+  // A match whose vote or Clash goes on gives its XP when that is over.
+  for (const match of dueMatches) if (!rooms.hidesResults(match._id)) xp?.start(match);
   await listen(httpServer, port, host);
   const stopStatusLine = hasStatusLine ? startStatusLine({ io, saver }) : () => {};
 
@@ -87,7 +108,9 @@ export async function startServer({ host, port, database, attributes, trustedPro
     rooms.stop();
     stopStatusLine();
     const closing = io.close(); // takes no more requests, and closes the HTTP server too
+    const stoppingXp = xp?.stop(); // changes no room from here on
     await saver.saveAll();
+    await stoppingXp;
     httpServer.closeAllConnections();
     await closing;
     await database.disconnect();
@@ -101,13 +124,16 @@ export async function startServer({ host, port, database, attributes, trustedPro
 async function loadUntilReady(
   database: Database,
   retryMs: number,
-): Promise<{ catalogue: CharacterCatalogue; savedRooms: Room[] }> {
+  hasAccounts: boolean,
+): Promise<{ catalogue: CharacterCatalogue; savedRooms: Room[]; dueMatches: SavedMatch[] }> {
   for (;;) {
     try {
       await database.connect();
       const catalogue = await database.loadCatalogue();
       const savedRooms = await loadRooms({ store: database.store, catalogue, now: Date.now() });
-      return { catalogue, savedRooms };
+      if (hasAccounts) await addBadges(database.xp, savedRooms);
+      const dueMatches = hasAccounts ? await loadDueMatches(database.xp) : [];
+      return { catalogue, savedRooms, dueMatches };
     } catch (error) {
       console.error(error instanceof SetupError ? `\n${error.message}` : `Loading failed: ${describeError(error)}`);
       console.error(`Players can't connect yet. Trying again in ${retryMs / 1_000} seconds.`);

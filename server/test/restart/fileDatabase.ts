@@ -115,12 +115,22 @@ export function makeFileDatabase(folder: string, faults: Faults = {}): Database 
       save: async (flag) => writeFlags(folder, (flags) => [...flags.filter((other) => !isSamePick(other, flag)), flag]),
       remove: async (key) => writeFlags(folder, (flags) => flags.filter((other) => !isSamePick(other, key))),
     },
-    accounts: makeFileAccounts(folder, (accountId) => {
-      for (const match of readMatches(folder)) {
-        if (!match.players.some((player) => player.accountId === accountId)) continue;
-        const players = match.players.map((player) => (player.accountId === accountId ? { ...player, username: deletedName, accountId: null } : player));
-        writeMatch(folder, { ...match, players });
-      }
-    }),
+    ...makeFileAccounts(
+      folder,
+      (accountId) => {
+        for (const match of readMatches(folder)) {
+          if (!match.players.some((player) => player.accountId === accountId)) continue;
+          const players = match.players.map((player) => (player.accountId === accountId ? { ...player, username: deletedName, accountId: null } : player));
+          writeMatch(folder, { ...match, players });
+        }
+      },
+      {
+        findDue: async () => readMatches(folder).filter(({ xpDue }) => xpDue),
+        async settle(gameId) {
+          const stored = find(gameId);
+          if (stored) writeMatch(folder, { ...stored, xpDue: false });
+        },
+      },
+    ),
   };
 }

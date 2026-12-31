@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { rankKeySchema, titleKeySchema } from './xp.ts';
 
 // The room_state payload: everything players may see.
 //
@@ -92,6 +93,13 @@ const publicPlayerSchema = z
     team: teamSchema.nullable(),
     /** In a Team duel lobby: this player asked to switch, and the other team is full. */
     wantsToSwitch: z.boolean(),
+    /** Both null for a guest, and both missing when the server has accounts off. Never XP or a level. */
+    rank: rankKeySchema.nullable().optional(),
+    title: titleKeySchema.nullable().optional(),
+  })
+  .refine(({ rank, title }) => (rank === undefined) === (title === undefined) && (rank !== null || title === null), {
+    message: 'only a player with a rank can have a title',
+    path: ['title'],
   })
   .refine((player) => (player.graceRemainingMs !== null) === (player.connection === 'reconnecting'), {
     message: 'graceRemainingMs must be a number only while reconnecting',

@@ -1,6 +1,6 @@
 // Who is signed in, with a stand-in for the server.
 
-import type { Account, AccountErrorCode } from '@anime-draft/shared';
+import type { Account, AccountErrorCode, PublicConfig } from '@anime-draft/shared';
 import { formatRecoveryCode, newPasswordSchema, recoveryCodeSchema } from '@anime-draft/shared';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -9,7 +9,18 @@ import { fileURLToPath } from 'node:url';
 import { createAccountStore, noReply, retryMs } from '../src/account/accountStore.ts';
 import { checkFilled, checkNewName, checkNewPassword, checkRecoveryCode } from '../src/account/checkAccount.ts';
 
-const rin: Account = { username: 'Rin', picture: null, hasPassword: true, hasGoogle: false };
+const rin: Account = {
+  ...{ username: 'Rin', picture: null, hasPassword: true, hasGoogle: false },
+  level: { level: 1, rank: 'rookie', xp: 20, from: 0, to: 50 },
+  title: null,
+  titles: [],
+  record: [{ mode: 'normal', matches: 1, wins: 0 }],
+};
+/** What the server calls its ranks and titles. */
+const named: Pick<NonNullable<PublicConfig['accounts']>, 'ranks' | 'titles'> = {
+  ranks: [{ key: 'rookie', name: 'Rookie' }],
+  titles: [{ key: 'by-a-hair', name: 'By a Hair', how: 'Win by less than 1 point.' }],
+};
 const archit: Account = { ...rin, username: 'Archit' };
 const code = 'K7MPQ2ABW4XYZ9CD';
 const key = 'anime-draft-account';
@@ -47,7 +58,7 @@ function setUp({ saved = null, storage = new Map<string, string>() }: { saved?: 
 /** A page on a server with accounts, after its first answer. */
 async function setUpWith(account: Account | null) {
   const all = setUp();
-  all.store.learn({ googleClientId: null });
+  all.store.learn({ googleClientId: null, ...named });
   await all.sent[0]!.answer(answerWith(account));
   return all;
 }
@@ -63,7 +74,7 @@ test('with accounts off, the page asks nothing and forgets what it remembered', 
 test('the last account shows at once, and the server then decides', async () => {
   const { store, sent, storage, connections } = setUp({ saved: rin });
   assert.deepEqual([store.read().isOn, store.read().account, store.read().isChecked], [true, rin, false]);
-  store.learn({ googleClientId: 'an-id.apps.googleusercontent.com' });
+  store.learn({ googleClientId: 'an-id.apps.googleusercontent.com', ...named });
   assert.equal(store.read().googleClientId, 'an-id.apps.googleusercontent.com');
   assert.equal(store.isGuest(), false, 'nobody knows yet');
   await sent[0]!.answer(answerWith(null));
@@ -112,7 +123,7 @@ test('a new recovery code stays until the player has it', async () => {
   await sent[1]!.answer(answerWith(rin, code));
   assert.equal(store.read().recoveryCode, code);
   // The connection starts again, which asks who is signed in. That answer has no code.
-  store.learn({ googleClientId: null });
+  store.learn({ googleClientId: null, ...named });
   await sent[2]!.answer(answerWith(rin));
   assert.equal(store.read().recoveryCode, code);
   assert.ok(![...storage.values()].join().includes(code), 'the code is never saved');
@@ -159,7 +170,7 @@ test('signing in or out in another tab reaches this one, and connects it again',
 test('without an answer, the page keeps what it knows and asks again', async (context: TestContext) => {
   context.mock.timers.enable({ apis: ['setTimeout'] });
   const { store, sent } = setUp({ saved: rin });
-  store.learn({ googleClientId: null });
+  store.learn({ googleClientId: null, ...named });
   await sent[0]!.fail();
   assert.deepEqual([store.read().account, store.read().isChecked], [rin, false]);
   context.mock.timers.tick(retryMs - 1);

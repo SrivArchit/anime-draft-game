@@ -58,7 +58,7 @@ type HandlerOptions = {
   socket: GameSocket;
   rooms: RoomService;
   viewRoom: (room: Room) => RoomState;
-  /** Sends room_state to one connection, and in a Bid war its side's side_state. Returns false if it failed the check. */
+  /** Sends room_state to one connection, with its own side_state or xp_update if it has one. Returns false if it failed the check. */
   sendState: (socket: GameSocket, room: Room) => boolean;
   /** Sends session_ended and takes the connection out of its room. */
   endSession: (socket: GameSocket, reason: SessionEnded['reason']) => void;

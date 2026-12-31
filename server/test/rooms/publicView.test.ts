@@ -1,11 +1,11 @@
-import { roomStateSchema } from '@anime-draft/shared';
+import { roomStateSchema, xpUpdateSchema } from '@anime-draft/shared';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { clashTiming, timing } from '../../src/config/game.ts';
 import { startClash } from '../../src/domain/clash.ts';
 import { disconnectPlayer, leaveMatch } from '../../src/domain/connection.ts';
 import { startVote } from '../../src/domain/vote.ts';
-import { buildRoomState } from '../../src/rooms/publicView.ts';
+import { buildRoomState, buildXpUpdate } from '../../src/rooms/publicView.ts';
 import type { Room } from '../../src/rooms/room.ts';
 import { startMatch } from '../../src/domain/turns.ts';
 import { attributes, first, makeCharacter, pickAll, startTime } from '../domain/helpers.ts';
@@ -19,8 +19,8 @@ const makeLobby = (): Room => ({
   hostId: host,
   settings: { mode: 'normal', howToWin: 'highest-score', maxPlayers: 4, turnSeconds: 10, animeCategories: ['naruto'] },
   players: [
-    { playerId: host, username: 'Archit', tokenHash: 'hash-1', accountId: null, graceEndsAt: null, team: null, wantsToSwitch: false },
-    { playerId: guest, username: 'Rin', tokenHash: 'hash-2', accountId: null, graceEndsAt: null, team: null, wantsToSwitch: false },
+    { playerId: host, username: 'Archit', tokenHash: 'hash-1', accountId: null, badge: null, graceEndsAt: null, team: null, wantsToSwitch: false },
+    { playerId: guest, username: 'Rin', tokenHash: 'hash-2', accountId: null, badge: null, graceEndsAt: null, team: null, wantsToSwitch: false },
   ],
   match: null,
   matchNumber: 1,
@@ -31,6 +31,8 @@ const makeLobby = (): Room => ({
   vote: null,
   clash: null,
   rematch: null,
+  isXpDue: false,
+  xpNews: new Map(),
 });
 
 function makeStartedRoom() {
@@ -72,6 +74,30 @@ test('the view of a lobby has its players, settings and attributes', () => {
     vote: null,
     clash: null,
   });
+});
+
+test('with accounts on, a player has their rank and title, and a guest neither', () => {
+  const room = makeLobby();
+  const [first] = room.players;
+  assert.ok(first);
+  first.accountId = 'an account';
+  first.badge = { rank: 'ace', title: 'no-mercy' };
+  const state = buildRoomState(room, attributes, startTime, true);
+  assert.deepEqual(roomStateSchema.parse(state), state);
+  assert.deepEqual(state.players.map(({ rank, title }) => [rank, title]), [['ace', 'no-mercy'], [null, null]]);
+  assert.ok(!JSON.stringify(state).includes('an account'));
+  // With accounts off, both are missing, also for someone who was signed in before.
+  for (const player of view(room).players) assert.ok(!('rank' in player) && !('title' in player));
+});
+
+test('the news about XP is copied field by field, and only for the player it belongs to', () => {
+  const room = makeLobby();
+  const level = { level: 1, rank: 'rookie', xp: 20, from: 0, to: 50 } as const;
+  room.xpNews.set(guest, { status: 'added', gained: 20, reason: null, level: { ...level, accountId: 'x' } as typeof level, newTitles: [] });
+  const update = buildXpUpdate(room, guest);
+  assert.deepEqual(update, { roomCode: 'K7MPQ2', matchNumber: 1, status: 'added', gained: 20, reason: null, level, newTitles: [] });
+  assert.deepEqual(xpUpdateSchema.parse(update), update);
+  assert.equal(buildXpUpdate(room, host), null);
 });
 
 test('a dropped player in the lobby is shown as reconnecting', () => {

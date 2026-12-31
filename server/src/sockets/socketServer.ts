@@ -1,4 +1,4 @@
-import { reactionSchema, roomNoticeSchema, roomStateSchema, sessionEndedSchema, sideStateSchema, type SessionEnded } from '@anime-draft/shared';
+import { reactionSchema, roomNoticeSchema, roomStateSchema, sessionEndedSchema, sideStateSchema, xpUpdateSchema, type SessionEnded } from '@anime-draft/shared';
 import { randomInt as cryptoRandomInt } from 'node:crypto';
 import type { Server as HttpServer } from 'node:http';
 import type { BlockList } from 'node:net';
@@ -12,10 +12,10 @@ import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
 import type { FlagStore } from '../persistence/flagStore.ts';
 import { createLuckTable, type LuckTable } from '../rooms/luckTable.ts';
 import type { MatchSaver } from '../rooms/matchSaver.ts';
-import { buildRoomState } from '../rooms/publicView.ts';
+import { buildRoomState, buildXpUpdate } from '../rooms/publicView.ts';
 import type { Room } from '../rooms/room.ts';
 import { buildSideState } from '../rooms/sideView.ts';
-import { createRoomService, type RoomEvents, type Schedule } from '../rooms/roomService.ts';
+import { createRoomService, type RoomEvents, type RoomServiceOptions, type Schedule } from '../rooms/roomService.ts';
 import { findAddress } from './clientAddress.ts';
 import { channelOf, registerHandlers, unbind, type GameServer, type GameSocket } from './handlers.ts';
 import { checkOutgoing, logError } from './outgoing.ts';
@@ -25,8 +25,9 @@ type SocketServerOptions = {
   catalogue: CharacterCatalogue;
   saver: MatchSaver;
   flags: FlagStore;
-  /** Null while accounts are off. */
+  /** Null while accounts are off, as is xp. */
   accounts?: AccountService | null;
+  xp?: RoomServiceOptions['xp'];
   /** Null means that no proxy is trusted. */
   trustedProxies: BlockList | null;
   // Tests replace these. The real server uses the defaults.
@@ -60,6 +61,7 @@ export function createSocketServer(
     saver,
     flags,
     accounts = null,
+    xp = null,
     trustedProxies,
     attributes = configuredAttributes,
     now = Date.now,
@@ -84,7 +86,7 @@ export function createSocketServer(
     ...(accounts ? { allowRequest: (request, answer) => answer(null, mayConnect(request.headers)) } : {}),
   });
 
-  const viewRoom = (room: Room) => buildState(room, attributes, now());
+  const viewRoom = (room: Room) => buildState(room, attributes, now(), accounts !== null);
   const checkState = (room: Room) => checkOutgoing('room_state', roomStateSchema, () => viewRoom(room));
 
   const events: RoomEvents = {
@@ -97,6 +99,9 @@ export function createSocketServer(
       for (const socket of findSockets(room.roomCode)) {
         if (playerIds.includes(socket.data.member?.playerId ?? '')) sendSide(socket, room);
       }
+    },
+    xpChanged(room, playerId) {
+      for (const socket of findSockets(room.roomCode)) if (socket.data.member?.playerId === playerId) sendXp(socket, room);
     },
     notice(room, notice) {
       const checked = checkOutgoing('room_notice', roomNoticeSchema, () => notice);
@@ -119,12 +124,13 @@ export function createSocketServer(
     failed: logError,
   };
 
-  const rooms = createRoomService({ catalogue, attributes, now, schedule, randomInt, saver, luck, events });
+  const rooms = createRoomService({ catalogue, attributes, now, schedule, randomInt, saver, luck, xp, events });
 
   function sendState(socket: GameSocket, room: Room): boolean {
     const state = checkState(room);
     if (state) socket.emit('room_state', state);
     sendSide(socket, room);
+    sendXp(socket, room);
     return state !== null;
   }
 
@@ -134,6 +140,14 @@ export function createSocketServer(
     if (playerId === undefined || buildSideState(room, playerId) === null) return;
     const side = checkOutgoing('side_state', sideStateSchema, () => buildSideState(room, playerId));
     if (side) socket.emit('side_state', side);
+  }
+
+  /** What the finished match gave this connection's own player. Like a side, it comes from their token. */
+  function sendXp(socket: GameSocket, room: Room): void {
+    const playerId = socket.data.member?.playerId;
+    if (playerId === undefined || !room.xpNews.has(playerId)) return;
+    const update = checkOutgoing('xp_update', xpUpdateSchema, () => buildXpUpdate(room, playerId));
+    if (update) socket.emit('xp_update', update);
   }
 
   function endSession(socket: GameSocket, reason: SessionEnded['reason']): void {

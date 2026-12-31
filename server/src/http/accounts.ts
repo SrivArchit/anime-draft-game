@@ -5,6 +5,7 @@ import {
   accountReplySchema,
   changePasswordSchema,
   choosePictureSchema,
+  chooseTitleSchema,
   connectGoogleSchema,
   deleteAccountSchema,
   emptyRequestSchema,
@@ -46,6 +47,7 @@ const problems: Record<AccountErrorCode, { status: number; message: string }> = 
   GOOGLE_TAKEN: { status: 409, message: 'That Google account already belongs to another player.' },
   LAST_WAY: { status: 409, message: 'Add a password first. Otherwise you couldn’t sign in any more.' },
   UNKNOWN_PICTURE: { status: 400, message: 'That picture isn’t available.' },
+  TITLE_NOT_EARNED: { status: 409, message: 'You haven’t earned that title yet.' },
   IN_ROOM: { status: 409, message: 'You’re still in a room, maybe in another tab. Leave it first.' },
   TOO_MANY_TRIES: { status: 429, message: 'Too many tries. Wait a while and try again.' },
   BUSY: { status: 503, message: 'Many people are signing in right now. Try again in a moment.' },
@@ -122,6 +124,7 @@ export function createAccountRouter({ accounts, trustedProxies }: RouterOptions)
   post('/sign-out', emptyRequestSchema, (address, _payload, token) => accounts.signOut(address, token));
   post('/sign-out-everywhere', emptyRequestSchema, (address, _payload, token) => accounts.signOutEverywhere(address, token));
   post('/picture', choosePictureSchema, (address, payload, token) => accounts.choosePicture(address, token, payload));
+  post('/title', chooseTitleSchema, (address, payload, token) => accounts.chooseTitle(address, token, payload));
   post('/password', changePasswordSchema, (address, payload, token) => accounts.changePassword(address, token, payload));
   post('/recovery-code', newRecoveryCodeSchema, (address, payload, token) => accounts.renewRecoveryCode(address, token, payload));
   post('/connect-google', connectGoogleSchema, (address, payload, token) => accounts.connectGoogle(address, token, payload));

@@ -58,10 +58,11 @@ import type { Entrant } from '../accounts/accountService.ts';
 import { deletedName } from '../persistence/savedMatch.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
 import type { Flag } from '../persistence/flagStore.ts';
+import type { XpNews } from '../xp/news.ts';
 import { hashToken, makeGameId, makePlayerId, makeRoomCode, makeToken, tokenMatches } from './identity.ts';
 import type { LuckTable } from './luckTable.ts';
 import type { MatchSaver } from './matchSaver.ts';
-import type { Rematch, Room, RoomPlayer, TeamSeat } from './room.ts';
+import type { Badge, Rematch, Room, RoomPlayer, TeamSeat } from './room.ts';
 
 /** How the service tells the outside world what happened. It knows nothing about sockets. */
 export type RoomEvents = {
@@ -77,6 +78,8 @@ export type RoomEvents = {
    * something changed, so there is no new version and no room_state.
    */
   sideChanged?: (room: Room, playerIds: string[]) => void;
+  /** There is news in xpNews for this player, and only for them. */
+  xpChanged?: (room: Room, playerId: string) => void;
   /** Something threw. The service has already dealt with it, so this is only for the log. */
   failed: (action: string, error: unknown) => void;
 };
@@ -93,6 +96,8 @@ export type RoomServiceOptions = {
   saver: MatchSaver;
   /** How strong random cards are, for "Luck or skill?" on the results page. */
   luck: LuckTable;
+  /** Hears of every match with signed-in players once its results are shown. Null while accounts are off. */
+  xp?: { add: (room: Room) => void } | null;
   events: RoomEvents;
 };
 
@@ -126,7 +131,7 @@ const done: RoomResult = { ok: true };
 const refuse = (code: ErrorCode): Failure => ({ ok: false, code });
 
 export function createRoomService(options: RoomServiceOptions) {
-  const { catalogue, attributes, now, schedule, randomInt, saver, luck, events } = options;
+  const { catalogue, attributes, now, schedule, randomInt, saver, luck, xp = null, events } = options;
   const rooms = new Map<string, Room>();
   /** Each room has at most one timer, set for its next deadline. The value cancels it. */
   const timers = new Map<Room, () => void>();
@@ -157,6 +162,8 @@ export function createRoomService(options: RoomServiceOptions) {
       vote: null,
       clash: null,
       rematch: null,
+      isXpDue: false,
+      xpNews: new Map(),
     };
     rooms.set(roomCode, room);
     return { ok: true, session: { roomCode, playerId: player.playerId, token }, room };
@@ -405,6 +412,8 @@ export function createRoomService(options: RoomServiceOptions) {
     room.vote = null;
     room.clash = null;
     room.rematch = null;
+    room.isXpDue = false;
+    room.xpNews = new Map();
     // First, so that they don't get the new match's state.
     if (leftOut.length > 0) events.leftOut(room, leftOut);
     announceChange(room);
@@ -823,9 +832,43 @@ export function createRoomService(options: RoomServiceOptions) {
       if (!player) continue;
       player.username = deletedName;
       player.accountId = null;
+      player.badge = null;
+      room.xpNews.delete(player.playerId);
       announceChange(room); // which also saves it
     }
   }
+
+  /** The account has a new rank, or its player chose another title. */
+  function updateBadge(accountId: string, { rank, title }: Badge): void {
+    for (const room of [...rooms.values()]) {
+      const player = room.players.find((candidate) => candidate.accountId === accountId);
+      if (!player || (player.badge?.rank === rank && player.badge.title === title)) continue;
+      player.badge = { rank, title };
+      announceChange(room);
+    }
+  }
+
+  const findRoomWith = (gameId: string): Room | undefined => [...rooms.values()].find((room) => room.gameId === gameId);
+
+  /** What a match gave one of its players. Only while the room still shows that match. */
+  function tellXp(gameId: string, playerId: string, news: XpNews): void {
+    const room = findRoomWith(gameId);
+    if (!room?.rematch || !room.players.some((player) => player.playerId === playerId)) return;
+    room.xpNews.set(playerId, news);
+    events.xpChanged?.(room, playerId);
+  }
+
+  /** Everyone in this match has their XP, so its next save says so. */
+  function settleXp(gameId: string): void {
+    const room = findRoomWith(gameId);
+    if (room) room.isXpDue = false;
+  }
+
+  /** The match was over before a restart, but its vote or Clash goes on. Its XP waits, and starts from here. */
+  const hidesResults = (gameId: string): boolean => {
+    const room = findRoomWith(gameId);
+    return room !== undefined && room.rematch === null;
+  };
 
   // --- Closing ----------------------------------------------------------------
 
@@ -913,7 +956,10 @@ export function createRoomService(options: RoomServiceOptions) {
   function makePlayer(username: string, team: Team | null, entrant: Entrant | null): { player: RoomPlayer; token: string } {
     const token = makeToken();
     return {
-      player: { playerId: makePlayerId(), username, tokenHash: hashToken(token), accountId: entrant?.accountId ?? null, graceEndsAt: null, team, wantsToSwitch: false },
+      player: {
+        ...{ playerId: makePlayerId(), username, tokenHash: hashToken(token), graceEndsAt: null, team, wantsToSwitch: false },
+        ...{ accountId: entrant?.accountId ?? null, badge: entrant?.badge ?? null },
+      },
       token,
     };
   }
@@ -957,6 +1003,7 @@ export function createRoomService(options: RoomServiceOptions) {
   function endMatch(room: Room, match: Match): void {
     const time = now();
     room.matchEndedAt = time;
+    room.isXpDue = match.status === 'finished' && room.players.some(({ accountId }) => accountId !== null);
     explainResults(room, match);
     if (shouldHoldVote(match)) room.vote = startVote(time, timing.voteMs);
     else if (shouldHoldClash(match)) room.clash = startClash(match, time, randomInt);
@@ -1013,6 +1060,7 @@ export function createRoomService(options: RoomServiceOptions) {
     offerRematch(room, match, time);
   }
 
+  /** The results are shown from here on, so nothing gives them away any more. */
   function offerRematch(room: Room, match: Match, time: number): void {
     const { mode, howToWin, maxPlayers, turnSeconds, animeCategories } = room.settings;
     const hostIsHere = findPlayer(match, room.hostId).connection === 'connected';
@@ -1026,6 +1074,7 @@ export function createRoomService(options: RoomServiceOptions) {
       activeAt: time,
       hostMovesAt: hostIsHere ? null : time + timing.graceMs,
     };
+    if (room.isXpDue) xp?.add(room);
   }
 
   /** Taking a player out of the list moves everyone behind them up one seat. Teams stay as they were. */
@@ -1094,6 +1143,10 @@ export function createRoomService(options: RoomServiceOptions) {
     stop,
     isAccountSeated,
     forgetAccount,
+    updateBadge,
+    tellXp,
+    settleXp,
+    hidesResults,
     findRoom: (roomCode: string): Room | undefined => rooms.get(roomCode),
   };
 }

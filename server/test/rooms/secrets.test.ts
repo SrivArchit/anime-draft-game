@@ -2,6 +2,7 @@
 // the same random match, played twice with other ratings and other weights, must send
 // exactly the same messages: every state, side state and notice, in every mode and with
 // every way to win. An auto-pick that preferred good slots, for example, would show here.
+// So would XP that came, or a rank that changed, before the results are shown.
 
 import type { RoomState } from '@anime-draft/shared';
 import assert from 'node:assert/strict';
@@ -32,7 +33,7 @@ async function play(seed: number, mode: string, howToWin: string, { rate, weight
     if (ending !== 'completed') sent.push(JSON.stringify([to, message]));
   };
   const weighted = attributes.map((attribute, index) => ({ ...attribute, weight: weights[index] ?? 0 }));
-  const world = await openTables({ random, matchRandom: seededRandom(seed + 1), catalogue: makeCatalogue(rate), attributes: weighted, onSent });
+  const world = await openTables({ random, matchRandom: seededRandom(seed + 1), catalogue: makeCatalogue(rate), attributes: weighted, onSent, accounts: names.slice(0, 3) });
 
   const settings = randomSettings(random, mode, howToWin);
   const table = world.open(names.slice(0, mode === 'normal' ? 2 + random(settings.maxPlayers - 1) : settings.maxPlayers));

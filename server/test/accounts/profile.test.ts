@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { GoogleUnreachableError } from '../../src/accounts/googleCheck.ts';
 import { hashToken } from '../../src/rooms/identity.ts';
-import { accountTest, nameOf, signUp, strongPassword } from './accountTest.ts';
+import { accountTest, nameOf, nothingYet, signUp, strongPassword } from './accountTest.ts';
 
 accountTest('the first time with Google asks for a username, and never joins an account by itself', async ({ browser, data }) => {
   await signUp(browser(), 'Rin');
@@ -10,7 +10,7 @@ accountTest('the first time with Google asks for a username, and never joins an 
   assert.equal((await mine.post('google', { credential: 'good:111', username: 'rin' })).code, 'NAME_TAKEN');
   const { reply } = await mine.post('google', { credential: 'good:111', username: 'Kabir' });
   assert.ok(reply.ok);
-  assert.deepEqual(reply.data, { account: { username: 'Kabir', picture: null, hasPassword: false, hasGoogle: true }, recoveryCode: null });
+  assert.deepEqual(reply.data, { account: { username: 'Kabir', picture: null, hasPassword: false, hasGoogle: true, ...nothingYet }, recoveryCode: null });
   // Next time it is enough, and another name with it changes nothing.
   assert.equal(nameOf(await browser().post('google', { credential: 'good:111', username: 'Someone' })), 'Kabir');
   assert.equal((await browser().post('google', { credential: 'bad' })).code, 'WRONG_GOOGLE');
@@ -136,7 +136,7 @@ accountTest('deleting needs proof, and removes everything', async ({ browser, da
   thief.cookie = cookie;
   assert.equal(nameOf(await thief.get('/api/account')), null);
   assert.ok((await kept.post('delete', { credential: 'good:222' })).reply.ok);
-  assert.deepEqual(data(), { accounts: [], signIns: [] });
+  assert.deepEqual(data(), { accounts: [], signIns: [], xpEvents: [] });
   await signUp(browser(), 'Rin'); // the name is free again
 });
 

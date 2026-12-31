@@ -153,6 +153,9 @@ function finishStep(match: Match, round: Round, now: number, randomInt: RandomIn
     round.first = round.isTie ? (randomInt(2) === 0 ? 0 : 1) : one.bid > two.bid ? 0 : 1;
     const winner = round.sides[round.first];
     winner.coins -= winner.bid;
+    if (winner.bid > 0 && winner.coins === 0) {
+      for (const playerId of buildOf(match, winner.playerId)) match.broke.push({ playerId, round: round.number });
+    }
     beginStep(match, round, 'pick', now);
   } else if (round.step === 'pick') {
     beginStep(match, round, 'place', now);

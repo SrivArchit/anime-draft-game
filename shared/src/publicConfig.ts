@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { emojiSchema } from './events.ts';
 import { clashLabelKeySchema, modeKeySchema, winRuleKeySchema } from './room.ts';
+import { rankKeySchema, titleKeySchema } from './xp.ts';
 
 // What GET /api/config returns.
 //
@@ -78,6 +79,10 @@ export const publicConfigSchema = z.strictObject({
     .strictObject({
       /** Google's public ID for this game. Null where its button can't work, such as on a link that changes. */
       googleClientId: z.string().nullable(),
+      /** What each rank is called, lowest first. */
+      ranks: z.array(z.strictObject({ key: rankKeySchema, name: z.string() })),
+      /** Every title, and how to earn it, in the order of the profile. */
+      titles: z.array(z.strictObject({ key: titleKeySchema, name: z.string(), how: z.string() })),
     })
     .optional(),
 });

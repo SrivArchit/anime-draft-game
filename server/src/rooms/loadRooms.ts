@@ -60,7 +60,7 @@ const isNewer = (record: SavedMatch, other: SavedMatch): boolean =>
     ? record.matchNumber > other.matchNumber
     : record.startedAt > other.startedAt;
 
-function readRecord(document: unknown): SavedMatch {
+export function readRecord(document: unknown): SavedMatch {
   const record = savedMatchSchema.safeParse(document);
   if (!record.success) throw SavedMatchError.from(record.error);
   return record.data;

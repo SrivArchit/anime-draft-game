@@ -1,13 +1,19 @@
-import type { RoomSettings, Team } from '@anime-draft/shared';
+import type { RankKey, RoomSettings, Team, TitleKey } from '@anime-draft/shared';
 import type { Clash } from '../domain/clash.ts';
 import type { Match } from '../domain/match.ts';
 import type { Vote } from '../domain/vote.ts';
+import type { XpNews } from '../xp/news.ts';
+
+/** What everyone in the room sees of an account, next to its name. */
+export type Badge = { rank: RankKey; title: TitleKey | null };
 
 export type RoomPlayer = {
   playerId: string;
   username: string;
   tokenHash: string; // PRIVATE. The token itself is never stored.
   accountId: string | null; // PRIVATE. Set when the seat is taken, and null for a guest.
+  /** Null for a guest. Not saved with the match, because it changes. */
+  badge: Badge | null;
   /** When a dropped player loses their lobby seat. Null while connected. A match keeps its own countdowns. */
   graceEndsAt: number | null;
   /** In a mode with teams. Inside a team, the player earlier in the list goes first. */
@@ -83,4 +89,11 @@ export type Room = {
   clash: Clash | null;
   /** Only while the results of a finished match are shown. Not while the vote or the Clash is open. */
   rematch: Rematch | null;
+  /** The match is over and has signed-in players, who may still wait for its XP. Saved, so that a restart can't lose it. */
+  isXpDue: boolean;
+  /**
+   * What this match gave each signed-in player, by player ID. Each gets only their own. Empty
+   * until the results are shown. A rematch starts with an empty one.
+   */
+  xpNews: Map<string, XpNews>;
 };

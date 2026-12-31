@@ -3,7 +3,7 @@
 // Copy every field by name. Spreading a player, character, selection or
 // attribute would also copy its token hash, ratings or weight.
 
-import type { RoomSettings, RoomState } from '@anime-draft/shared';
+import type { RoomSettings, RoomState, XpUpdate } from '@anime-draft/shared';
 import { clashTiming, timing, type Attribute } from '../config/game.ts';
 import { clashSides, countRoundsWon, type Clash } from '../domain/clash.ts';
 import { isLastLook, roundCountOf, suggestersOfSide } from '../domain/bidWar.ts';
@@ -20,7 +20,8 @@ import type { Rematch, Room } from './room.ts';
  */
 const countdown = (endsAt: number, now: number, wholeMs: number): number => Math.min(wholeMs, Math.max(0, endsAt - now));
 
-export function buildRoomState(room: Room, lobbyAttributes: Attribute[], now: number): RoomState {
+/** `hasAccounts`: without them, nothing in the state says that there could be ranks. */
+export function buildRoomState(room: Room, lobbyAttributes: Attribute[], now: number, hasAccounts = false): RoomState {
   const { match, settings, rematch, vote, clash } = room;
   // Until the vote or the Clash is over, nobody gets a score, a rank, the winner or a best or weakest pick.
   const isVoting = vote !== null && vote.endedAt === null;
@@ -34,13 +35,14 @@ export function buildRoomState(room: Room, lobbyAttributes: Attribute[], now: nu
     settings: copySettings(settings),
     // A match keeps the attributes it started with.
     attributes: (match?.attributes ?? lobbyAttributes).map(({ key, name, description }) => ({ key, name, description })),
-    players: room.players.map(({ playerId, username, graceEndsAt, team, wantsToSwitch }, seat) => ({
+    players: room.players.map(({ playerId, username, graceEndsAt, team, wantsToSwitch, badge }, seat) => ({
       playerId,
       username,
       seat,
       ...statusOf(match?.players[seat] ?? lobbyStatus(graceEndsAt), now),
       team,
       wantsToSwitch,
+      ...(hasAccounts ? { rank: badge?.rank ?? null, title: badge?.title ?? null } : {}),
     })),
     turn: match?.turn ? viewTurn(match, match.turn, now) : null,
     openCards: match && modeOf(match.mode).cards.from === 'open' ? viewOpenCards(match) : null,
@@ -63,6 +65,18 @@ export function buildRoomState(room: Room, lobbyAttributes: Attribute[], now: nu
     rematch: rematch && viewRematch(rematch),
     vote: match && vote ? viewVote(vote, match, now) : null,
     clash: match && clash && isClashing ? viewClash(clash, match, now) : null,
+  };
+}
+
+/** What the finished match gave this player, for them alone. Null when there is nothing to say (yet). */
+export function buildXpUpdate({ roomCode, matchNumber, xpNews }: Room, playerId: string): XpUpdate | null {
+  const news = xpNews.get(playerId);
+  if (!news) return null;
+  const { status, gained, reason, level, newTitles } = news;
+  return {
+    ...{ roomCode, matchNumber, status, gained, reason },
+    level: level && { level: level.level, rank: level.rank, xp: level.xp, from: level.from, to: level.to },
+    newTitles: [...newTitles],
   };
 }
 

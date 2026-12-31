@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { accountSettings } from '../../src/config/game.ts';
-import { formatRecoveryCode, recoveryCodeSchema } from '@anime-draft/shared';
+import { accountSettings, ranks, titles } from '../../src/config/game.ts';
+import { formatRecoveryCode, publicConfigSchema, recoveryCodeSchema } from '@anime-draft/shared';
 import { createPasswords } from '../../src/accounts/passwords.ts';
 import { replaceRecoveryCode } from '../../src/accounts/recoveryCode.ts';
 import { hashToken } from '../../src/rooms/identity.ts';
-import { accountTest, nameOf, quickPasswords, signUp, strongPassword } from './accountTest.ts';
+import { accountTest, nameOf, nothingYet, quickPasswords, signUp, strongPassword } from './accountTest.ts';
 
 const wifi = 'http://192.168.1.5:5173';
 const online = 'https://game.example';
@@ -14,7 +14,7 @@ accountTest('signing up keeps a player signed in, and only hashes are saved', as
   assert.equal(nameOf(await mine.get('/api/account')), null);
   const { reply, setCookie } = await mine.post('sign-up', { username: ' Rin ', password: strongPassword });
   assert.ok(reply.ok);
-  assert.deepEqual(reply.data.account, { username: 'Rin', picture: null, hasPassword: true, hasGoogle: false });
+  assert.deepEqual(reply.data.account, { username: 'Rin', picture: null, hasPassword: true, hasGoogle: false, ...nothingYet });
   assert.match(reply.data.recoveryCode ?? '', /^[A-HJKMNP-Z2-9]{16}$/);
   assert.match(setCookie ?? '', /^anime-draft-local=.*HttpOnly; SameSite=Lax/);
   assert.equal(nameOf(await mine.get('/api/account')), 'Rin');
@@ -261,9 +261,11 @@ accountTest('with accounts off, nothing says that there could be any', async ({ 
 }, { accounts: false });
 
 accountTest('the page learns that accounts are on, and Google’s ID only where its button works', async ({ browser }) => {
-  const idAt = async (address: string) => (JSON.parse((await browser(address).get('/api/config')).text) as { accounts: unknown }).accounts;
-  assert.deepEqual(await idAt('http://localhost:5173'), { googleClientId: 'made-up.apps.googleusercontent.com' });
-  assert.deepEqual(await idAt('https://made-up-words.trycloudflare.com'), { googleClientId: null });
+  const configAt = async (address: string) => publicConfigSchema.parse(JSON.parse((await browser(address).get('/api/config')).text)).accounts;
+  const here = await configAt('http://localhost:5173');
+  assert.equal(here?.googleClientId, 'made-up.apps.googleusercontent.com');
+  assert.equal((await configAt('https://made-up-words.trycloudflare.com'))?.googleClientId, null);
+  assert.deepEqual([here?.ranks.length, here?.titles.length], [ranks.length, titles.length], 'it also says what ranks and titles there are');
 });
 
 accountTest('one address can’t send endless requests', async ({ browser }) => {

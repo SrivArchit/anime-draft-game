@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { errorCodeSchema } from './errors.ts';
 import { keySchema, playerIdSchema, roomCodeSchema, roomStateSchema, roundCardSchema, type RoomState } from './room.ts';
 import { usernameSchema } from './username.ts';
+import { levelSchema, noXpReasonSchema, titleKeySchema } from './xp.ts';
 
 // --- Client to server -------------------------------------------------------
 //
@@ -202,6 +203,28 @@ export const sideStateSchema = z.strictObject({
   suggestion: z.strictObject({ playerId: playerIdSchema, choice: roundChoiceSchema }).nullable(),
 });
 
+/**
+ * What a finished match gave a signed-in player, sent only to them once its results are
+ * shown. Everyone else sees at most a new rank by their name, in room_state.
+ */
+export const xpUpdateSchema = z
+  .strictObject({
+    roomCode: roomCodeSchema,
+    matchNumber: z.number().int().min(1),
+    /** later: the database can't be reached. The server keeps trying, and then sends this again. */
+    status: z.enum(['added', 'later']),
+    /** 0 with a reason, and while it comes later. */
+    gained: z.number().int().min(0),
+    reason: noXpReasonSchema.nullable(),
+    /** With the XP from this match. Null while it comes later. */
+    level: levelSchema.nullable(),
+    newTitles: z.array(titleKeySchema),
+  })
+  .refine(({ status, gained, reason, level, newTitles }) => (status === 'added' ? level !== null && (gained === 0) === (reason !== null) : level === null && gained === 0 && newTitles.length === 0), {
+    message: 'XP that is added has a level, and either an amount or a reason why there is none',
+    path: ['status'],
+  });
+
 export const sessionEndedSchema = z.strictObject({
   // REMATCH_STARTED: the host started a rematch without this player, so their seat is free.
   reason: z.enum(['FORFEITED', 'ROOM_CLOSED', 'INVALID_SESSION', 'REPLACED', 'REMATCH_STARTED']),
@@ -223,6 +246,7 @@ export type SetBid = z.infer<typeof setBidSchema>;
 export type LockChoice = z.infer<typeof lockChoiceSchema>;
 export type SuggestChoice = z.infer<typeof suggestChoiceSchema>;
 export type SideState = z.infer<typeof sideStateSchema>;
+export type XpUpdate = z.infer<typeof xpUpdateSchema>;
 export type FlagPick = z.infer<typeof flagPickSchema>;
 export type FlagDirection = NonNullable<FlagPick['direction']>;
 export type CastVote = z.infer<typeof castVoteSchema>;
@@ -268,6 +292,7 @@ export type ClientToServerEvents = {
 export type ServerToClientEvents = {
   room_state: (state: RoomState) => void;
   side_state: (state: SideState) => void;
+  xp_update: (update: XpUpdate) => void;
   room_notice: (notice: RoomNotice) => void;
   reaction: (reaction: Reaction) => void;
   session_ended: (ended: SessionEnded) => void;

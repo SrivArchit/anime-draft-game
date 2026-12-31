@@ -1,13 +1,17 @@
-// Reads and writes the accounts and signIns collections in MongoDB.
+// Reads and writes the accounts and signIns collections in MongoDB. xpStore.ts adds the XP.
 //
 // Everything in them but the username and the picture is private. No document may ever be
 // sent: accounts/accountService.ts copies the few fields that a player may see.
 
+import type { TitleKey } from '@anime-draft/shared';
 import mongoose from 'mongoose';
 import type { SavedPassword } from '../accounts/passwords.ts';
+import type { Progress } from '../xp/awards.ts';
 import { deletedName, type SavedMatch } from './savedMatch.ts';
+import { removeXpEvents } from './xpStore.ts';
 
-export type SavedAccount = {
+/** With its XP, titles and record, which are missing until its first finished match. */
+export type SavedAccount = Partial<Progress> & {
   /** PRIVATE. Random, and never shown to anyone. */
   _id: string;
   username: string;
@@ -21,6 +25,8 @@ export type SavedAccount = {
   googleId?: string;
   /** The Id of the character on the profile page. */
   pictureId: string | null;
+  /** The title that shows by the name. Null or missing: none. */
+  title?: TitleKey | null;
   createdAt: Date;
 };
 
@@ -41,6 +47,8 @@ export type AccountStore = {
   /** The database itself refuses a second account with one name or one Google ID. */
   create: (account: SavedAccount) => Promise<CreateResult>;
   setPicture: (accountId: string, pictureId: string | null) => Promise<void>;
+  /** False if the player hasn't earned it. Null shows none. */
+  setTitle: (accountId: string, title: TitleKey | null) => Promise<boolean>;
   setPassword: (accountId: string, password: SavedPassword) => Promise<void>;
   /** The first password of an account made with Google. False if it has one by now. */
   addPassword: (accountId: string, password: SavedPassword, recoveryHash: string) => Promise<boolean>;
@@ -54,7 +62,7 @@ export type AccountStore = {
   connectGoogle: (accountId: string, googleId: string) => Promise<boolean>;
   /** False if there is no password, because then Google is the only way in. */
   disconnectGoogle: (accountId: string) => Promise<boolean>;
-  /** The account, its sign-ins, and its name in saved matches. */
+  /** The account, its sign-ins, its XP, and its name in saved matches. */
   remove: (accountId: string) => Promise<void>;
 
   findSignIn: (tokenHash: string) => Promise<SavedSignIn | null>;
@@ -100,6 +108,11 @@ export function createMongoAccountStore(): AccountStore {
     async setPicture(accountId, pictureId) {
       await findAccounts().updateOne({ _id: accountId }, { $set: { pictureId } });
     },
+    async setTitle(accountId, title) {
+      // A list in MongoDB matches when one of its values does.
+      const { matchedCount } = await findAccounts().updateOne(title === null ? { _id: accountId } : { _id: accountId, titles: title }, { $set: { title } });
+      return matchedCount === 1;
+    },
     async setPassword(accountId, password) {
       await findAccounts().updateOne({ _id: accountId }, { $set: { password } });
     },
@@ -135,8 +148,10 @@ export function createMongoAccountStore(): AccountStore {
       // The account goes last but one, so that a player can try again if the database fails halfway.
       const changes = { 'players.$[owner].username': deletedName, 'players.$[owner].accountId': null };
       await findGames().updateMany({ 'players.accountId': accountId }, { $set: changes }, { arrayFilters: [{ 'owner.accountId': accountId }] });
+      await removeXpEvents(accountId);
       await findAccounts().deleteOne({ _id: accountId });
       await findSignIns().deleteMany({ accountId });
+      await removeXpEvents(accountId); // again, in case a match was giving it XP in this very moment
     },
 
     findSignIn: (tokenHash) => findSignIns().findOne({ _id: tokenHash }),

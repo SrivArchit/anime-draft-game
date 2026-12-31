@@ -1,6 +1,8 @@
 // The one place for attributes, weights and lobby options.
 // Change them here and nowhere else.
 
+import type { RankKey, TitleKey } from '@anime-draft/shared';
+
 export type Attribute = {
   key: string;
   name: string;
@@ -185,6 +187,58 @@ export const accountSettings = {
   databaseLimitMs: 8_000,
   enterLimitMs: 4_000,
 };
+
+/**
+ * XP, for signed-in players. It is only for show: it never changes a game or anyone's chances.
+ * The rules are in xp/awards.ts.
+ */
+export const xpSettings = {
+  /** For playing a match to the end, and on top of it for winning or sharing first place. */
+  finished: 20,
+  won: 30,
+  /** Only the first matches of a day against the same account count. */
+  matchesPerOpponent: 10,
+  /** A day starts at midnight in India, which is always 5 and a half hours ahead of UTC. */
+  aheadOfUtcMs: 5.5 * 60 * 60_000,
+  /** Level L starts at this many XP x L x (L - 1): level 2 at 50, level 3 at 150 and so on. */
+  perLevel: 25,
+  /** Two scores less than this far apart are close: 1 point, as players see it. */
+  closeGap: 100,
+  /** How well a side's cards must be placed for Perfect Fit, in percent. In a Mega draft players choose theirs. */
+  perfectFit: 95,
+  perfectFitInMegaDraft: 100,
+  /** Broke Billionaire: how many rounds must still have been left. */
+  brokeRoundsLeft: 3,
+  /** No Mercy: how many Neg diff rounds. */
+  negRounds: 2,
+  /** How long the XP waits for "Luck or skill?" when that is late. Two titles need it. */
+  luckWaitMs: 1_000,
+  /** How long the server remembers which match gave whom XP. A saved match is kept as long, from its end. */
+  keepMs: 30 * 24 * 60 * 60_000,
+};
+
+/** A rank for every level from `from` on, lowest first. */
+export const ranks: { key: RankKey; name: string; from: number }[] = [
+  { key: 'rookie', name: 'Rookie', from: 1 },
+  { key: 'challenger', name: 'Challenger', from: 5 },
+  { key: 'rival', name: 'Rival', from: 10 },
+  { key: 'ace', name: 'Ace', from: 15 },
+  { key: 'captain', name: 'Captain', from: 20 },
+  { key: 'master', name: 'Master', from: 30 },
+  { key: 'legend', name: 'Legend', from: 40 },
+  { key: 'mythic', name: 'Mythic', from: 50 },
+];
+
+/** In the order of the profile. `times`: how many matches it takes. The feats are in xp/titles.ts. */
+export const titles: { key: TitleKey; name: string; how: string; times: number }[] = [
+  { key: 'unlucky-genius', name: 'Unlucky Genius', how: 'Win with very unlucky cards.', times: 1 },
+  { key: 'perfect-fit', name: 'Perfect Fit', how: 'Place your cards at 95%, or at 100% in a Mega draft.', times: 1 },
+  { key: 'broke-billionaire', name: 'Broke Billionaire', how: 'Win a Bid war after your coins ran out with at least 3 rounds left.', times: 1 },
+  { key: 'no-mercy', name: 'No Mercy', how: 'Win a Clash with at least 2 Neg diff rounds of your own.', times: 1 },
+  { key: 'trash-collector', name: 'Trash Collector', how: 'Win 5 matches where the lowest score wins.', times: 5 },
+  { key: 'by-a-hair', name: 'By a Hair', how: 'Win by less than 1 point. A Clash doesn’t count.', times: 1 },
+  { key: 'so-close', name: 'So Close', how: 'Lose 3 matches by less than 1 point each. A Clash doesn’t count.', times: 3 },
+];
 
 export const saving = {
   /** A save that takes longer counts as failed, so it can't block the saves after it. */

@@ -4,7 +4,9 @@
 // HTTP answer. The game itself goes over the socket, as before.
 
 import { z } from 'zod';
+import { modeKeySchema } from './room.ts';
 import { usernameSchema } from './username.ts';
+import { levelSchema, titleKeySchema } from './xp.ts';
 
 /** Every reason why a request about an account fails. */
 export const accountErrorCodeSchema = z.enum([
@@ -24,6 +26,7 @@ export const accountErrorCodeSchema = z.enum([
   'GOOGLE_TAKEN',
   'LAST_WAY',
   'UNKNOWN_PICTURE',
+  'TITLE_NOT_EARNED',
   'IN_ROOM',
   'TOO_MANY_TRIES',
   // The short line for password checks is full.
@@ -65,6 +68,8 @@ export const googleSignInSchema = z.strictObject({
 });
 export const recoverSchema = z.strictObject({ username: typedNameSchema, code: recoveryCodeSchema, password: newPasswordSchema });
 export const choosePictureSchema = z.strictObject({ characterId: z.string().min(1).max(100).nullable() });
+/** One that the player has earned. Null shows none. */
+export const chooseTitleSchema = z.strictObject({ title: titleKeySchema.nullable() });
 /** `current` is null only for an account that has no password yet. */
 export const changePasswordSchema = z.strictObject({ current: typedPasswordSchema.nullable(), password: newPasswordSchema });
 export const newRecoveryCodeSchema = z.strictObject({ password: typedPasswordSchema });
@@ -91,6 +96,13 @@ export const accountSchema = z.strictObject({
   picture: accountPictureSchema.nullable(),
   hasPassword: z.boolean(),
   hasGoogle: z.boolean(),
+  level: levelSchema,
+  /** The title that shows by the name. Null for none. */
+  title: titleKeySchema.nullable(),
+  /** Every title earned so far. */
+  titles: z.array(titleKeySchema),
+  /** Every finished match, also against guests, for each mode in the lobby's order. */
+  record: z.array(z.strictObject({ mode: modeKeySchema, matches: z.number().int().min(0), wins: z.number().int().min(0) })),
 });
 
 const failedAccountReplySchema = z.strictObject({

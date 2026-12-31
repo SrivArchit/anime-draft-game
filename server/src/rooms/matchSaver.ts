@@ -9,6 +9,7 @@
 
 import { saving } from '../config/game.ts';
 import { buildSavedMatch, describeError, type SavedMatch } from '../persistence/savedMatch.ts';
+import { withTimeLimit } from '../timeLimit.ts';
 import type { Room } from './room.ts';
 import type { Schedule } from './roomService.ts';
 
@@ -43,10 +44,6 @@ type Options = { store: MatchStore; now: () => number; schedule: Schedule };
 
 /** The newest save that ended: how long it took, when it ended, and whether it worked. For the status line. */
 export type SaveReport = { tookMs: number; endedAt: number; ok: boolean };
-
-class SaveTimeoutError extends Error {
-  override name = 'SaveTimeoutError';
-}
 
 export function createMatchSaver({ store, now, schedule }: Options) {
   const queues = new Map<Room, Queue>();
@@ -104,7 +101,7 @@ export function createMatchSaver({ store, now, schedule }: Options) {
       const startedAt = now();
       let ok = false;
       try {
-        await withTimeLimit(store.save(record), saving.timeLimitMs);
+        await withTimeLimit(store.save(record), saving.timeLimitMs, schedule);
         ok = true;
       } finally {
         last = { tookMs: now() - startedAt, endedAt: now(), ok };
@@ -148,8 +145,8 @@ export function createMatchSaver({ store, now, schedule }: Options) {
       try {
         await current; // the match may not be stored yet
         // A finished match before this one still gets its results stored.
-        for (const record of finals) await withTimeLimit(store.save(record), saving.timeLimitMs);
-        await withTimeLimit(store.markAbandoned({ gameId, version, time: now() }), saving.timeLimitMs);
+        for (const record of finals) await withTimeLimit(store.save(record), saving.timeLimitMs, schedule);
+        await withTimeLimit(store.markAbandoned({ gameId, version, time: now() }), saving.timeLimitMs, schedule);
       } catch (error) {
         logFailure(room, 'mark the match abandoned', error);
       }
@@ -180,20 +177,12 @@ export function createMatchSaver({ store, now, schedule }: Options) {
     );
 
     try {
-      await withTimeLimit(Promise.all(saves), saving.shutdownLimitMs);
+      await withTimeLimit(Promise.all(saves), saving.shutdownLimitMs, schedule);
     } catch {
       const codes = [...unsaved].map(({ roomCode }) => roomCode);
       console.error(`Not every match was saved before the server stopped: ${codes.join(', ')}`);
     }
     for (const room of [...queues.keys()]) forget(room);
-  }
-
-  /** Stops waiting after a while. The work may still finish later, so the store checks versions. */
-  function withTimeLimit(work: Promise<unknown>, limitMs: number): Promise<unknown> {
-    return new Promise((resolve, reject) => {
-      const cancel = schedule(() => reject(new SaveTimeoutError()), limitMs);
-      void work.then(resolve, reject).finally(cancel);
-    });
   }
 
   /** The newest save, and how many failed since the last report. Only the status line asks. */

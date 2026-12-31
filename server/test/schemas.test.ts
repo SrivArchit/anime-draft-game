@@ -17,6 +17,7 @@ import {
   updateLobbySettingsSchema,
   usernameKey,
   usernameSchema,
+  xpUpdateSchema,
   type RoomState,
 } from '@anime-draft/shared';
 import assert from 'node:assert/strict';
@@ -233,6 +234,7 @@ test('a private field is rejected in every object inside room_state', () => {
     ...['rating', 'ratings', 'ratingVersion', 'weight'],
     ...['token', 'tokenHash', 'poolTotals', 'poolSize'],
     ...['best', 'exact', 'total', 'strength'],
+    ...['accountId', 'badge', 'xp', 'level', 'gained', 'record', 'titles', 'titleCounts', 'broke', 'xpDue', 'xpNews'],
   ];
   const visited = new Set<string>();
 
@@ -266,6 +268,38 @@ test('a private field is rejected in every object inside room_state', () => {
     ...['results.luckOrSkill', 'results.luckOrSkill.sides.0'],
   ];
   assert.deepEqual(expected.filter((place) => !visited.has(place)), []);
+});
+
+test('a player has a rank and maybe a title, or as a guest neither, and never a level or XP', () => {
+  const withPlayer = (change: object) => ({ ...lobby, players: [{ ...lobby.players[0], ...change }] });
+  accepts(roomStateSchema, withPlayer({ rank: 'rookie', title: null }));
+  accepts(roomStateSchema, withPlayer({ rank: 'mythic', title: 'by-a-hair' }));
+  accepts(roomStateSchema, withPlayer({ rank: null, title: null }));
+  rejects(roomStateSchema, withPlayer({ rank: null, title: 'by-a-hair' }));
+  rejects(roomStateSchema, withPlayer({ rank: 'rookie' }));
+  rejects(roomStateSchema, withPlayer({ title: null }));
+  rejects(roomStateSchema, withPlayer({ rank: 'king', title: null }));
+  rejects(roomStateSchema, withPlayer({ rank: 'rookie', title: 'king' }));
+});
+
+test('the news about XP has an amount and a level, or a reason, or comes later', () => {
+  const level = { level: 2, rank: 'rookie', xp: 70, from: 50, to: 150 };
+  const added = { roomCode: 'K7MPQ2', matchNumber: 1, status: 'added', gained: 50, reason: null, level, newTitles: ['by-a-hair'] };
+  accepts(xpUpdateSchema, added);
+  accepts(xpUpdateSchema, { ...added, gained: 0, reason: 'too-many' });
+  rejects(xpUpdateSchema, { ...added, gained: 0 });
+  rejects(xpUpdateSchema, { ...added, reason: 'idle' });
+  rejects(xpUpdateSchema, { ...added, level: null });
+  rejects(xpUpdateSchema, { ...added, gained: 2.5 });
+  rejects(xpUpdateSchema, { ...added, level: { ...level, xp: 150 } });
+  for (const field of ['accountId', 'opponentIds', 'titleCounts', 'playerId']) rejects(xpUpdateSchema, { ...added, [field]: 'x' });
+
+  const later = { ...added, status: 'later', gained: 0, level: null, newTitles: [] };
+  accepts(xpUpdateSchema, later);
+  accepts(xpUpdateSchema, { ...later, reason: 'no-opponent' });
+  rejects(xpUpdateSchema, { ...later, gained: 50 });
+  rejects(xpUpdateSchema, { ...later, level });
+  rejects(xpUpdateSchema, { ...later, newTitles: ['by-a-hair'] });
 });
 
 test('a real match or a character with ratings is never accepted as room_state', () => {

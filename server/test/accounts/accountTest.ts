@@ -1,7 +1,7 @@
 // Runs the real start-up code with accounts on, and a stand-in for the database in memory.
 // Every answer and every log line is kept, and searched at the end for anything private.
 
-import type { AccountReply } from '@anime-draft/shared';
+import type { Account, AccountReply } from '@anime-draft/shared';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { request } from 'node:http';
@@ -9,12 +9,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { io as connectClient } from 'socket.io-client';
-import { accountLimits, accountSettings, type AccountLimits } from '../../src/config/game.ts';
+import { accountLimits, accountSettings, limits, type AccountLimits } from '../../src/config/game.ts';
 import type { CheckGoogle } from '../../src/accounts/googleCheck.ts';
 import { createPasswords, type Passwords } from '../../src/accounts/passwords.ts';
 import { readProxyList } from '../../src/sockets/clientAddress.ts';
 import { startServer } from '../../src/startServer.ts';
 import type { AccountStore } from '../../src/persistence/accountStore.ts';
+import type { XpStore } from '../../src/persistence/xpStore.ts';
 import { deletedName } from '../../src/persistence/savedMatch.ts';
 import { makeFileDatabase, readMatches } from '../restart/fileDatabase.ts';
 import { readAccounts } from '../restart/fileAccounts.ts';
@@ -40,14 +41,15 @@ export type AccountWorld = {
   browser: (address?: string) => Browser;
   data: () => ReturnType<typeof readAccounts>;
   matches: () => ReturnType<typeof readMatches>;
-  /** What the next uses of the account store do instead. */
+  /** What the next uses of these stores do instead. */
   store: AccountStore;
+  xpStore: XpStore;
   database: { isConnected: boolean };
   logs: string[];
   restart: () => Promise<void>;
 };
 
-type Options = { accounts?: boolean; limits?: Partial<AccountLimits>; passwords?: Passwords; google?: CheckGoogle; trustedProxy?: string };
+type Options = { accounts?: boolean; limits?: Partial<AccountLimits>; passwords?: Passwords; google?: CheckGoogle; trustedProxy?: string; /** For a test that plays faster than people do. */ isQuick?: boolean };
 
 /** The real rules with a weaker setting, so that a test takes milliseconds. passwords.test.ts tests the real one. */
 export const quickPasswords = () => createPasswords({ ...accountSettings, scrypt: { N: 2 ** 10, r: 8, p: 1 }, passwordsWaiting: 200 });
@@ -64,6 +66,7 @@ export function accountTest(name: string, run: (world: AccountWorld) => Promise<
     const folder = mkdtempSync(join(tmpdir(), 'anime-draft-accounts-'));
     const files = makeFileDatabase(folder);
     const store = { ...files.accounts };
+    const xpStore = { ...files.xp };
     const state = { isConnected: true };
     const answers: string[] = [];
     const secrets = new Set<string>();
@@ -74,7 +77,8 @@ export function accountTest(name: string, run: (world: AccountWorld) => Promise<
     const start = (port: number) =>
       startServer({
         ...{ host: '127.0.0.1', port, trustedProxies: options.trustedProxy ? readProxyList(options.trustedProxy) : null },
-        database: { ...files, accounts: store, isConnected: () => state.isConnected },
+        database: { ...files, accounts: store, xp: xpStore, isConnected: () => state.isConnected },
+        limits: options.isQuick ? { ...limits, eventsPerConnection: { max: 1_000, perMs: 1_000 } } : limits,
         accounts:
           options.accounts === false
             ? null
@@ -152,7 +156,7 @@ export function accountTest(name: string, run: (world: AccountWorld) => Promise<
 
     try {
       await run({
-        ...{ port, browser, store, logs, database: state },
+        ...{ port, browser, store, xpStore, logs, database: state },
         data: () => readAccounts(folder),
         matches: () => readMatches(folder),
         restart: async () => {
@@ -176,7 +180,10 @@ function checkNothingPrivate({ answers, players, logs, secrets, codes, data: { a
     ...accounts.flatMap(({ _id, password, recoveryHash, googleId }) => [_id, password?.hash, password?.salt, recoveryHash, googleId && `"${googleId}"`]),
     ...signIns.map(({ _id }) => _id),
   ].filter((text): text is string => typeof text === 'string');
-  const names = ['usernameKey', 'googleId', 'recoveryHash', 'accountId', 'pictureId', 'salt', 'hash', 'ratings', 'isHidden', 'endsAt'];
+  const names = [
+    ...['usernameKey', 'googleId', 'recoveryHash', 'accountId', 'pictureId', 'salt', 'hash', 'ratings', 'isHidden', 'endsAt'],
+    ...['titleCounts', 'opponentIds', 'xpDue', 'isXpDue', 'xpNews', 'broke', 'day', 'expiresAt', 'badge'],
+  ];
   const texts = [...answers, ...players.flatMap(({ messages }) => messages.map((message) => JSON.stringify(message)))];
   for (const text of texts) {
     for (const name of names) assert.ok(!text.includes(`"${name}":`), `an answer has the private field "${name}"`);
@@ -187,6 +194,14 @@ function checkNothingPrivate({ answers, players, logs, secrets, codes, data: { a
     for (const value of [...hidden, ...secrets, ...codes]) assert.ok(!line.includes(value), 'the log has something private');
   }
 }
+
+/** What an account that hasn't finished a match yet shows on its profile. */
+export const nothingYet: Pick<Account, 'level' | 'title' | 'titles' | 'record'> = {
+  level: { level: 1, rank: 'rookie', xp: 0, from: 0, to: 50 },
+  title: null,
+  titles: [],
+  record: (['normal', 'team-duel', 'mega-draft', 'bid-war'] as const).map((mode) => ({ mode, matches: 0, wins: 0 })),
+};
 
 /** Makes an account and stays signed in. */
 export async function signUp(browser: Browser, username: string, password = strongPassword): Promise<string> {

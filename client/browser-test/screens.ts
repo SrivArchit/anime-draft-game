@@ -16,7 +16,7 @@ import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import type { BrowserContext, Page } from 'playwright-core';
 import { Server } from 'socket.io';
-import { accountScreens, clientId, refuseRoom, serveAccounts } from './accountScreens.ts';
+import { accountScreens, makeAccountsConfig, refuseRoom, serveAccounts } from './accountScreens.ts';
 import { phoneHost, startChrome, startPage, turnOffWebgl } from './browser.ts';
 import { makeConfig, makeScreens, makeShowcase, otherCode, roomCode, type Screen } from './madeUpRooms.ts';
 
@@ -72,7 +72,7 @@ function drawPicture(url: string): string {
 
 async function prepare(window: BrowserContext, count: number): Promise<void> {
   await window.route('**/api/config', (route) => {
-    const accounts = current?.accounts && { accounts: { googleClientId: current.accounts.hasGoogle ? clientId : null } };
+    const accounts = current?.accounts && { accounts: makeAccountsConfig(current.accounts.hasGoogle) };
     return route.fulfill({ json: { ...makeConfig(count), ...accounts } });
   });
   await serveAccounts(window, () => current?.accounts);

@@ -98,6 +98,7 @@ export function startMatch(setup: MatchSetup, now: number, randomInt: RandomInt)
     openCards: cards.from === 'open' ? layOut(setup.pool, cards.count, randomInt) : [],
     lookEndsAt: cards.from === 'open' ? now + cards.lookSeconds * 1_000 : null,
     round: null,
+    broke: [],
     order: mode.orderOfPlay(players, randomInt),
     players,
     turn: null,

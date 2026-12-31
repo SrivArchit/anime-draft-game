@@ -122,6 +122,9 @@ const savedMatchFields = z.strictObject({
     })
     .nullable()
     .default(null),
+  // PRIVATE. Bid war: who had no coins left, and after which round, for a title. Matches
+  // saved before there were titles have nobody.
+  broke: z.array(z.strictObject({ playerId: text, round: positiveNumber })).default([]),
 
   selections: z.array(
     z.strictObject({
@@ -171,6 +174,9 @@ const savedMatchFields = z.strictObject({
   // "Luck or skill?", as the results page shows it. Null when there was nothing to explain,
   // and in matches saved before there was one.
   luckOrSkill: luckOrSkillSchema.nullable().default(null),
+  // PRIVATE. The match is over, and signed-in players may still wait for their XP. Once
+  // everyone has it, this is false.
+  xpDue: z.boolean().default(false),
 
   startedAt: z.date(),
   updatedAt: z.date(),
@@ -236,6 +242,7 @@ export const savedMatchSchema = savedMatchFields
     message: 'only a finished match can have a rematch',
     path: ['rematch'],
   })
+  .refine(({ status, xpDue }) => !xpDue || status === 'finished', { message: 'only a finished match gives XP', path: ['xpDue'] })
   .refine(({ status, vote, rematch }) => vote === null || (status === 'finished' && (vote.endedAt !== null || rematch === null)), {
     message: 'only a finished match can have a vote, and the rematch comes after it',
     path: ['vote'],
@@ -322,6 +329,7 @@ export function buildSavedMatch(room: Room, now: number): SavedMatch {
       isTie: match.round.isTie,
       taken: match.round.taken,
     },
+    broke: match.broke.map(({ playerId, round }) => ({ playerId, round })),
     selections: match.selections.map((selection) => ({
       turnId: selection.turnId,
       playerId: selection.playerId,
@@ -360,6 +368,7 @@ export function buildSavedMatch(room: Room, now: number): SavedMatch {
     clashRounds:
       match.results?.rounds?.map(({ attributeKey, wonBy, label }) => ({ attributeKey, wonBy: [...wonBy], label })) ?? null,
     luckOrSkill: match.results?.luckOrSkill ? copyLuckOrSkill(match.results.luckOrSkill) : null,
+    xpDue: room.isXpDue,
     startedAt: new Date(matchStartedAt),
     updatedAt: new Date(now),
     completedAt: toDate(matchEndedAt),
@@ -462,6 +471,7 @@ export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): 
       isTie: record.round.isTie,
       taken: record.round.taken,
     },
+    broke: record.broke,
     selections: record.selections.map((selection) => ({ ...selection, pickedAt: selection.pickedAt.getTime() })),
     results: record.endReason && {
       endReason: record.endReason,
@@ -505,7 +515,10 @@ export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): 
     version: record.version,
     hostId: record.hostId,
     settings: record.settings,
-    players: record.players.map(({ playerId, username, tokenHash, accountId, team }) => ({ playerId, username, tokenHash, accountId, graceEndsAt: null, team, wantsToSwitch: false })),
+    // The server adds the ranks and titles, which only the accounts know.
+    players: record.players.map(({ playerId, username, tokenHash, accountId, team }) => ({
+      ...{ playerId, username, tokenHash, accountId, team, badge: null, graceEndsAt: null, wantsToSwitch: false },
+    })),
     match,
     matchNumber: record.matchNumber,
     gameId: record._id,
@@ -515,6 +528,8 @@ export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): 
     vote: restoreVote(record),
     clash: restoreClash(record),
     rematch: restoreRematch(record, matchEndedAt),
+    isXpDue: record.xpDue,
+    xpNews: new Map(),
   };
 }
 

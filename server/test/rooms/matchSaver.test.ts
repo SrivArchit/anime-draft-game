@@ -134,6 +134,12 @@ test('the record must fit its schema exactly', async (t) => {
   assert.equal(savedMatchSchema.safeParse({ ...details, turn: null }).success, false);
   assert.equal(savedMatchSchema.safeParse({ ...details, status: 'finished' }).success, false);
   assert.equal(savedMatchSchema.safeParse({ ...details, poolTotals: { strength: 1.5 } }).success, false);
+  assert.equal(savedMatchSchema.safeParse({ ...details, xpDue: true }).success, false, 'a match that goes on owes nobody XP');
+  // A match saved before there was XP has neither of these.
+  const { xpDue, broke, ...older } = details;
+  assert.deepEqual([xpDue, broke], [false, []]);
+  const read = savedMatchSchema.parse(older);
+  assert.deepEqual([read.xpDue, read.broke], [false, []]);
 });
 
 // --- The queue ----------------------------------------------------------------

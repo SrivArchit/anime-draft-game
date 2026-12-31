@@ -66,6 +66,8 @@ const privateNames = [
   ...['best', 'exact', 'total', 'strength', 'strengths', 'randomStrengths'],
   // Who voted for whom stays on the server, during the vote and after it.
   ...['ballots', 'voterId', 'choiceId', 'endsAt', 'endedAt'],
+  // Accounts and XP. accounts/xp.test.ts looks at xp_update.
+  ...['badge', 'xpNews', 'isXpDue', 'xpDue', 'broke', 'titleCounts', 'opponentIds'],
 ];
 
 // --- Clients ------------------------------------------------------------------

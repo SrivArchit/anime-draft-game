@@ -874,6 +874,22 @@ test('a Bid war restarted in the middle of the bidding keeps the coins, both car
   assert.deepEqual([loaded.match.status, loaded.match.round], ['finished', null]);
 });
 
+test('a Bid war remembers through a restart who ran out of coins', async (t) => {
+  const { startServer } = setUp(t);
+  const { service, room } = await startBidWar(startServer);
+  const round = room.match?.round;
+  assert.ok(room.match && round);
+  const [side] = round.sides;
+  assert.deepEqual(service.lockChoice({ roomCode: room.roomCode, playerId: side.playerId }, { stepId: round.stepId, choice: { step: 'bid', amount: 100 } }), { ok: true });
+  playRound(service, room);
+  await nextTick();
+  const { broke } = room.match;
+  assert.equal(broke.length, 2, 'the whole team');
+  assert.ok(broke.some((entry) => entry.playerId === side.playerId && entry.round === 1));
+  const restarted = await startServer(bigCatalogue);
+  assert.deepEqual(firstOf(restarted.rooms).match?.broke, broke);
+});
+
 test('a Bid war with too few characters left in the game is logged and abandoned, and the log names none of them', async (t) => {
   const { startServer, logs } = setUp(t);
   const { service, room } = await startBidWar(startServer);

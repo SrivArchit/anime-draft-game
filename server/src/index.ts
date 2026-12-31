@@ -6,6 +6,7 @@ import { loadCatalogue } from './persistence/characterCatalogue.ts';
 import { connectDatabase, disconnectDatabase, isDatabaseConnected } from './persistence/database.ts';
 import { createFlagIndexes, createMongoFlagStore } from './persistence/flagStore.ts';
 import { createGameIndexes, createMongoMatchStore } from './persistence/matchStore.ts';
+import { createMongoXpStore, createXpIndexes } from './persistence/xpStore.ts';
 import { startServer, type Database } from './startServer.ts';
 
 // Without this, Node stops the server in the same way but prints the whole error.
@@ -42,7 +43,10 @@ async function start() {
       await connectDatabase(mongoUri);
       await createGameIndexes();
       await createFlagIndexes();
-      if (hasAccounts) await createAccountIndexes();
+      if (hasAccounts) {
+        await createAccountIndexes();
+        await createXpIndexes();
+      }
     },
     disconnect: disconnectDatabase,
     isConnected: isDatabaseConnected,
@@ -50,6 +54,7 @@ async function start() {
     store: createMongoMatchStore(),
     flags: createMongoFlagStore(),
     accounts: createMongoAccountStore(),
+    xp: createMongoXpStore(),
   };
 
   const server = await startServer({ host, port, database: mongo, attributes, trustedProxies, accounts, hasStatusLine });

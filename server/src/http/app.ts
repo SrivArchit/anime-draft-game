@@ -10,7 +10,7 @@ import {
 import express, { type ErrorRequestHandler } from 'express';
 import { randomInt as cryptoRandomInt } from 'node:crypto';
 import type { BlockList } from 'node:net';
-import { attributes, clashLabels, lobbyOptions, reactions, timing } from '../config/game.ts';
+import { attributes, clashLabels, lobbyOptions, ranks, reactions, timing, titles } from '../config/game.ts';
 import { modes } from '../domain/modes/index.ts';
 import { winRules } from '../domain/winRules/index.ts';
 import type { RandomInt } from '../domain/match.ts';
@@ -87,7 +87,15 @@ export function createApp({ catalogue, isDatabaseConnected, accounts = null, ran
       reconnectSeconds: timing.graceMs / 1_000,
       rematchSeatSeconds: timing.resultsSeatMs / 1_000,
       voteSeconds: timing.voteMs / 1_000,
-      ...(accounts ? { accounts: { googleClientId: findGoogleButton(accounts.google, request.headers.host) } } : {}),
+      ...(accounts
+        ? {
+            accounts: {
+              googleClientId: findGoogleButton(accounts.google, request.headers.host),
+              ranks: ranks.map(({ key, name }) => ({ key, name })),
+              titles: titles.map(({ key, name, how }) => ({ key, name, how })),
+            },
+          }
+        : {}),
     };
     response.json(publicConfigSchema.parse(config));
   });

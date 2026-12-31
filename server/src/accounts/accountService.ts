@@ -3,14 +3,19 @@
 //
 // Never log anything a player typed here, nor a token, a code or a hash.
 
-import { usernameKey, type Account, type AccountErrorCode, type DeleteAccount } from '@anime-draft/shared';
+import { usernameKey, type Account, type AccountErrorCode, type DeleteAccount, type TitleKey } from '@anime-draft/shared';
 import { randomBytes } from 'node:crypto';
 import { accountLimits, accountSettings, type AccountLimits } from '../config/game.ts';
 import { errorText } from '../errorText.ts';
 import type { AccountStore, SavedAccount } from '../persistence/accountStore.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
 import { hashToken, makeToken, tokenMatches } from '../rooms/identity.ts';
+import type { Badge } from '../rooms/room.ts';
 import { createAddressLimiter } from '../sockets/rateLimiter.ts';
+import { modes } from '../domain/modes/index.ts';
+import { progressOf } from '../xp/awards.ts';
+import { describeLevel } from '../xp/levels.ts';
+import { badgeOf, isKnownTitle } from '../xp/news.ts';
 import { GoogleUnreachableError, type CheckGoogle } from './googleCheck.ts';
 import { BusyError, createPasswords, isWeakPassword, type Passwords, type SavedPassword } from './passwords.ts';
 import { makeRecoveryCode } from './recoveryCode.ts';
@@ -27,6 +32,8 @@ export type AccountServiceOptions = {
     isAccountSeated: (accountId: string) => boolean;
     /** Takes the name and the account out of rooms where the player has left a match. */
     forgetAccount: (accountId: string) => void;
+    /** Shows another title by the name, wherever the player is. */
+    updateBadge: (accountId: string, badge: Badge) => void;
   };
   now?: () => number;
   // Only tests pass these.
@@ -40,7 +47,7 @@ export type AccountResult =
   | { ok: false; code: AccountErrorCode };
 
 /** Who enters a room. The account ID is private: it stays on the server. */
-export type Entrant = { accountId: string; username: string };
+export type Entrant = { accountId: string; username: string; badge: Badge };
 
 export type AccountService = ReturnType<typeof createAccountService>;
 
@@ -128,10 +135,18 @@ export function createAccountService(options: AccountServiceOptions) {
   }
 
   /** Copies the fields that the player may see. Never send the account itself. */
-  function view({ username, pictureId, password, googleId }: SavedAccount): Account {
+  function view(account: SavedAccount): Account {
+    const { username, pictureId, password, googleId } = account;
+    const { xp, titles, record } = progressOf(account);
     const character = catalogue.characters.find(({ slug, isHidden }) => slug === pictureId && !isHidden);
     const picture = character ? { characterId: character.slug, name: character.name, anime: character.anime, imageUrl: character.imageUrl } : null;
-    return { username, picture, hasPassword: password !== null, hasGoogle: googleId !== undefined };
+    return {
+      ...{ username, picture, hasPassword: password !== null, hasGoogle: googleId !== undefined },
+      level: describeLevel(xp),
+      title: badgeOf(account).title,
+      titles: titles.filter(isKnownTitle),
+      record: modes.map(({ key }) => ({ mode: key, matches: record[key]?.matches ?? 0, wins: record[key]?.wins ?? 0 })),
+    };
   }
 
   /**
@@ -295,6 +310,17 @@ export function createAccountService(options: AccountServiceOptions) {
       return { ok: true, account: await viewAgain(_id) };
     });
 
+  /** The title that everyone sees by the name, or null for none. Rooms show it at once. */
+  const chooseTitle = (address: string, token: string | null, { title }: { title: TitleKey | null }) =>
+    run(address, async () => {
+      const { _id } = await mustBeSignedIn(token);
+      if (!(await ask(store.setTitle(_id, title)))) throw new Refusal('TITLE_NOT_EARNED');
+      const account = await ask(store.find(_id));
+      if (!account) throw new Refusal('NOT_SIGNED_IN');
+      rooms.updateBadge(_id, badgeOf(account));
+      return { ok: true, account: view(account) };
+    });
+
   /** Also ends every other sign-in. The first password of a Google account comes with a recovery code. */
   const changePassword = (address: string, token: string | null, { current, password }: { current: string | null; password: string }) =>
     run(address, async () => {
@@ -379,7 +405,7 @@ export function createAccountService(options: AccountServiceOptions) {
     if (!isDatabaseConnected()) return 'ACCOUNT_NOT_CHECKED';
     try {
       const owner = await findOwner(token, enterLimitMs / 2); // it asks twice
-      return owner ? { accountId: owner.account._id, username: owner.account.username } : 'SIGNED_OUT';
+      return owner ? { accountId: owner.account._id, username: owner.account.username, badge: badgeOf(owner.account) } : 'SIGNED_OUT';
     } catch (error) {
       console.error('Checking an account failed.', errorText(error));
       return 'ACCOUNT_NOT_CHECKED';
@@ -388,7 +414,7 @@ export function createAccountService(options: AccountServiceOptions) {
 
   return {
     ...{ signUp, signIn, signInWithGoogle, recover, read, signOut, signOutEverywhere },
-    ...{ choosePicture, changePassword, renewRecoveryCode, connectGoogle, disconnectGoogle, deleteAccount, listPictures },
+    ...{ choosePicture, chooseTitle, changePassword, renewRecoveryCode, connectGoogle, disconnectGoogle, deleteAccount, listPictures },
     findEntrant,
     /** Asked again in the very moment of entering. */
     isDeleted: (accountId: string) => deleted.has(accountId),

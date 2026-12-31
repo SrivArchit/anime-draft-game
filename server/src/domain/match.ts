@@ -134,6 +134,8 @@ export type Match = {
   lookEndsAt: number | null;
   /** The round of a Bid war. Null in every other mode, and once the match is over. */
   round: Round | null;
+  /** Bid war: who had no coins left, and after which round. Both players of a team. Coins never come back. */
+  broke: { playerId: string; round: number }[];
   /** Who plays first, second and so on in the first round, as player Ids. See the mode's orderOfPlay. */
   order: string[];
   /** In seat order. */

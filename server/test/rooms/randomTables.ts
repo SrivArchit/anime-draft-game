@@ -23,6 +23,7 @@ import {
   switchTeamSchema,
   takeCardSchema,
   updateLobbySettingsSchema,
+  xpUpdateSchema,
   type RoomNotice,
   type RoomState,
   type RoundChoice,
@@ -39,11 +40,17 @@ import { createMongoMatchStore } from '../../src/persistence/matchStore.ts';
 import { loadRooms } from '../../src/rooms/loadRooms.ts';
 import { createLuckTable } from '../../src/rooms/luckTable.ts';
 import { createMatchSaver, type MatchStore } from '../../src/rooms/matchSaver.ts';
-import { buildRoomState } from '../../src/rooms/publicView.ts';
+import type { Entrant } from '../../src/accounts/accountService.ts';
+import { buildRoomState, buildXpUpdate } from '../../src/rooms/publicView.ts';
 import type { Room } from '../../src/rooms/room.ts';
 import { createRoomService, type Member, type RoomResult, type RoomService } from '../../src/rooms/roomService.ts';
 import { buildSideState } from '../../src/rooms/sideView.ts';
+import type { XpStore } from '../../src/persistence/xpStore.ts';
+import { addBadges, loadDueMatches } from '../../src/xp/loadXp.ts';
+import { badgeOf } from '../../src/xp/news.ts';
+import { createXpService, type XpService } from '../../src/xp/xpService.ts';
 import { seededRandom } from '../domain/simulateMatch.ts';
+import { makeMemoryAccounts } from '../restart/fileAccounts.ts';
 import { makeFakeClock } from './fakeClock.ts';
 import { makeFakeCollection } from './fakeStores.ts';
 
@@ -237,30 +244,60 @@ type Options = {
   luckStepMs?: number;
   /** Hears of everything that is sent, for a test that compares two runs. */
   onSent?: (to: string, message: unknown) => void;
+  /** Accounts are on, and these names have one. Everyone else is a guest. */
+  accounts?: string[];
 };
 
 export type Tables = Awaited<ReturnType<typeof openTables>>;
 
-export async function openTables({ random, matchRandom, catalogue, attributes = configured, failedSaves = 0, luckStepMs = 20_000, onSent = () => {} }: Options) {
+export async function openTables({ random, matchRandom, catalogue, attributes = configured, failedSaves = 0, luckStepMs = 20_000, onSent = () => {}, accounts }: Options) {
   const tables = new Map<string, Table>();
   /** Every code there ever was, to check at the end that no room is left. */
   const codes = new Set<string>();
   const seen = new Map<string, number>();
   const { collection, documents } = makeFakeCollection();
   const mongoStore = createMongoMatchStore(collection);
+  // With accounts, a chance of its own, so that they never change a match.
+  const xpRandom = seededRandom(2);
+  const mayFail = (chance: RandomInt) => {
+    if (failedSaves > 0 && chance(failedSaves) === 0) throw Object.assign(new Error('down on purpose'), { name: 'MongoNetworkError' });
+  };
   const store: MatchStore = {
     ...mongoStore,
     save: async (record) => {
-      if (failedSaves > 0 && random(failedSaves) === 0) throw Object.assign(new Error('down on purpose'), { name: 'MongoNetworkError' });
+      mayFail(random);
       return mongoStore.save(record);
     },
+  };
+  const memory = makeMemoryAccounts();
+  for (const name of accounts ?? []) {
+    await memory.store.create({ ...{ _id: `a_${name}`, username: name, usernameKey: name.toLowerCase(), password: null, recoveryHash: null, pictureId: null, createdAt: new Date(0) } });
+  }
+  const xpStore: XpStore = {
+    ...memory.xp,
+    async give(key, decide) {
+      mayFail(xpRandom); // nothing was saved
+      const given = await memory.xp.give(key, decide);
+      mayFail(xpRandom); // it was saved, but the answer never came
+      return given;
+    },
+    findDue: async () => [...documents.values()].filter(({ xpDue }) => xpDue === true) as Awaited<ReturnType<XpStore['findDue']>>,
+    async settle(gameId) {
+      mayFail(xpRandom);
+      Object.assign(documents.get(gameId) ?? {}, { xpDue: false });
+    },
+  };
+  /** Someone who is signed in, as a room gets to know them. */
+  const entrantOf = (name: string): Entrant | null => {
+    const account = memory.read().accounts.find(({ username }) => username === name);
+    return account ? { accountId: account._id, username: name, badge: badgeOf(account) } : null;
   };
   let clock = makeFakeClock();
   clock.now = 1_800_000_000_000;
 
   const count = (situation: string) => void seen.set(situation, (seen.get(situation) ?? 0) + 1);
   const viewOf = (room: Room): RoomState => {
-    const state = roomStateSchema.parse(buildRoomState(room, attributes, clock.now));
+    const state = roomStateSchema.parse(buildRoomState(room, attributes, clock.now, accounts !== undefined));
     checkNamesNoHiddenCard(state, catalogue);
     return state;
   };
@@ -303,6 +340,13 @@ export async function openTables({ random, matchRandom, catalogue, attributes = 
     sideChanged(room: Room, playerIds: string[]) {
       for (const playerId of playerIds) onSent(playerId, sideOf(room, playerId));
     },
+    xpChanged(room: Room, playerId: string) {
+      const update = xpUpdateSchema.parse(buildXpUpdate(room, playerId));
+      assert.ok(room.rematch, 'XP never comes before the results');
+      onSent(playerId, update);
+      count(`XP: ${update.status}${update.reason ? `, ${update.reason}` : ''}`);
+      for (const title of update.newTitles) count(`title: ${title}`);
+    },
     reaction: () => {},
     failed: (action: string, error: unknown) => {
       throw new Error(`${action} failed: ${error instanceof Error ? error.stack : error}`);
@@ -320,8 +364,18 @@ export async function openTables({ random, matchRandom, catalogue, attributes = 
     // that it never changes a match.
     const runSoon = (run: () => void) => void own.schedule(run, luckStepMs);
     const luck = createLuckTable({ randomInt: seededRandom(1), sets: 12, maxChoices: 2, runSoon, failed: events.failed });
-    const service = createRoomService({ catalogue, attributes, ...time, randomInt: matchRandom, saver, luck, events });
-    return { saver, service };
+    const xp: XpService | null = accounts
+      ? createXpService({
+          ...{ store: xpStore, ...time, isDatabaseConnected: () => true, isDeleted: () => false },
+          rooms: {
+            tellXp: (gameId, playerId, news) => service.tellXp(gameId, playerId, news),
+            updateBadge: (accountId, badge) => service.updateBadge(accountId, badge),
+            settleXp: (gameId) => service.settleXp(gameId),
+          },
+        })
+      : null;
+    const service: RoomService = createRoomService({ catalogue, attributes, ...time, randomInt: matchRandom, saver, luck, xp, events });
+    return { saver, service, xp };
   }
   let server = startServer(clock.now);
 
@@ -350,7 +404,7 @@ export async function openTables({ random, matchRandom, catalogue, attributes = 
 
   /** Opens a room with one player for each name. */
   function open(names: string[]): Table {
-    const host = server.service.createRoom({ username: names[0] ?? 'Host' });
+    const host = server.service.createRoom({ username: names[0] ?? 'Host' }, entrantOf(names[0] ?? 'Host'));
     assert.ok(host.ok);
     const { room, session } = host;
     const table: Table = { roomCode: room.roomCode, seats: [{ session, isOnline: true }], state: viewOf(room) };
@@ -361,7 +415,7 @@ export async function openTables({ random, matchRandom, catalogue, attributes = 
   }
 
   function join(table: Table, username: string): RoomResult {
-    const guest = server.service.joinRoom({ roomCode: table.roomCode, username });
+    const guest = server.service.joinRoom({ roomCode: table.roomCode, username }, entrantOf(username));
     if (guest.ok) table.seats.push({ session: guest.session, isOnline: true });
     return guest.ok ? { ok: true } : guest;
   }
@@ -421,9 +475,10 @@ export async function openTables({ random, matchRandom, catalogue, attributes = 
   async function restart({ isCrash = false } = {}): Promise<void> {
     for (const table of tables.values()) count(`restart: ${describe(table.state)}`);
     server.service.stop();
+    const stoppingXp = server.xp?.stop();
     if (!isCrash) {
       let isSaved = false;
-      const saving = server.saver.saveAll().then(() => void (isSaved = true));
+      const saving = Promise.all([server.saver.saveAll(), stoppingXp]).then(() => void (isSaved = true));
       while (!isSaved) {
         await settle();
         if (!isSaved) clock.advance(500);
@@ -432,7 +487,11 @@ export async function openTables({ random, matchRandom, catalogue, attributes = 
     }
     await settle();
     server = startServer(clock.now);
-    server.service.restore(await loadRooms({ store, catalogue, now: clock.now }));
+    const savedRooms = await loadRooms({ store, catalogue, now: clock.now });
+    if (accounts) await addBadges(xpStore, savedRooms);
+    const dueMatches = accounts ? await loadDueMatches(xpStore) : [];
+    server.service.restore(savedRooms);
+    for (const match of dueMatches) if (!server.service.hidesResults(match._id)) server.xp?.start(match);
     for (const table of [...tables.values()]) {
       const room = server.service.findRoom(table.roomCode);
       if (!room) tables.delete(table.roomCode); // a lobby, or a match that ended long ago
@@ -447,6 +506,9 @@ export async function openTables({ random, matchRandom, catalogue, attributes = 
   return {
     ...{ tables, codes, seen, documents, count, settle, wait, roomOf, sideOf, open, join, ask, play, cheat, drop, comeBack, leave, restart },
     clock: () => clock,
+    /** What the accounts have, and how many matches still wait to give their XP. */
+    accounts: memory.read,
+    countWaitingXp: () => server.xp?.countWaiting() ?? 0,
     hasRoom: (roomCode: string) => server.service.findRoom(roomCode) !== undefined,
   };
 }

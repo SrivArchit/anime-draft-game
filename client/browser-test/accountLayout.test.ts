@@ -7,7 +7,7 @@ import type { AddressInfo } from 'node:net';
 import { after, afterEach, test } from 'node:test';
 import type { Page } from 'playwright-core';
 import { Server } from 'socket.io';
-import { accountScreens, clientId, refuseRoom, serveAccounts } from './accountScreens.ts';
+import { accountScreens, makeAccountsConfig, refuseRoom, serveAccounts } from './accountScreens.ts';
 import { phoneHost, resize, startChrome, startPage, until } from './browser.ts';
 import { makeConfig, makeShowcase, type Screen } from './madeUpRooms.ts';
 
@@ -33,7 +33,7 @@ async function open(screen: Screen, isTouch = true): Promise<Page> {
   current = screen;
   const { path = '', isOnWifi = false, steps, hasGoogle } = screen.accounts ?? {};
   const window = await openWindow({ isTouch });
-  await window.route('**/api/config', (route) => route.fulfill({ json: { ...makeConfig(10), accounts: { googleClientId: hasGoogle ? clientId : null } } }));
+  await window.route('**/api/config', (route) => route.fulfill({ json: { ...makeConfig(10), accounts: makeAccountsConfig(hasGoogle) } }));
   await window.route('**/api/showcase', (route) => route.fulfill({ json: makeShowcase() }));
   await window.route('https://res.cloudinary.com/**', (route) =>
     route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"/>' }),

@@ -1,12 +1,15 @@
-// A stand-in for the accounts and signIns collections, in memory or in a file. It refuses a
-// second account with one name or one Google ID, as MongoDB's unique indexes do.
+// A stand-in for the accounts, signIns and xpEvents collections, in memory or in a file. It
+// refuses a second account with one name or one Google ID, as MongoDB's unique indexes do.
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deserialize, serialize } from 'node:v8';
 import type { AccountStore, SavedAccount, SavedSignIn } from '../../src/persistence/accountStore.ts';
+import type { XpStore } from '../../src/persistence/xpStore.ts';
+import { progressOf, type XpEvent } from '../../src/xp/awards.ts';
 
-export type AccountData = { accounts: SavedAccount[]; signIns: SavedSignIn[] };
+export type AccountData = { accounts: SavedAccount[]; signIns: SavedSignIn[]; xpEvents: XpEvent[] };
+const nothing = (): AccountData => ({ accounts: [], signIns: [], xpEvents: [] });
 
 /** `removeFromGames` does what the real store does in the games collection. */
 export function makeAccountStore(read: () => AccountData, write: (data: AccountData) => void, removeFromGames: (accountId: string) => void): AccountStore {
@@ -37,6 +40,7 @@ export function makeAccountStore(read: () => AccountData, write: (data: AccountD
       return 'created';
     },
     setPicture: async (id, pictureId) => void change(({ _id }) => _id === id, { pictureId }),
+    setTitle: async (id, title) => change((account) => account._id === id && (title === null || (account.titles ?? []).includes(title)), { title }),
     setPassword: async (id, password) => void change(({ _id }) => _id === id, { password }),
     addPassword: async (id, password, recoveryHash) => change((account) => account._id === id && account.password === null, { password, recoveryHash }),
     setRecoveryHash: async (id, recoveryHash) => void change(({ _id }) => _id === id, { recoveryHash }),
@@ -57,8 +61,12 @@ export function makeAccountStore(read: () => AccountData, write: (data: AccountD
     },
     async remove(id) {
       removeFromGames(id);
-      const { accounts, signIns } = read();
-      write({ accounts: accounts.filter(({ _id }) => _id !== id), signIns: signIns.filter(({ accountId }) => accountId !== id) });
+      const { accounts, signIns, xpEvents } = read();
+      write({
+        accounts: accounts.filter(({ _id }) => _id !== id),
+        signIns: signIns.filter(({ accountId }) => accountId !== id),
+        xpEvents: xpEvents.filter(({ accountId }) => accountId !== id).map((event) => ({ ...event, opponentIds: event.opponentIds.filter((other) => other !== id) })),
+      });
     },
     findSignIn: async (hash) => structuredClone(read().signIns.find(({ _id }) => _id === hash) ?? null),
     addSignIn: async (signIn) => changeSignIns((all) => [...all, signIn]),
@@ -68,24 +76,50 @@ export function makeAccountStore(read: () => AccountData, write: (data: AccountD
   };
 }
 
+/** What the real store does in one transaction happens here with no await inside, so it is one step too. `games` is the part in that collection. */
+export function makeXpStore(read: () => AccountData, write: (data: AccountData) => void, games: Pick<XpStore, 'findDue' | 'settle'>): XpStore {
+  return {
+    ...games,
+    async give({ eventId, accountId, day }, decide) {
+      const data = read();
+      const account = data.accounts.find(({ _id }) => _id === accountId);
+      if (!account) return null;
+      const known = data.xpEvents.find(({ _id }) => _id === eventId);
+      if (known) return structuredClone({ event: known, account });
+      const today = data.xpEvents.filter((event) => event.accountId === accountId && event.day === day);
+      const { progress, event } = decide(progressOf(structuredClone(account)), structuredClone(today));
+      const changed = { ...account, ...structuredClone(progress) };
+      write({ ...data, accounts: data.accounts.map((other) => (other === account ? changed : other)), xpEvents: [...data.xpEvents, structuredClone(event)] });
+      return structuredClone({ event, account: changed });
+    },
+    findAccounts: async (ids) => structuredClone(read().accounts.filter(({ _id }) => ids.includes(_id))),
+    findEvents: async (ids) => structuredClone(read().xpEvents.filter(({ _id }) => ids.includes(_id))),
+  };
+}
+
 /** In memory, and what is in it, to look at. */
 export function makeMemoryAccounts(removeFromGames: (accountId: string) => void = () => {}) {
-  let data: AccountData = { accounts: [], signIns: [] };
-  return { store: makeAccountStore(() => data, (next) => void (data = next), removeFromGames), read: () => data };
+  let data = nothing();
+  const write = (next: AccountData) => void (data = next);
+  const read = () => data;
+  const settled: string[] = [];
+  const xp = makeXpStore(read, write, { findDue: async () => [], settle: async (gameId) => void settled.push(gameId) });
+  return { store: makeAccountStore(read, write, removeFromGames), xp, read, settled };
 }
 
 const fileOf = (folder: string) => join(folder, 'accounts.data');
 
 /** What is in the file, also from another process. */
 export const readAccounts = (folder: string): AccountData =>
-  existsSync(fileOf(folder)) ? (deserialize(readFileSync(fileOf(folder))) as AccountData) : { accounts: [], signIns: [] };
+  existsSync(fileOf(folder)) ? (deserialize(readFileSync(fileOf(folder))) as AccountData) : nothing();
 
 /** Survives when the server process is killed. */
-export function makeFileAccounts(folder: string, removeFromGames: (accountId: string) => void): AccountStore {
+export function makeFileAccounts(folder: string, removeFromGames: (accountId: string) => void, games: Pick<XpStore, 'findDue' | 'settle'>): { accounts: AccountStore; xp: XpStore } {
   const write = (data: AccountData) => {
     mkdirSync(folder, { recursive: true });
     writeFileSync(`${fileOf(folder)}.part`, serialize(data));
     renameSync(`${fileOf(folder)}.part`, fileOf(folder));
   };
-  return makeAccountStore(() => readAccounts(folder), write, removeFromGames);
+  const read = () => readAccounts(folder);
+  return { accounts: makeAccountStore(read, write, removeFromGames), xp: makeXpStore(read, write, games) };
 }

@@ -149,6 +149,29 @@ function playUntil(match: Match, number: number): void {
   }
 }
 
+test('the match remembers who ran out of coins, once, with the round and the whole team', () => {
+  const match = start(4);
+  bid(match, 'a', 60);
+  bid(match, 'c', 100); // more than a's, so c pays
+  assert.deepEqual(match.broke, [{ playerId: 'c', round: 1 }, { playerId: 'd', round: 1 }]);
+  pick(match, 'c', 'open');
+  place(match, 'a', 'iq');
+  place(match, 'c', 'iq');
+  bid(match, 'b', 99);
+  assert.equal(match.broke.length, 2, 'one coin left is not nothing');
+  pick(match, 'b', 'open');
+  place(match, 'b', 'speed');
+  place(match, 'd', 'speed');
+  bid(match, 'a', 1);
+  assert.deepEqual(match.broke.slice(2), [{ playerId: 'a', round: 3 }, { playerId: 'b', round: 3 }]);
+
+  // Equal bids of 0 cost nothing, so nobody runs out by them.
+  const quiet = start();
+  bid(quiet, 'a', 0);
+  bid(quiet, 'b', 0);
+  assert.deepEqual(quiet.broke, []);
+});
+
 test('in the last round the server places both cards after a short look, and the match ends', () => {
   const match = start();
   playUntil(match, 3);

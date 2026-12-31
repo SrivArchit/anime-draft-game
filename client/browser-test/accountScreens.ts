@@ -1,8 +1,9 @@
 // Every screen about accounts, for the pictures and the layout checks. Nobody here is in a
 // room, so each screen has steps instead: what a player clicks to get there.
 
-import { accountReplySchema, picturesReplySchema, type Account, type AccountErrorCode, type AccountPicture, type ErrorCode } from '@anime-draft/shared';
+import { accountReplySchema, picturesReplySchema, type Account, type AccountErrorCode, type AccountPicture, type ErrorCode, type PublicConfig } from '@anime-draft/shared';
 import type { BrowserContext, Page } from 'playwright-core';
+import { ranks, titles } from '../../server/src/config/game.ts';
 import { button, heading, until } from './browser.ts';
 import { roomCode, type Screen } from './madeUpRooms.ts';
 
@@ -44,12 +45,36 @@ const pictures = ['Attack on Titan', 'Bleach', 'Dragon Ball', 'Hunter x Hunter',
   Array.from({ length: row === 4 ? 3 : 24 }, (_, index) => madeUpPicture(`${anime} character ${index + 1}`, anime, row * 24 + index)),
 );
 
-const signedIn: Account = { username: 'Archit', picture: pictures[30]!, hasPassword: true, hasGoogle: false };
-/** The widest name that can happen, and no picture yet. */
-const longName: Account = { ...signedIn, username: 'WWWWWWWWWWWWWWWW', picture: null };
+const signedIn: Account = {
+  ...{ username: 'Archit', picture: pictures[30]!, hasPassword: true, hasGoogle: false },
+  level: { level: 7, rank: 'challenger', xp: 1_230, from: 1_050, to: 1_400 },
+  title: 'by-a-hair',
+  titles: ['no-mercy', 'by-a-hair'],
+  record: [
+    { mode: 'normal', matches: 21, wins: 9 },
+    { mode: 'team-duel', matches: 8, wins: 5 },
+    { mode: 'mega-draft', matches: 3, wins: 1 },
+    { mode: 'bid-war', matches: 0, wins: 0 },
+  ],
+};
+/** The widest name that can happen, on an account without a picture or a finished match. */
+const longName: Account = {
+  ...{ ...signedIn, username: 'WWWWWWWWWWWWWWWW', picture: null },
+  level: { level: 1, rank: 'rookie', xp: 0, from: 0, to: 50 },
+  title: null,
+  titles: [],
+  record: signedIn.record.map(({ mode }) => ({ mode, matches: 0, wins: 0 })),
+};
 const recoveryCode = 'WWMQQ8ABWMXYZ9CD';
 
-export const clientId = 'made-up.apps.googleusercontent.com';
+const clientId = 'made-up.apps.googleusercontent.com';
+
+/** The part of /api/config about accounts, with the server's own ranks and titles. */
+export const makeAccountsConfig = (hasGoogle = false): PublicConfig['accounts'] => ({
+  googleClientId: hasGoogle ? clientId : null,
+  ranks: ranks.map(({ key, name }) => ({ key, name })),
+  titles: titles.map(({ key, name, how }) => ({ key, name, how })),
+});
 
 /** Plays the server for /api/account, by the screen that is open. */
 export async function serveAccounts(window: BrowserContext, read: () => AccountsOnScreen | undefined): Promise<void> {
