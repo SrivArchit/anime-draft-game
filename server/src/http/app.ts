@@ -32,6 +32,8 @@ type AppOptions = {
   accounts?: AccountsOnPage | null;
   /** The folder with the built page. Without one, or while it is empty, the server has only /api. */
   pageFolder?: string | null;
+  /** The site's own address, for the picture of a shared link. */
+  siteAddress?: string | null;
   /** Counts the requests to the three addresses below, for each address they come from. Missing means no limit. */
   requests?: { limiter: AddressLimiter; trustedProxies: BlockList | null } | null;
   /** Only tests pass this. */
@@ -52,7 +54,7 @@ export type GoogleButton = { clientId: string; addresses: string[] };
 /** More than the landing page or the lobby shows at once, so that they have others to change to. */
 const showcaseSize = 12;
 
-export function createApp({ catalogue, isDatabaseConnected, accounts = null, pageFolder = null, requests = null, randomInt = cryptoRandomInt }: AppOptions) {
+export function createApp({ catalogue, isDatabaseConnected, accounts = null, pageFolder = null, siteAddress = null, requests = null, randomInt = cryptoRandomInt }: AppOptions) {
   const app = express();
   app.disable('x-powered-by');
 
@@ -149,7 +151,7 @@ export function createApp({ catalogue, isDatabaseConnected, accounts = null, pag
     response.status(404).json({ error: { code: 'NOT_FOUND', message: 'There is no such endpoint.' } });
   });
 
-  const page = pageFolder && createPageRouter(pageFolder);
+  const page = pageFolder && createPageRouter(pageFolder, siteAddress);
   if (page) app.use(page);
 
   const handleError: ErrorRequestHandler = (error, _request, response, _next) => {

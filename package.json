@@ -17,6 +17,7 @@
     "test": "npm test -w server && npm test -w client",
     "test:browser": "npm run test:browser -w client",
     "screens": "npm run screens -w client --",
+    "pictures:link": "npm run pictures:link -w client",
     "fonts:kanji": "npm run fonts:kanji -w client",
     "typecheck": "npm run typecheck --workspaces",
     "build": "npm run build -w client",

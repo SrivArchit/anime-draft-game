@@ -78,6 +78,13 @@ const googleAddresses = z
   .transform((text) => text.split(',').map((part) => part.trim().replace(/\/$/, '').toLowerCase()).filter(Boolean))
   .refine((list) => list.every(isPageAddress), 'must be addresses separated by commas, such as http://localhost:5173, https://game.example.com');
 
+// Such as "https://game.example.com". Links shared in WhatsApp need it for their picture.
+const siteAddress = z
+  .string()
+  .optional()
+  .transform((text) => text?.replace(/\/$/, '').toLowerCase() ?? null)
+  .refine((text) => text === null || (text.startsWith('https://') && isPageAddress(text)), "must be the site's address, such as https://game.example.com");
+
 function isPageAddress(text: string): boolean {
   return /^https?:\/\//.test(text) && URL.canParse(text) && new URL(text).origin === text;
 }
@@ -89,6 +96,8 @@ export const readCloudinaryUrl = () => read('CLOUDINARY_URL', cloudinaryUrl);
 export const readHost = () => read('HOST', host);
 export const readPort = () => read('PORT', port);
 export const readStatusLine = () => read('STATUS_LINE', statusLine) === 'on';
+/** Returns null if the setting is not there. */
+export const readSiteAddress = () => read('SITE_ADDRESS', siteAddress);
 export const readHandover = () => read('HANDOVER', handover) === 'on';
 export const readAccounts = () => read('ACCOUNTS', accounts);
 /** Null without a client ID. The page then has no Google button. */

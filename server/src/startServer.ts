@@ -68,6 +68,8 @@ type Options = {
   hasStatusLine?: boolean;
   /** The folder with the built page, client/dist. Without a build, players get the page from Vite. */
   pageFolder?: string | null;
+  /** The site's own address, for the picture of a shared link. */
+  siteAddress?: string | null;
   /** Only when .env says HANDOVER=on. `end` ends the process of a server that has no rooms and no successor. */
   handover?: { end: () => void; times?: HandoverTimes } | null;
   // Only tests pass these two.
@@ -75,7 +77,7 @@ type Options = {
   limits?: Limits;
 };
 
-export async function startServer({ host, port, database, attributes, trustedProxies, accounts = null, hasStatusLine = false, pageFolder = null, handover: handoverOptions = null, retryMs = startup.retryMs, limits = configuredLimits }: Options) {
+export async function startServer({ host, port, database, attributes, trustedProxies, accounts = null, hasStatusLine = false, pageFolder = null, siteAddress = null, handover: handoverOptions = null, retryMs = startup.retryMs, limits = configuredLimits }: Options) {
   // The port stays closed until the matches are loaded. Until then pages can't
   // connect, so they keep trying. If they could, the server would not know their
   // room, and the session_ended it sends would make them delete their session.
@@ -117,7 +119,7 @@ export async function startServer({ host, port, database, attributes, trustedPro
     });
   const onPage = service && daily && accounts && { service, daily, trustedProxies, google: accounts.google };
   const limiter = createAddressLimiter(limits.requestsPerAddress, Date.now);
-  const httpServer = createServer(createApp({ catalogue, isDatabaseConnected: database.isConnected, accounts: onPage, pageFolder, requests: { limiter, trustedProxies } }));
+  const httpServer = createServer(createApp({ catalogue, isDatabaseConnected: database.isConnected, accounts: onPage, pageFolder, siteAddress, requests: { limiter, trustedProxies } }));
   const saver = createMatchSaver({ store: handover ? handover.guard(database.store) : database.store, now: Date.now, schedule: scheduleWithTimeout });
   const { io, rooms, stopPlaying } = createSocketServer(httpServer, { catalogue, saver, flags: database.flags, accounts: service, xp, attributes, trustedProxies, requests: limiter, limits });
   rooms.restore(savedRooms);

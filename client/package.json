@@ -10,6 +10,7 @@
     "test:browser": "node --test --test-concurrency=4 \"browser-test/**/*.test.ts\"",
     "fonts:kanji": "node scripts/build-kanji-font.ts",
     "screens": "node browser-test/screens.ts",
+    "pictures:link": "node browser-test/linkPictures.ts",
     "build": "vite build",
     "typecheck": "tsc -p ."
   },

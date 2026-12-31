@@ -23,7 +23,7 @@ const contentSecurityPolicy = [
   `style-src 'self' 'unsafe-inline' ${google}/style`,
   `frame-src ${google}/`,
   `connect-src 'self' ${google}/`,
-  "img-src 'self' https: data:",
+  "img-src 'self' https:",
   "font-src 'self' data:", // the build puts the smallest fonts into the style sheet
   "object-src 'none'",
   "base-uri 'none'",
@@ -36,15 +36,20 @@ type PageFile = {
   name: string;
   /** The compressed copies that the build made, by their name in Accept-Encoding. */
   copies: { br?: string; gzip?: string };
-  /** For a sound. Its address ends in ?v= and this, so a new file has a new address. */
+  /** For a sound and the link preview. Its address ends in ?v= and this, so a new file has a new address. */
   version: string | null;
 };
 
-/** Null when there is no built page, as with npm run dev on a fresh copy. */
-export function createPageRouter(folder: string): Router | null {
+const previewPicture = 'link-preview.jpg';
+
+/**
+ * Null when there is no built page, as with npm run dev on a fresh copy. `siteAddress` is the
+ * site's own, such as https://game.example.com. Without it, shared links show no picture.
+ */
+export function createPageRouter(folder: string, siteAddress: string | null = null): Router | null {
   if (!existsSync(join(folder, 'index.html'))) return null;
-  const indexPage = readFileSync(join(folder, 'index.html'), 'utf8');
   const files = listFiles(folder);
+  const indexPage = addPreview(readFileSync(join(folder, 'index.html'), 'utf8'), siteAddress, files.get(`/${previewPicture}`)?.version ?? null);
   const router = Router();
 
   router.use((request, response, next) => {
@@ -78,6 +83,25 @@ export function createPageRouter(folder: string): Router | null {
   });
 
   return router;
+}
+
+/**
+ * WhatsApp and others read this from the page's first text and run none of its code, and they
+ * need the picture's full address. There is no og:url: some apps would open that instead of
+ * the link, and a room's link would lead to the start page.
+ */
+function addPreview(page: string, siteAddress: string | null, version: string | null): string {
+  if (siteAddress === null || version === null) return page;
+  const tags = [
+    ['property="og:image"', `${siteAddress}/${previewPicture}?v=${version}`],
+    ['property="og:image:type"', 'image/jpeg'],
+    ['property="og:image:width"', '1200'],
+    ['property="og:image:height"', '630'],
+    ['property="og:image:alt"', 'Card backs in front of a purple moon over the sea'],
+    ['name="twitter:card"', 'summary_large_image'],
+  ].map(([name, content]) => `<meta ${name} content="${content}" />`);
+  // A function, because a $ in a plain replacement text would mean something.
+  return page.replace('</head>', () => `  ${tags.join('\n    ')}\n  </head>`);
 }
 
 function sendFile(folder: string, { name, copies, version }: PageFile, request: Request, response: Response): void {
@@ -114,8 +138,8 @@ function listFiles(folder: string): Map<string, PageFile> {
     const isCopy = /\.(br|gz)$/.test(name) && names.has(name.replace(/\.(br|gz)$/, ''));
     if (isCopy || name === 'index.html') continue;
     const copies = { ...(names.has(`${name}.br`) ? { br: `${name}.br` } : {}), ...(names.has(`${name}.gz`) ? { gzip: `${name}.gz` } : {}) };
-    // As in client/vite.config.ts. Checked here, because during an update a new page can ask an old server.
-    const version = name.startsWith('sounds/') ? createHash('sha256').update(readFileSync(join(folder, name))).digest('hex').slice(0, 10) : null;
+    // For sounds as in client/vite.config.ts. Checked here, because during an update a new page can ask an old server.
+    const version = name.startsWith('sounds/') || name === previewPicture ? createHash('sha256').update(readFileSync(join(folder, name))).digest('hex').slice(0, 10) : null;
     files.set(`/${name}`, { name, copies, version });
   }
   return files;

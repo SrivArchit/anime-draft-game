@@ -1656,6 +1656,7 @@ Showing:
 - **Start it with** `node server/src/index.ts`, not through npm. npm keeps the stop signal (SIGTERM) for itself, so the server would be cut off without saving its matches. `npm start` is only for trying it at home.
 - **What browsers keep:** never `index.html`, because after an update it names other files. For a year everything with a fingerprint in its address: the scripts, the styles, the fonts and the sounds.
 - **Compression** happens once, in the build: a Brotli and a gzip copy beside each script and style sheet. The page's code is 1.2 MB, or about 275 kB with Brotli.
+- **A shared link** shows a title, one line and a picture of 1200 x 630, `client/public/link-preview.jpg`. Apps need the picture's full address, so the server adds it to the page from `SITE_ADDRESS`. A room's link shows the same and never its code. `npm run pictures:link` makes the picture and the tab's icon again, from the game's own sky, moon and card back.
 - **Security headers** come with the page: scripts only from our own address and Google's button, connections only to those two, pictures from any https address, and no other site may show the game in a frame. `Cross-Origin-Opener-Policy` is `same-origin-allow-popups`, because Google's window has to answer the page. They are in `server/src/http/page.ts`.
 - Accounts need https, and a host that passes on the `Host` header as the browser sent it. Otherwise the server thinks that every page is a stranger's and refuses sign-ins and connections.
 - The live site's own settings then also need `ATTRIBUTE_WEIGHTS`, `ACCOUNTS`, `GOOGLE_CLIENT_ID` and `GOOGLE_ADDRESSES`. `.env.example` explains each.
@@ -1714,6 +1715,7 @@ The `shared` folder is the reason for using one repository. Both apps import the
 | `ACCOUNTS` | Optional. `on` turns accounts on |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_ADDRESSES` | Optional. For the "Sign in with Google" button |
 | `HANDOVER` | Optional. `on` is for a host that starts the new server before it stops the old one |
+| `SITE_ADDRESS` | Optional. The site's own address, for the picture of a shared link |
 | `STATUS_LINE` | Optional. `on` prints one line a minute about the server. `npm run dev:phone` sets it |
 
 The page and the server share one address during development, so no cross-site setting is needed. Tests use Node's built-in test runner, and the server runs TypeScript directly on Node 22, so neither needs an extra tool.

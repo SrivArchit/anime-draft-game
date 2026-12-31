@@ -182,6 +182,12 @@ When the connection is lost, the shadow stays where it was, because the page can
 
 `client/src/scene/moon.ts` says where the moon stands on every page.
 
+## Outside the page
+
+- **The tab's icon** is a card back seen from close up: the dark card with its line, and the moon in its two shades.
+- **The preview of a shared link** (1200 x 630) is the start page's sky with a hand of card backs in front of the moon, the name of the game and one line. Everything stands in the middle square, because some apps cut the rest away.
+- Neither shows a character. `npm run pictures:link` draws both from the game's own colours and sky.
+
 ## Real, not filled in
 
 - Show real characters, players and results. No invented statistics, player counts or reviews.

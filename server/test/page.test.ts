@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -16,19 +16,20 @@ const soundVersion = createHash('sha256').update(sound).digest('hex').slice(0, 1
 type Answer = { status: number; headers: IncomingHttpHeaders; body: Buffer };
 
 /** Asks for exactly this path. fetch() would tidy up the dots in it first. */
-async function startPage(t: TestContext, isBuilt = true) {
+async function startPage(t: TestContext, isBuilt = true, siteAddress: string | null = null, page = '<title>The page</title>') {
   const outside = mkdtempSync(join(tmpdir(), 'anime-draft-page-'));
   const folder = join(outside, 'dist');
   for (const part of ['assets', 'sounds']) mkdirSync(join(folder, part), { recursive: true });
   writeFileSync(join(outside, '.env'), 'SECRET=1');
-  if (isBuilt) writeFileSync(join(folder, 'index.html'), '<title>The page</title>');
+  if (isBuilt) writeFileSync(join(folder, 'index.html'), page);
+  writeFileSync(join(folder, 'link-preview.jpg'), 'a picture');
   writeFileSync(join(folder, 'assets/index-abc.js'), script);
   writeFileSync(join(folder, 'assets/index-abc.js.br'), brotliCompressSync(script));
   writeFileSync(join(folder, 'assets/index-abc.js.gz'), gzipSync(script));
   writeFileSync(join(folder, 'assets/font.woff2'), 'a font');
   writeFileSync(join(folder, 'sounds/pick.mp3'), sound);
   const catalogue = { characters: [], categories: [] };
-  const server = createServer(createApp({ catalogue, isDatabaseConnected: () => true, pageFolder: folder }));
+  const server = createServer(createApp({ catalogue, isDatabaseConnected: () => true, pageFolder: folder, siteAddress }));
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => {
     server.close();
@@ -103,11 +104,45 @@ test('the page comes with its security headers, also a missing one', async (t) =
     assert.equal(policy['frame-src'], 'https://accounts.google.com/gsi/');
     assert.equal(policy['connect-src'], "'self' https://accounts.google.com/gsi/");
     assert.equal(policy['frame-ancestors'], "'none'");
+    assert.equal(policy['img-src'], "'self' https:");
     assert.equal(headers['cross-origin-opener-policy'], 'same-origin-allow-popups');
     assert.equal(headers['referrer-policy'], 'strict-origin-when-cross-origin');
     assert.equal(headers['x-content-type-options'], 'nosniff');
   }
   assert.equal((await ask('/', { host: 'localhost:4000' })).headers['referrer-policy'], 'no-referrer-when-downgrade');
+});
+
+test('a shared link gets its picture with the full address, and only when the site has one', async (t) => {
+  const page = '<html><head><title>The page</title></head><body></body></html>';
+  const ask = await startPage(t, true, 'https://game.example', page);
+  const tag = (text: string) => /property="og:image" content="([^"]+)"/.exec(text)?.[1] ?? '';
+  // The picture is the same for every page. A room's code is not repeated in it.
+  for (const path of ['/', '/room/K7MPQ2']) {
+    const text = (await ask(path)).body.toString();
+    assert.match(tag(text), /^https:\/\/game\.example\/link-preview\.jpg\?v=[0-9a-f]{10}$/);
+    assert.ok(!text.includes('K7MPQ2') && !text.includes('og:url'), 'an app may open og:url instead of the link');
+    assert.match(text, /<\/head><body>/);
+  }
+  const { pathname, search } = new URL(tag((await ask('/')).body.toString()));
+  const { status, headers } = await ask(pathname + search);
+  assert.deepEqual([status, headers['content-type']], [200, 'image/jpeg']);
+  assert.match(headers['cache-control'] ?? '', /immutable/);
+
+  const without = await startPage(t, true, null, page);
+  assert.equal((await without('/')).body.toString(), page);
+});
+
+test('the real preview is small enough for WhatsApp, and the page names its icons', () => {
+  const client = new URL('../../client/', import.meta.url);
+  const picture = readFileSync(new URL('public/link-preview.jpg', client));
+  assert.ok(picture.length < 300_000, `${picture.length} bytes`);
+  // A JPEG says its own size: after the mark FF C0 come 3 bytes, then the height and the width.
+  const start = picture.indexOf(Buffer.from([0xff, 0xc0]));
+  assert.deepEqual([picture.readUInt16BE(start + 7), picture.readUInt16BE(start + 5)], [1200, 630]);
+  const page = readFileSync(new URL('index.html', client), 'utf8');
+  for (const [, name = ''] of page.matchAll(/href="\/(icon[^"]*)"/g)) assert.ok(readFileSync(new URL(`public/${name}`, client)).length > 0);
+  assert.match(page, /og:title/);
+  assert.match(page, /og:description/);
 });
 
 test('without a build there is only /api, as with npm run dev', async (t) => {

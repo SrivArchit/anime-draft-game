@@ -36,7 +36,7 @@ test('the real server never imports anything from the tests', () => {
 test('the real server has no setting that chooses its database or its limits', () => {
   const settings = source.flatMap(({ text }) => [...text.matchAll(/\bread\('([A-Z_]+)'/g)].map(([, name]) => name));
   // STATUS_LINE only prints a line a minute. It changes nothing in the game.
-  assert.deepEqual(settings.sort(), ['ACCOUNTS', 'ATTRIBUTE_WEIGHTS', 'CLOUDINARY_URL', 'GOOGLE_ADDRESSES', 'GOOGLE_CLIENT_ID', 'HANDOVER', 'HOST', 'MONGODB_URI', 'PORT', 'STATUS_LINE', 'TRUSTED_PROXY']);
+  assert.deepEqual(settings.sort(), ['ACCOUNTS', 'ATTRIBUTE_WEIGHTS', 'CLOUDINARY_URL', 'GOOGLE_ADDRESSES', 'GOOGLE_CLIENT_ID', 'HANDOVER', 'HOST', 'MONGODB_URI', 'PORT', 'SITE_ADDRESS', 'STATUS_LINE', 'TRUSTED_PROXY']);
 
   const readers = source.filter(({ text }) => /process\.(env|argv)/.test(text)).map(({ name }) => name);
   assert.deepEqual(readers, ['src/config/env.ts'], 'only this file may read settings');
