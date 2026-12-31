@@ -4,7 +4,7 @@ Approved on 31 December 2026. It has three parts, each on its own branch from `m
 
 | Part | Branch | State |
 | --- | --- | --- |
-| 1. Accounts | `accounts` | Being built |
+| 1. Accounts | `accounts` | Built on 31 December 2026, not merged yet. How it works is in `docs/game-rules.md`, under "Accounts" |
 | 2. XP, ranks and titles | `xp` | Not started. Show the files first and wait for the go |
 | 3. Daily questions | `daily` | Not started. Show the files first and wait for the go |
 

@@ -2,7 +2,7 @@
 
 A real-time multiplayer game where 2 to 4 players draft single attributes from random anime characters.
 
-**Status:** you can play whole matches in all four modes, on phones and on computers. It isn't on a public host yet. What to do before that is in `docs/going-online.md`.
+**Status:** you can play whole matches in all four modes, on phones and on computers, as a guest or with an account. It isn't on a public host yet. What to do before that is in `docs/going-online.md`.
 
 ## Set up
 
@@ -63,6 +63,40 @@ While `npm run dev:phone` runs, the server prints one line a minute, so you can 
 
 `npm run dev:phone` also hides the "ECONNREFUSED" and "ECONNRESET" lines. They only meant that a page asked for the game server while it was starting or restarting, which is harmless.
 
+## Turn on accounts
+
+Players can sign in with a username and a password, or with Google, and get a profile page. Nobody has to: a name and a room code are still enough to play. Accounts are off until you turn them on, and then the game works as if there were none.
+
+1. Add this line to `.env`: `ACCOUNTS=on`
+2. Restart the server. It says "Accounts are on, without Google."
+3. On the start page, choose **Sign in** and then **Create an account**. Save the recovery code it shows. It is the only way back in for someone who forgets the password, because the game asks for no email.
+
+| Where the page is open | Username and password | Google |
+| --- | --- | --- |
+| `http://localhost:5173` | Yes | Yes, once it is set up |
+| A `https://….trycloudflare.com` link | Yes. Every new link is a new address for the browser, so players sign in again | No, because the link changes every time |
+| `http://192.168.…`, on the same Wi-Fi | No, because others on the network could read the password. Everyone there plays as a guest | No |
+
+**A friend lost the password and the recovery code?** Run `npm run accounts:recovery -- NAME` and send them the code it prints. Be sure that it's really them: whoever has the code can take over the account.
+
+### The Google button
+
+It needs a client ID from Google, which is free. It isn't a secret, and the game needs no secret from Google. In the [Google Cloud console](https://console.cloud.google.com/auth/clients):
+
+1. Create a project, or choose one.
+2. If Google asks you to set up the project's sign-in first, enter the game's name and your email address, and choose **External**.
+3. On **Clients**, choose **Create client**, and as the application type **Web application**.
+4. Under **Authorized JavaScript origins**, add both `http://localhost` and `http://localhost:5173`. Leave the redirect addresses empty.
+5. Choose **Create** and copy the client ID. It ends in `.apps.googleusercontent.com`.
+6. Add two lines to `.env`, with your own ID in the first, and restart the server:
+
+   ```
+   GOOGLE_CLIENT_ID=1234-abcd.apps.googleusercontent.com
+   GOOGLE_ADDRESSES=http://localhost:5173
+   ```
+
+A new client can take a few minutes, or sometimes hours, before it works. The button shows only on the addresses in `GOOGLE_ADDRESSES`. The game keeps only Google's account ID: no email, no real name and no photo.
+
 ## Your character sheet
 
 1. In Google Sheets, choose File > Download > Comma Separated Values.
@@ -99,6 +133,7 @@ Columns: `Id`, `Anime Name`, `Name`, `Title`, `Strength`, `Speed`, `Durability`,
 | `npm run characters:import` | Uploads images and saves your sheet |
 | `npm run characters:sample` | Loads the sample characters |
 | `npm run characters:restore -- <file>` | Puts back a character backup from `server/data/backups/` |
+| `npm run accounts:recovery -- NAME` | Makes a new recovery code for a player who lost theirs |
 
 ## Folders
 
@@ -107,11 +142,12 @@ Columns: `Id`, `Anime Name`, `Name`, `Title`, `Strength`, `Speed`, `Durability`,
 | `shared/` | Definitions that the server and the page must agree on |
 | `server/src/config/` | Settings, and the one list of attributes |
 | `server/src/persistence/` | MongoDB connection, character model and loading |
-| `server/src/http/` | `/api/health`, `/api/config` and `/api/showcase` |
+| `server/src/http/` | `/api/health`, `/api/config`, `/api/showcase` and `/api/account` |
+| `server/src/accounts/` | Accounts: passwords, the cookie, Google and who may ask |
 | `server/src/domain/` | Game rules |
 | `server/src/rooms/` | Live matches and their timers |
 | `server/src/sockets/` | Socket.IO setup |
-| `server/scripts/` | Character import |
+| `server/scripts/` | Character import, and new recovery codes |
 | `client/src/` | The React page |
 | `client/fonts/` | The full display font, which the kanji font is made from. Players never download it |
 

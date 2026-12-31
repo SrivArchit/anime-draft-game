@@ -1,6 +1,6 @@
 # Anime Attribute Drafting Game: Phase 2 technical design
 
-Last updated 25 December 2026.
+Last updated 31 December 2026.
 
 The game runs on one Node.js server that holds every live match in memory, decides every rule, and saves each match to MongoDB after every turn. Clients send requests and draw what the server sends back.
 
@@ -82,8 +82,8 @@ The game rules are plain functions with no sockets, database or clock inside the
 
 ### Frontend
 
-- **Routes:** `/` for landing, create and join, and `/room/:code` for everything else. The room page shows the lobby, draft or results based on `status`.
-- **State:** one room store in `client/src/room/` holds the latest `room_state`, the session and the connection status. No Redux is needed. Pages and components use only `useRoom.ts` from that folder, so their look can change without touching the connection. A test checks this.
+- **Routes:** `/` for landing, create and join, `/profile` for a signed-in player's own account, and `/room/:code` for everything else. The room page shows the lobby, draft or results based on `status`.
+- **State:** one room store in `client/src/room/` holds the latest `room_state`, the session and the connection status. No Redux is needed. Pages and components use only `useRoom.ts` from that folder, so their look can change without touching the connection. `client/src/account/` holds who is signed in the same way, and they use only `useAccount.ts` from it. A test checks both.
 - **Addresses:** the store's data decides which page shows, not the address. An invite link only fills in the room code. A tab that is already in a room stays there, and the page offers to leave it for the other one.
 - **Rules:** none. The server sends the list of available attributes, so the client never works it out.
 - **Countdown:** starts from the `remainingMs` in each update and is only a display. When it shows 0, the pick buttons stay active until the next `room_state` arrives, because the server still accepts picks during the hidden 1.5-second buffer.
@@ -585,9 +585,58 @@ Three details are easy to miss:
 - **Fresh credentials:** pass `auth` as a function. Socket.IO then reads the saved token again on every reconnect.
 - **Version reset:** the client ignores older `room_state` versions, but must accept the first one after every connect. A restarted server may be one version behind.
 
+## Accounts
+
+Players can sign in, but never have to: a name and a room code are enough to play. Accounts are on only with `ACCOUNTS=on` in `.env`. Missing or anything else means off, and then the game works exactly as it did before, message for message: no cookie, no `/api/account`, and nothing in `/api/config` or on the page that mentions them. The whole plan, with the two parts that come later, is in `docs/accounts-plan.md`.
+
+An account has a username with a password, or Google, or both. The two are joined only on the profile page while signed in, never automatically, not even when the names are the same.
+
+### Usernames, passwords and the recovery code
+
+- **Username:** the same rules as a player's name, and no two accounts share one, compared in the simplified form. It can't be changed. Sign-up has to say when a name is taken, so that is the one place that tells which names exist. Such an answer counts towards the limits, so nobody can go through a long list.
+- **Password:** 8 to 128 characters, and spaces count. Refused as too easy to guess: very common ones, also with only digits or signs behind them, the player's own name, and one or two characters repeated.
+- **How it is saved:** Node's own scrypt with OWASP's setting for 32 MB (N = 2^15, r = 8, p = 3) and 16 random bytes of salt for each account. The setting is saved with it, so it can be made stronger later.
+- **The line:** one check takes about half a second of one processor core. So two run at once and ten more wait. After that the answer is "Try again in a moment". Node works them out beside the game, not in between, so a flood of sign-ins can't slow down running matches.
+- **Recovery code:** 16 letters and digits, such as `K7MP-Q2AB-W4XY-Z9CD`, shown once at sign-up. Only its SHA-256 hash is saved. It works once: it sets a new password, signs out every device and gives a new code. An account made with Google gets its code with its first password. `npm run accounts:recovery -- NAME` makes a new one for a friend who lost both.
+- **No hints:** a wrong name and a wrong password get the same answer after the same time, and so do a wrong name and a wrong code.
+- **A new password** signs out every other device.
+
+### Staying signed in
+
+- **The cookie** holds 32 random bytes and nothing else. The database has only their SHA-256 hash. `HttpOnly`: no script on the page can read it. `SameSite=Lax`: requests from other websites go without it. Over https it is also `Secure` and called `__Host-anime-draft`, which no other address can set. Browsers accept that only over https, so at `localhost` it is called `anime-draft-local`.
+- **How long:** 30 days after the last visit. A visit makes it longer at most once a day, so not every visit writes to the database.
+- **The game's connection** reads the cookie once, when the page connects. So the page connects again after signing in or out. In a room that waits until the player has left it, because a seat has its own token.
+- **The page remembers** the name, the picture and the ways to sign in in `localStorage`, only to show them at once the next time. That proves nothing, and signing out removes it.
+
+### Only our own page
+
+- **Why:** a browser sends the cookie whichever page asks for something. But it also says which page that was, in the `Origin` header, and a page can't change that.
+- **The check:** every change to an account, and every connection to the game, must name the very address that was called, which is the `Host` header. No address has to be set up, so it also works on links that change. It is on only while accounts are, because without them there is no cookie to protect.
+- **No passwords over plain http:** the server refuses every sign-in there, except on this computer itself, such as at `http://localhost:5173`. The page says why. Guests can still play there.
+
+### Google
+
+- **The server checks Google's ID token** with `google-auth-library`: the signature, that it was made for this game, who made it, and its times. The token also holds the player's email, name and photo. The server reads only the account ID, and saves nothing else.
+- **The first time,** the player chooses a username. An account that already exists is never joined, whatever its name.
+- **The button** shows only on the addresses in `GOOGLE_ADDRESSES`, because Google refuses it everywhere else.
+- **Google's script** loads only when a window with the button opens, so a player who never signs in never reaches Google. Once it has loaded, it also sets a small cookie of its own, `g_state`.
+- **Its errors are never logged,** because the library quotes the whole token in them.
+
+### Accounts in a room
+
+- A signed-in player enters with the account's name, whatever the message says. A page that shows no account says `asGuest`, so that a cookie from another tab never names the player.
+- One account can't hold two seats in one room. A second tab can still join as a guest.
+- Guests may use an account's name. If a guest in the room already has yours, the page says so, and you can play as a guest under another name.
+- Returning to a match never waits for the account check, so a slow database costs nobody a seat. Creating or joining a room waits at most 4 seconds. Then the player can try again or play as a guest.
+- `room_state` doesn't say who has an account.
+
+### Deleting an account
+
+It needs the password or Google again, and the player can't be in a room. It removes the account, every sign-in, and the name and account ID in saved matches, which then say "Deleted player". Matches that others are still looking at change at once. The last way to sign in can't be taken away on its own.
+
 ## Database schema
 
-Three collections: `characters`, `games` and `flags`. Fields marked PRIVATE never leave the server.
+Five collections: `characters`, `games`, `flags`, `accounts` and `signIns`. The last two are used only while accounts are on. Fields marked PRIVATE never leave the server.
 
 ### characters
 
@@ -737,6 +786,7 @@ The import script prints each anime with its character count. A spelling slip su
     seat: 0,
     status: "active",                // active | forfeited
     tokenHash: String,               // PRIVATE
+    accountId: null,                 // PRIVATE, the account that took the seat. Null for a guest
     forfeitedAt: null,
     team: null                       // 1 or 2 in a Team duel, or a Mega draft or Bid war of 2 against 2, otherwise null
   }],
@@ -864,6 +914,39 @@ The turn holds the whole character, not only its ID. A Mega draft's open cards a
 - The pick is named by its turn as well as its character and attribute, because one character can be dealt twice in a long match and taken for the same attribute both times.
 - Flags are kept apart from `games`, so a flag never changes a saved match or its version.
 
+### accounts
+
+One player's account. The player sees the username, the picture and which ways to sign in there are, and a room shows the username. Everything else is PRIVATE.
+
+```js
+{
+  _id: "a_5tYk2mQx1Zb8fKaP",         // PRIVATE, random
+  username: "Archit",
+  usernameKey: "archit",             // PRIVATE, the simplified form. Unique
+  password: {                        // PRIVATE, null for an account that only uses Google
+    hash: String, salt: String,
+    N: 32768, r: 8, p: 3             // the setting it was made with
+  },
+  recoveryHash: String,              // PRIVATE, null until there is a password
+  googleId: String,                  // PRIVATE, Google's own ID for the player. Missing without Google
+  pictureId: "12",                   // the Id of the character on the profile, or null
+  createdAt: Date
+}
+```
+
+### signIns
+
+One browser that is signed in. All of it is PRIVATE.
+
+```js
+{
+  _id: String,                       // the SHA-256 hash of the token in the cookie
+  accountId: "a_5tYk2mQx1Zb8fKaP",
+  startedAt: Date,
+  endsAt: Date                       // MongoDB deletes it at this time
+}
+```
+
 ### Indexes
 
 | Collection | Index | Purpose |
@@ -872,12 +955,16 @@ The turn holds the whole character, not only its ID. A Mega draft's open cards a
 | `games` | `roomCode`, unique, only where `status` is `in_progress` | Stops two live matches sharing a code, while old codes stay reusable |
 | `games` | `expiresAt`, TTL | Deletes old matches automatically |
 | `flags` | `gameId`, `turnId`, `seat`, unique | One flag per player per pick. A second one replaces the first. |
+| `accounts` | `usernameKey`, unique | Two people can never get one name, not even at the same moment |
+| `accounts` | `googleId`, unique, only where there is one | One Google account belongs to one player |
+| `signIns` | `accountId` | Finds every sign-in of an account, to end them all |
+| `signIns` | `endsAt`, TTL | Deletes ended sign-ins automatically |
 
 There is no index on `anime`, because all characters are read once at startup.
 
 ### Changes from the original field list
 
-- **Players are embedded.** Guests exist only inside one match, so a `players` collection would hold nothing useful until accounts arrive.
+- **Players are embedded.** Guests exist only inside one match. A signed-in player has an entry in `accounts`, and a match keeps only its ID.
 - **`draftHistory` is gone.** It would repeat `selections`.
 - **`ratingVersion` moved from the game to each pick.** Characters change version separately, so one number per game cannot describe them all.
 - **Each pick stores its rating.** Later rating edits can't change an old result, and Version 2.0's Analyze Game already has its data.
@@ -893,8 +980,8 @@ After connecting, the server takes the player and room from the verified socket.
 
 | Event | Who may send it | Payload | Server checks | Errors |
 | --- | --- | --- | --- | --- |
-| `create_room` | Anyone not in a room | `{ username }` | Name follows the username rules below | `ALREADY_IN_ROOM` |
-| `join_room` | Anyone not in a room | `{ roomCode, username }` | Room exists, is in the lobby and has a free seat. Name follows the username rules below and is not taken. | `ALREADY_IN_ROOM`, `ROOM_NOT_FOUND`, `GAME_ALREADY_STARTED`, `ROOM_FULL`, `USERNAME_TAKEN` |
+| `create_room` | Anyone not in a room | `{ username, asGuest? }` | Name follows the username rules below. A signed-in player gets the account's name instead, unless `asGuest` is `true`. See [Accounts in a room](#accounts-in-a-room). | `ALREADY_IN_ROOM`, `SIGNED_OUT`, `ACCOUNT_NOT_CHECKED` |
+| `join_room` | Anyone not in a room | `{ roomCode, username, asGuest? }` | Room exists, is in the lobby and has a free seat. Name follows the username rules below and is not taken, and a signed-in player has no other seat there. | `ALREADY_IN_ROOM`, `ROOM_NOT_FOUND`, `GAME_ALREADY_STARTED`, `ROOM_FULL`, `USERNAME_TAKEN`, `ACCOUNT_IN_ROOM`, `SIGNED_OUT`, `ACCOUNT_NOT_CHECKED` |
 | `update_lobby_settings` | Host, in the lobby or on a finished match's results page | `{ mode?, howToWin?, maxPlayers?, turnSeconds?, animeCategories? }` | The mode is `normal`, `team-duel`, `mega-draft` or `bid-war`. How to win is `highest-score`, `clash` or `lowest-score`, in any mode, and changing the mode keeps it. A Team duel always has 4 seats, and a Mega draft and a Bid war 2 or 4, so any other number is refused. Otherwise seats are 2, 3 or 4. Seats are never below the current player count. Timer is 10, 15 or 20. At least one known category. On the results page it changes the next match: the mode only to one in `rematch.modes`, and the seats only in a Mega draft or a Bid war, to the number of players still here. | `NOT_HOST`, `GAME_ALREADY_STARTED`, `INVALID_SETTINGS` |
 | `switch_team` | Any player in a lobby with teams (a Team duel, or a Mega draft or a Bid war of 2 against 2), or on a results page whose next match has teams | `{ wants }`, `true` to switch, `false` to stop waiting | See [Team duel](#team-duel). Sending the same value twice changes nothing. On the results page, only players in the next match's lineup. | `NOT_TEAM_DUEL`, `GAME_ALREADY_STARTED`, `GAME_NOT_ACTIVE` |
 | `start_game` | Host, in the lobby | `{}` | The mode's players (at least two connected in Normal, 4 connected with 2 on each team in a Team duel, and every seat connected in a Mega draft or a Bid war, 2 on each team in 2 against 2) and the mode's eligible characters (10, or 30 in a Mega draft or a Bid war) | `NOT_HOST`, `GAME_ALREADY_STARTED`, `NOT_ENOUGH_PLAYERS`, `TEAMS_NOT_READY`, `POOL_TOO_SMALL` |
@@ -916,6 +1003,8 @@ After connecting, the server takes the player and room from the verified socket.
 | `check_connection` | Any page, every 5 seconds while connected | `{ lastMs }`, how long its last check took, or `null` before the first | Nothing. It changes nothing and needs no room. The page times the reply, and shows "Slow connection" if a check takes a second or more. Only the status line of `npm run dev:phone` prints `lastMs`. | None |
 
 Any event can also return `INVALID_PAYLOAD`, `RATE_LIMITED`, `NOT_IN_ROOM` or `SERVER_ERROR`.
+
+`SIGNED_OUT` means that the sign-in has ended, for example from another device. `ACCOUNT_NOT_CHECKED` means that the database didn't answer in time. Only signed-in players can get either.
 
 A payload with the wrong shape or an extra field returns `INVALID_PAYLOAD`. A setting with the right shape that isn't one of the options returns `INVALID_SETTINGS`.
 
@@ -1086,13 +1175,41 @@ Only in a Bid war, and only to the players of one side: what that side has set i
 
 | Endpoint | Returns |
 | --- | --- |
-| `GET /api/config` | Attribute names, descriptions, kanji and short labels, anime categories with character counts, the modes (key, name, description, the seat counts the host can choose, whether every seat must be filled, players needed, whether it has a vote, how many characters it needs, and how long everyone looks at open cards), the ways to win (key, name, description, and the notice shown on every turn), the Clash labels' names and phrases, the six emoji and the seconds between two, the allowed settings, how many seconds a lost player's seat is held during a match, how many seconds their place for a rematch is held, and how many seconds the vote lasts. No ratings or weights. |
+| `GET /api/config` | Attribute names, descriptions, kanji and short labels, anime categories with character counts, the modes (key, name, description, the seat counts the host can choose, whether every seat must be filled, players needed, whether it has a vote, how many characters it needs, and how long everyone looks at open cards), the ways to win (key, name, description, and the notice shown on every turn), the Clash labels' names and phrases, the six emoji and the seconds between two, the allowed settings, how many seconds a lost player's seat is held during a match, how many seconds their place for a rematch is held, and how many seconds the vote lasts. Only while accounts are on also `accounts`, with the Google client ID, or null on an address where Google's button can't work. No ratings or weights. |
 | `GET /api/showcase` | 12 random characters for the cards on the landing page and in the lobby: ID, name, anime and picture. No titles, ratings or weights, and never a character marked Hidden in the sheet. With fewer characters in the game, it returns them all. `?categories=naruto,bleach` keeps only those anime, as ticked in the lobby. A list that can't be read, or names no anime, returns no characters. It never uses a match's deck: the lobby's cards say nothing about which characters a match will deal. |
 | `GET /api/health` | Server status, for the host's health check |
+| `/api/account` | Only while accounts are on: see below |
 
 "All Anime" is a shortcut in the interface that selects every category. The server only ever sees a list of categories.
 
 A new lobby starts in Normal, with 4 seats, 15-second turns and every category selected.
+
+### Account requests
+
+These go over HTTP, because only an HTTP answer can set the cookie. They exist only while accounts are on. Every request except the list of pictures gets the same answer: `{ ok: true, data: { account, recoveryCode } }` or `{ ok: false, error: { code, message } }`. The `account` is `{ username, picture, hasPassword, hasGoogle }`, or null for a guest. The `recoveryCode` is null except in the one answer that shows a new one.
+
+| Request | Sends | Does |
+| --- | --- | --- |
+| `GET /api/account` | Nothing | Says who is signed in, and makes the sign-in last longer |
+| `GET /api/account/pictures` | Nothing | Every character that can be a profile picture: ID, name, anime and picture. No ratings, and never one marked Hidden |
+| `POST …/sign-up` | `username`, `password` | Makes an account, signs in and shows the recovery code |
+| `POST …/sign-in` | `username`, `password` | Signs in |
+| `POST …/google` | `credential`, `username?` | Signs in with Google. The first time it answers `NEEDS_USERNAME`, and the page sends it again with a name |
+| `POST …/recover` | `username`, `code`, `password` | Uses up the recovery code: see above |
+| `POST …/sign-out`, `…/sign-out-everywhere` | `{}` | Ends this sign-in, or all of them |
+| `POST …/picture` | `characterId`, or null for none | Changes the picture |
+| `POST …/password` | `current`, `password` | Changes the password. `current` is null for the first one |
+| `POST …/connect-google`, `…/disconnect-google` | `credential`, or `{}` | Adds Google, or takes it away |
+| `POST …/delete` | `password` or `credential` | Deletes the account |
+
+| Status | Codes |
+| --- | --- |
+| 400 | `INVALID_REQUEST`, `WEAK_PASSWORD`, `UNKNOWN_PICTURE` |
+| 401 | `NOT_SIGNED_IN`, `WRONG_SIGN_IN`, `WRONG_PASSWORD`, `WRONG_RECOVERY`, `WRONG_GOOGLE` |
+| 403 | `WRONG_PAGE`, `NOT_SECURE` |
+| 409 | `NAME_TAKEN`, `NEEDS_USERNAME`, `GOOGLE_TAKEN`, `LAST_WAY`, `IN_ROOM` |
+| 429 | `TOO_MANY_TRIES` |
+| 503 | `BUSY` when the line for password checks is full, `TRY_AGAIN` when the database or Google doesn't answer |
 
 ### Where the 19 suggested events went
 
@@ -1108,6 +1225,9 @@ A new lobby starts in Normal, with 4 seats, 15-second turns and every category s
 
 - **Per connection:** 10 events per second and 10 KB per message. Socket.IO's default message limit is 1 MB.
 - **Per address:** 20 new rooms per 10 minutes and 30 join attempts per minute. These are loose because a hostel or campus network can share one address.
+
+- **Accounts, per address:** 300 requests a minute, 20 sign-ups an hour, and 60 wrong tries in 15 minutes.
+- **Accounts, wrong tries for one account:** 10 in 15 minutes from one address, so typing wrong passwords can't lock out a friend. From all addresses together 200 an hour, against many that guess at once. A right try doesn't count.
 
 The numbers are in `config/game.ts`. Each count starts with the first event and ends when its time is up. Asking again while blocked doesn't make the wait longer.
 
@@ -1279,15 +1399,17 @@ What still has to be done first is in `docs/going-online.md`.
 - The live site probably needs `HOST=0.0.0.0`. By default, the server takes connections only from its own computer.
 - Set `TRUSTED_PROXY` to the host's proxies. Without it, all players share one limit.
 - Check whether the host sends addresses with a port, such as `203.0.113.5:8080`. The server can't read those, so it logs a warning and those players share one limit.
-- The host must answer `/room/CODE` with the page itself (`index.html`). Otherwise invite links, and a refresh during a match, give a 404.
+- The host must answer `/room/CODE` and `/profile` with the page itself (`index.html`). Otherwise invite links, and a refresh during a match, give a 404.
+- Accounts need https, and a host that passes on the `Host` header as the browser sent it. Otherwise the server thinks that every page is a stranger's and refuses sign-ins and connections.
+- The live site's own settings then also need `ATTRIBUTE_WEIGHTS`, `ACCOUNTS`, `GOOGLE_CLIENT_ID` and `GOOGLE_ADDRESSES`. `.env.example` explains each.
 - Once the site has HTTPS, the page can keep phone screens awake during a match (Screen Wake Lock). Browsers don't allow that on plain http.
 
 ## Future scope
 
 Written down only. Nothing is built or prepared for these.
 
-- Player accounts and stats: sign in, wins, best score, favourite picks
-- Daily challenge: planned in `docs/daily-challenge-plan.md`, to build after the site is online
+- XP, ranks and titles, then daily questions: approved, as parts 2 and 3 of `docs/accounts-plan.md`
+- Daily challenge: planned in `docs/daily-challenge-plan.md`. The daily questions will take its place
 - Daily leaderboard
 - A share picture of the results
 - Quick emoji reactions
@@ -1315,15 +1437,17 @@ anime-draft/
     config/                 settings, attributes, weights, timers
     domain/                 game rules, with no sockets or database
     rooms/                  live rooms, timers, room service
+    accounts/               signing in, passwords, the cookie, Google
     sockets/                event handlers, identity, rate limits
     persistence/            Mongoose models, loading and saving
-    http/                   /api/config, /api/showcase and /api/health
+    http/                   /api/config, /api/showcase, /api/health and /api/account
   server/scripts/           character import
   server/data/              characters.csv (ignored by git) and a small sample
   client/src/
     pages/                  landing and room
     components/             cards, timer, profiles, history
     room/                   socket connection and room store
+    account/                who is signed in
     scene/                  the sky, moon and sea behind the pages
     fonts/                  the fonts that the page uses
 ```
@@ -1337,6 +1461,9 @@ The `shared` folder is the reason for using one repository. Both apps import the
 | `PORT` | Server port |
 | `HOST` | Optional. The address that takes connections. The default, `127.0.0.1`, is only this computer. |
 | `TRUSTED_PROXY` | Optional. The hosting proxies whose forwarded addresses count |
+| `ATTRIBUTE_WEIGHTS` | Optional and private. The final weights. Without it, all attributes count the same |
+| `ACCOUNTS` | Optional. `on` turns accounts on |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_ADDRESSES` | Optional. For the "Sign in with Google" button |
 
 The page and the server share one address during development, so no cross-site setting is needed.
 

@@ -4,6 +4,8 @@ A real-time multiplayer game. 2 to 4 players take turns. Each turn shows one ran
 
 Read `docs/game-rules.md` before changing game behaviour. It holds the approved rules, the database schema and the event contract. If the code and the design disagree, ask me which is right.
 
+Accounts, XP and daily questions follow `docs/accounts-plan.md`. It has three parts, each on its own branch. Wait for my go before each part.
+
 ## How to work with me
 
 - Work in phases. Before a phase, show me the plan and the files you will touch, then wait for my approval.
@@ -47,6 +49,7 @@ Read `docs/game-rules.md` before changing game behaviour. It holds the approved 
 - `npm test` runs the tests with Node's built-in test runner. It may take up to 30 seconds
 - `npm run typecheck` checks all three folders
 - `npm run characters:check`, `characters:import` and `characters:sample` handle the character sheet
+- `npm run accounts:recovery -- NAME` makes a new recovery code for a player who lost theirs, in the real database. Never run it for a real account without being asked
 - `npm run flags` writes `server/data/flags.csv`: the picks players said feel wrong, most-flagged first. It never reads a rating
 
 Run `npm test` and `npm run typecheck` before saying something is finished.
@@ -59,6 +62,8 @@ Run `npm test` and `npm run typecheck` before saying something is finished.
 - `server/src/rooms/` holds live matches and timers. Socket handlers only check the request and call the room service.
 - The client has no game rules. It draws `room_state` and sends requests.
 - `client/src/room/` holds the connection, the session and the state. Pages and components import only `useRoom.ts` from it.
+- `server/src/accounts/` holds the rules for signing in, and knows nothing about HTTP: that is `server/src/http/accounts.ts`. `client/src/account/` holds who is signed in, and pages and components import only `useAccount.ts` from it.
+- Accounts are on only with `ACCOUNTS=on` in `.env`. With them off, no message, page or cookie may differ from before.
 - Attributes and lobby options live only in `server/src/config/game.ts`. Its weights are equal placeholders: the repository is public, so the real ones come only from `ATTRIBUTE_WEIGHTS` in `.env`.
 
 ## UI design
@@ -79,6 +84,8 @@ Run `npm test` and `npm run typecheck` before saying something is finished.
 - **What one side of a Bid war does in secret never goes in `room_state`**, which is the same for everyone: the bids, the slots, the suggestions and who the face-down card is. A side's own part goes in `side_state`, only to that side.
 - **Identity comes from the secret token**, never from a username, room code, player ID or socket ID. Store only the token's SHA-256 hash.
 - **A socket that closes starts a forfeit countdown only if it is still that player's current socket.** Otherwise a second tab forfeits someone who is online.
+- **Never log what a player typed about an account**: no password, recovery code, cookie, token, hash or Google ID, and no error text that quotes a request. Google's library quotes the whole token in its errors, and Node quotes a broken message.
+- **With accounts on, only our own page may act for a player.** Every change to an account and every connection to the game must pass the check in `server/src/accounts/ownPage.ts`.
 - **Scores use whole numbers only**, so draws are exact.
 - **The repository is public.** No secret, real rating or real weight may ever be committed, not even in a test or an example.
 - **Never commit** `.env`, `server/data/characters.csv` or the pictures in `server/data/images/`, and never print the contents of the first two.
