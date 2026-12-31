@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { closePage, useAccount, usePlayerPage } from './account/useAccount.ts';
+import { closePage, useAccount, useSidePage } from './account/useAccount.ts';
 import { ConnectionStatus } from './components/ConnectionStatus.tsx';
 import { OtherRoom } from './components/OtherRoom.tsx';
 import { ReactionAnnouncer, ReactionButton } from './components/Reactions.tsx';
@@ -13,6 +13,7 @@ import { DailyPage } from './pages/DailyPage.tsx';
 import { DraftPage } from './pages/DraftPage.tsx';
 import { LobbyPage } from './pages/LobbyPage.tsx';
 import { MegaDraftPage } from './pages/MegaDraftPage.tsx';
+import { PrivacyPage } from './pages/PrivacyPage.tsx';
 import { ProfilePage } from './pages/ProfilePage.tsx';
 import { ResultsPage } from './pages/ResultsPage.tsx';
 import { ReturningPage } from './pages/ReturningPage.tsx';
@@ -62,7 +63,7 @@ function CurrentPage({ state, hasJustEnded }: ReturnType<typeof useShownRoom>) {
     return <ResultsPage state={last} results={leftOut.state.results} myId={myId} xpUpdate={leftOut.xpUpdate} hasJustEnded={false} isLeftOut />;
   }
   if (ended) return <SessionEndedPage reason={ended} />;
-  if (!session) return <StartOrPlayerPage />;
+  if (!session) return <StartOrSidePage />;
   if (!state) return <ReturningPage />;
   if (state.status === 'lobby') return <LobbyPage state={state} myId={session.playerId} />;
   if (state.status === 'in_progress' && state.openCards) return <MegaDraftPage state={state} myId={session.playerId} />;
@@ -74,13 +75,14 @@ function CurrentPage({ state, hasJustEnded }: ReturnType<typeof useShownRoom>) {
   return <ResultsPage state={state} results={state.results} myId={session.playerId} xpUpdate={xpUpdate} hasJustEnded={hasJustEnded} />;
 }
 
-/** The profile is at /profile and the daily questions at /daily, and only while someone is signed in. */
-function StartOrPlayerPage() {
+/** The profile is at /profile and the daily questions at /daily, and only while someone is signed in. Everyone may read /privacy. */
+function StartOrSidePage() {
   const { isOn, isChecked, account } = useAccount();
-  const page = usePlayerPage();
+  const page = useSidePage();
   // Signed out, here or on another device, or a guest who typed the address.
-  const isForNobody = page !== null && isOn && isChecked && account === null;
+  const isForNobody = page !== null && page !== 'privacy' && isOn && isChecked && account === null;
   useEffect(() => void (isForNobody && closePage('/')), [isForNobody]);
+  if (page === 'privacy') return <PrivacyPage />;
   if (!page || !account) return <StartPage />;
   return page === 'profile' ? <ProfilePage account={account} /> : <DailyPage />;
 }

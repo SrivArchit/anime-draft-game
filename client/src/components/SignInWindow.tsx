@@ -5,6 +5,7 @@ import { Dialog, panelHeading, useOpenDialog } from './Dialog.tsx';
 import { Divider } from './Divider.tsx';
 import { GoogleButton } from './GoogleButton.tsx';
 import { LinkButton } from './LinkButton.tsx';
+import { linkStyle } from './linkStyle.ts';
 import { Problem } from './Problem.tsx';
 import { PasswordField, TextField } from './TextField.tsx';
 import { useAccountAction } from './useAccountAction.ts';
@@ -99,7 +100,16 @@ function UseGoogle({ goTo }: { goTo: (step: Step) => void }) {
   );
 }
 
-const NoAccountNeeded = () => <p className="mt-2 text-[14px] leading-snug text-text-2">You don’t need an account to play. A name and a room code are enough.</p>;
+/** The privacy page opens in a tab of its own, so nothing that was typed here is lost. */
+const NoAccountNeeded = () => (
+  <p className="mt-2 text-[14px] leading-snug text-text-2">
+    You don’t need an account to play. A name and a room code are enough. Read{' '}
+    <a href="/privacy" target="_blank" className={linkStyle({ isInline: true })}>
+      what the game saves
+    </a>
+    .
+  </p>
+);
 
 /** The first step, on addresses where Google's button works. */
 function WithGoogle({ goTo, close, onNewGoogle }: StepProps & { onNewGoogle: (credential: string) => void }) {
@@ -123,7 +133,7 @@ function WithGoogle({ goTo, close, onNewGoogle }: StepProps & { onNewGoogle: (cr
       <div className="text-[15px] text-highlight not-empty:mt-2">
         <Problem text={problem} />
       </div>
-      <p className="mt-3 text-[15px] leading-snug text-text-2">No password and no code to remember. The game gets only an ID from Google, not your name, email or photo.</p>
+      <p className="mt-3 text-[15px] leading-snug text-text-2">No password and no code to remember. The game keeps only an ID from Google, not your name, email or photo.</p>
       <Divider>or</Divider>
       <LinkButton type="button" onClick={() => goTo('sign-in')}>
         Use a username and password

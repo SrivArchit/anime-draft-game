@@ -174,6 +174,27 @@ test('"How to play" counts the attributes, and closes in three ways', limit, asy
   await page.context().close();
 });
 
+test('the privacy page opens for everyone, and says nothing about accounts while they are off', limit, async () => {
+  const page = await openPage();
+  await page.getByLabel('Your name').fill('Archit');
+  await button(page, 'Privacy').click();
+  await page.getByRole('heading', { level: 1, name: 'Privacy' }).waitFor();
+  assert.equal(new URL(page.url()).pathname, '/privacy');
+  assert.doesNotMatch(await page.getByRole('main').innerText(), /account|cookie|Google|password/i);
+  for (const link of await page.getByRole('main').getByRole('link').all()) assert.match((await link.getAttribute('href')) ?? '', /^https:\/\/github\.com\/SrivArchit/);
+  await button(page, 'Back to start').click();
+  await button(page, 'Create room').waitFor();
+  assert.equal(new URL(page.url()).pathname, '/');
+
+  // Straight to the address, as from a link.
+  await page.goto(`${home}/privacy`);
+  await page.getByRole('heading', { level: 1, name: 'Privacy' }).waitFor();
+  await button(page, 'Back to start').click();
+  await button(page, 'Create room').waitFor();
+  assert.equal(new URL(page.url()).pathname, '/');
+  await page.context().close();
+});
+
 test('Enter means the button that a player expects', limit, async () => {
   const page = await openPage();
   const name = page.getByLabel('Your name');

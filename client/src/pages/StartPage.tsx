@@ -170,13 +170,16 @@ export function StartPage() {
             <Problem text={otherProblem} />
           </div>
         </form>
-        <div className="mt-1 flex justify-center gap-x-8 tablet:mt-2">
+        <div className="mt-1 flex justify-center gap-x-[min(32px,6vw)] tablet:mt-2">
           <HowToPlay />
           {isOn && (
             <LinkButton type="button" onClick={() => (account ? openPage('daily') : setIsSigningIn(true))}>
               Daily questions
             </LinkButton>
           )}
+          <LinkButton type="button" onClick={() => openPage('privacy')}>
+            Privacy
+          </LinkButton>
         </div>
       </div>
     </div>

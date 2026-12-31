@@ -1,4 +1,5 @@
 import type { ComponentProps } from 'react';
+import { linkStyle } from './linkStyle.ts';
 
 type LinkButtonProps = ComponentProps<'button'> & {
   /**
@@ -13,13 +14,5 @@ type LinkButtonProps = ComponentProps<'button'> & {
 
 /** A quieter button that looks like a link. It takes everything that a normal <button> takes. */
 export function LinkButton({ isInline = false, reachesDown = false, ...props }: LinkButtonProps) {
-  const height = isInline
-    ? `relative after:absolute after:inset-x-0 after:h-11 after:content-[''] ${reachesDown ? 'after:-bottom-5' : 'after:-bottom-2'}`
-    : 'min-h-8 text-left max-tablet:min-h-11 max-tablet:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11';
-  return (
-    <button
-      {...props}
-      className={`m-0 cursor-pointer border-0 bg-transparent p-0 font-bold text-highlight underline decoration-2 underline-offset-4 not-disabled:hover:text-text disabled:cursor-not-allowed max-tablet:text-[min(15px,3.75vw)] ${height}`}
-    />
-  );
+  return <button {...props} className={linkStyle({ isInline, reachesDown })} />;
 }

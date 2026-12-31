@@ -254,6 +254,9 @@ const screens: ({ name: string } & AccountsOnScreen)[] = [
       await heading(page, 'Choose a username').waitFor();
     },
   },
+  // --- For everyone ---
+  { name: 'account-privacy', account: null, path: '/privacy' },
+  { name: 'account-privacy-google', account: signedIn, hasGoogle: true, path: '/privacy', steps: async (page) => void (await page.getByText('Google draws its own').waitFor()) },
   { name: 'account-not-here', account: null, isOnWifi: true, steps: openSignIn },
   // --- The profile ---
   { name: 'account-profile', account: signedIn, path: '/profile' },

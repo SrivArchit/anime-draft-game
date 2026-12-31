@@ -94,7 +94,7 @@ const findProblems = (page: Page) =>
     const isLowWindow = innerWidth >= 620 && innerWidth < 1024 && innerHeight >= 500 && innerHeight <= 640;
     const boxOf = (element: Element) => ({ name: nameOf(element), box: element.getBoundingClientRect() });
     const top = [...document.querySelectorAll('[data-account], button[aria-label^="Sound"]')].filter(isShown).map(boxOf);
-    const rest = [...document.querySelectorAll(`${isLowWindow ? '' : '[data-card], '}h1, form, [data-profile], [data-daily]`)].filter(isShown).map(boxOf);
+    const rest = [...document.querySelectorAll(`${isLowWindow ? '' : '[data-card], '}h1, form, [data-profile], [data-daily], [data-privacy]`)].filter(isShown).map(boxOf);
     for (const [index, button] of top.entries()) {
       if (button.box.left < 0 || button.box.right > innerWidth) found.push(`${button.name} is outside the screen`);
       for (const other of [...top.slice(index + 1), ...rest]) {

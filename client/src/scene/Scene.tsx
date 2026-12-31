@@ -1,6 +1,6 @@
 import type { RoomState } from '@anime-draft/shared';
 import { useEffect, useRef } from 'react';
-import { useAccount, usePlayerPage } from '../account/useAccount.ts';
+import { useAccount, useSidePage } from '../account/useAccount.ts';
 import { useDaily } from '../daily/useDaily.ts';
 import { useRoom } from '../room/useRoom.ts';
 import { isLastLook } from '../components/rounds.ts';
@@ -15,7 +15,8 @@ import { useSpot } from './useSpot.ts';
 export function Scene({ state }: { state: RoomState | null }) {
   const { ended, stateAt, isConnected, config } = useRoom();
   const { account } = useAccount();
-  const isPlayerPage = usePlayerPage() !== null && account !== null;
+  const sidePage = useSidePage();
+  const isSidePage = sidePage === 'privacy' || (sidePage !== null && account !== null);
   const { daily, receivedAt } = useDaily();
   const isStill = useIsStill();
   const lastMoon = useRef<Moon>(fullMoon);
@@ -28,7 +29,7 @@ export function Scene({ state }: { state: RoomState | null }) {
   const spot = useSpot(findPlace());
 
   function findPlace(): Place {
-    if (!room) return isPlayerPage ? 'lobby' : 'landing'; // the profile and the daily questions stand like the lobby
+    if (!room) return isSidePage ? 'lobby' : 'landing'; // the pages beside the game stand like the lobby
     if (room.status === 'lobby') return 'lobby';
     if (room.status !== 'in_progress') return 'results';
     return room.openCards || room.round ? 'mega' : 'draft';

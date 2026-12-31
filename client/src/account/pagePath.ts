@@ -1,9 +1,10 @@
-// The addresses of the pages that only a signed-in player has: /profile and /daily. They open
+// The addresses of the pages beside the game: /profile and /daily, which only a signed-in player
+// has, and /privacy, which is for everyone. They open
 // from the start page as a step in the browser's history, so a phone's Back button closes them
 // instead of leaving the game.
 
-export type PlayerPage = 'profile' | 'daily';
-const pages: PlayerPage[] = ['profile', 'daily'];
+export type SidePage = 'profile' | 'daily' | 'privacy';
+const pages: SidePage[] = ['profile', 'daily', 'privacy'];
 const listeners = new Set<() => void>();
 
 function tell(): void {
@@ -20,9 +21,9 @@ export function subscribeToPath(listener: () => void): () => void {
 }
 
 /** Which of them the address bar says. Null for every other address. */
-export const readPlayerPage = (): PlayerPage | null => pages.find((page) => location.pathname === `/${page}`) ?? null;
+export const readSidePage = (): SidePage | null => pages.find((page) => location.pathname === `/${page}`) ?? null;
 
-export function openPage(page: PlayerPage): void {
+export function openPage(page: SidePage): void {
   history.pushState({ fromStart: true }, '', `/${page}`);
   tell();
 }

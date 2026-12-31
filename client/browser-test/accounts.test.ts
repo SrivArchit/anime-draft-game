@@ -36,7 +36,7 @@ test('a new player signs up, saves the recovery code, and stays signed in', limi
   await button(page, 'Sign in').click();
   await button(page, 'Continue with Google').waitFor();
   assert.equal(await page.locator('input[type=password]').count(), 0);
-  await sees(page, 'The game gets only an ID from Google, not your name, email or photo.');
+  await sees(page, 'The game keeps only an ID from Google, not your name, email or photo.');
   await press(page, 'Use a username and password');
   assert.equal(await focused(page), 'account-username', 'with a mouse, the first field is ready');
   await press(page, 'Use Google instead');

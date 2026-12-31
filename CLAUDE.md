@@ -82,6 +82,7 @@ Run `npm test` and `npm run typecheck` before saying something is finished.
 - **With accounts on, only our own page may act for a player.** Every change to an account and every connection to the game must pass the check in `server/src/accounts/ownPage.ts`.
 - **XP is only added in two places**, each in one transaction with what it is for, so nothing counts twice: `xpService.ts` for a match, with its `xpEvents` entry, and `dailyService.ts` for a daily question, with its answer. Only the player sees their XP and level: `room_state` has the rank and the title, never the account ID.
 - **The right answer to a daily question never leaves the server before the player has answered**, and nothing they get before that may depend on it. Only `describeDaily` says what they may see.
+- **The privacy page tells the truth.** Whoever changes what is saved, for how long, or which service is used changes `client/src/pages/PrivacyPage.tsx` in the same commit.
 - **Scores use whole numbers only**, so draws are exact.
 - **The repository is public.** No secret, real rating or real weight may ever be committed, not even in a test or an example.
 - **Never commit** `.env`, `server/data/characters.csv` or the pictures in `server/data/images/`, and never print the contents of the first two.

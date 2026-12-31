@@ -48,7 +48,7 @@ async function startPage(t: TestContext, isBuilt = true) {
 
 test('the page’s own addresses get index.html, which browsers never keep', async (t) => {
   const ask = await startPage(t);
-  for (const path of ['/', '/?from=whatsapp', '/room/K7MPQ2', '/room/k7mpq2/', '/profile', '/daily']) {
+  for (const path of ['/', '/?from=whatsapp', '/room/K7MPQ2', '/room/k7mpq2/', '/profile', '/daily', '/privacy']) {
     const { status, headers, body } = await ask(path);
     assert.deepEqual([status, body.toString(), headers['cache-control']], [200, '<title>The page</title>', 'no-store'], path);
   }

@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { accounts, isPlainHttp } from '../room/useRoom.ts';
-import { readPlayerPage, subscribeToPath, type PlayerPage } from './pagePath.ts';
+import { readSidePage, subscribeToPath, type SidePage } from './pagePath.ts';
 
 export type { AccountResult } from './accountStore.ts';
 export { checkFilled, checkNewName, checkNewPassword, checkRecoveryCode } from './checkAccount.ts';
@@ -18,5 +18,5 @@ export function useAccount() {
   return { ...view, ...accounts.actions };
 }
 
-/** Which page of a signed-in player the address bar says: /profile or /daily. */
-export const usePlayerPage = (): PlayerPage | null => useSyncExternalStore(subscribeToPath, readPlayerPage);
+/** Which page beside the game the address bar says: /profile, /daily or /privacy. */
+export const useSidePage = (): SidePage | null => useSyncExternalStore(subscribeToPath, readSidePage);
