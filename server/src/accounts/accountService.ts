@@ -64,13 +64,15 @@ class TooSlowError extends Error {}
 
 export function createAccountService(options: AccountServiceOptions) {
   const { store, catalogue, isDatabaseConnected, checkGoogle, rooms, now = Date.now, limits = accountLimits, passwords = createPasswords() } = options;
-  const { signInMs, extendAfterMs, databaseLimitMs, enterLimitMs } = accountSettings;
+  const { signInMs, extendAfterMs, signInsPerAccount, databaseLimitMs, enterLimitMs } = accountSettings;
   const requests = createAddressLimiter(limits.requestsPerAddress, now);
   const signUps = createAddressLimiter(limits.signUpsPerAddress, now);
   const wrongByAddress = createAddressLimiter(limits.wrongPerAddress, now);
   const wrongByBoth = createAddressLimiter(limits.wrongPerAccountAndAddress, now);
   const wrongByAccount = createAddressLimiter(limits.wrongPerAccount, now);
-  const limiters = [requests, signUps, wrongByAddress, wrongByBoth, wrongByAccount];
+  const rightPasswords = createAddressLimiter(limits.rightPerAccount, now);
+  const rightCodes = createAddressLimiter(limits.rightPerAccount, now);
+  const limiters = [requests, signUps, wrongByAddress, wrongByBoth, wrongByAccount, rightPasswords, rightCodes];
   /** Accounts deleted since the server started, in case one is just entering a room. */
   const deleted = new Set<string>();
 
@@ -108,9 +110,14 @@ export function createAccountService(options: AccountServiceOptions) {
    * One guess at a password or a recovery code. It counts before the answer is known, so many
    * at once can't slip through, and a right one is taken back. Wrong ones count for the account
    * from this address, so that a stranger can't lock out its owner.
+   *
+   * Right ones have a limit too, for the account from all addresses. Once it is reached,
+   * nothing is checked any more, so the answer doesn't tell whether a password was right.
    */
   async function guess(key: string, address: string, isRight: () => Promise<boolean>, wrong: AccountErrorCode): Promise<void> {
     const both = `${address} ${key}`;
+    const rightOnes = wrong === 'WRONG_RECOVERY' ? rightCodes : rightPasswords;
+    if (rightOnes.isFull(key)) throw new Refusal('TOO_MANY_TRIES');
     if (!wrongByAddress.allow(address) || !wrongByBoth.allow(both) || !wrongByAccount.allow(key)) throw new Refusal('TOO_MANY_TRIES');
     const takeBack = () => {
       wrongByAddress.undo(address);
@@ -126,6 +133,8 @@ export function createAccountService(options: AccountServiceOptions) {
     }
     if (!right) throw new Refusal(wrong);
     takeBack();
+    // Counted only now, or a flood of wrong ones could use these up. Many right ones at once can still be too many.
+    if (!rightOnes.allow(key)) throw new Refusal('TOO_MANY_TRIES');
   }
 
   async function readGoogle(credential: string): Promise<string> {
@@ -158,6 +167,7 @@ export function createAccountService(options: AccountServiceOptions) {
     const token = makeToken();
     const time = now();
     await ask(store.addSignIn({ _id: hashToken(token), accountId, startedAt: new Date(time), endsAt: new Date(time + signInMs) }));
+    await ask(store.keepNewestSignIns(accountId, signInsPerAccount));
     const account = await ask(store.find(accountId));
     if (account && isStillRight(account)) return token;
     await ask(store.removeSignIn(hashToken(token)));
@@ -349,9 +359,9 @@ export function createAccountService(options: AccountServiceOptions) {
       const account = await mustBeSignedIn(token);
       const saved = account.password;
       const recoveryCode = makeRecoveryCode();
-      const isRight = async () =>
-        (await passwords.check(password, saved)) && saved !== null && ask(store.renewRecovery(account._id, saved.hash, hashToken(recoveryCode)));
-      await guess(account.usernameKey, address, isRight, 'WRONG_PASSWORD');
+      await guess(account.usernameKey, address, () => passwords.check(password, saved), 'WRONG_PASSWORD');
+      // Saved only once the try is allowed, or a refused one could end the code that the player has.
+      if (!saved || !(await ask(store.renewRecovery(account._id, saved.hash, hashToken(recoveryCode))))) throw new Refusal('WRONG_PASSWORD');
       return { ok: true, account: view(account), recoveryCode };
     });
 

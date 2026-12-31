@@ -70,6 +70,8 @@ export type AccountStore = {
   extendSignIn: (tokenHash: string, endsAt: Date) => Promise<void>;
   removeSignIn: (tokenHash: string) => Promise<void>;
   removeSignIns: (accountId: string) => Promise<void>;
+  /** Keeps only this many of an account's sign-ins, the ones that began last. */
+  keepNewestSignIns: (accountId: string, count: number) => Promise<void>;
 };
 
 const findAccounts = () => mongoose.connection.collection<SavedAccount>('accounts');
@@ -166,6 +168,11 @@ export function createMongoAccountStore(): AccountStore {
     },
     async removeSignIns(accountId) {
       await findSignIns().deleteMany({ accountId });
+    },
+    async keepNewestSignIns(accountId, count) {
+      // Sorted by _id too, so that two requests at once agree on the order.
+      const older = await findSignIns().find({ accountId }, { projection: { _id: 1 } }).sort({ startedAt: -1, _id: 1 }).skip(count).toArray();
+      if (older.length > 0) await findSignIns().deleteMany({ _id: { $in: older.map(({ _id }) => _id) } });
     },
   };
 }

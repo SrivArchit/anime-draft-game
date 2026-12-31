@@ -115,6 +115,20 @@ test('MongoDB deletes a sign-in by itself when it ends', async () => {
   assert.equal(indexes.find(({ key }) => 'endsAt' in key)?.expireAfterSeconds, 0);
 });
 
+test('only the newest sign-ins of an account stay, also when many begin at once', async () => {
+  assertThrowaway();
+  const signIn = (owner: string, n: number) => ({ _id: `${owner}-${n}`, accountId: `id-of-${owner}`, startedAt: new Date(Date.now() - n * 1_000), endsAt: new Date(Date.now() + 60 * 60_000) });
+  await store.addSignIn(signIn('Franky', 1));
+  await Promise.all(Array.from({ length: 6 }, async (_, n) => {
+    await store.addSignIn(signIn('Brook', n));
+    await store.keepNewestSignIns('id-of-Brook', 3);
+  }));
+  const left = async (owner: string) => (await collection('signIns').find({ accountId: `id-of-${owner}` }).toArray()).map(({ _id }) => String(_id)).sort();
+  assert.deepEqual(await left('Brook'), ['Brook-0', 'Brook-1', 'Brook-2']);
+  assert.deepEqual(await left('Franky'), ['Franky-1']);
+  for (const owner of ['Brook', 'Franky']) await store.removeSignIns(`id-of-${owner}`);
+});
+
 const xpStore = createMongoXpStore();
 const day = '2027-01-05';
 const award = (name: string, opponent: string): Award => ({

@@ -166,6 +166,13 @@ export const accountLimits = {
   wrongPerAddress: { max: 60, perMs: 15 * 60_000 },
   /** Much higher: only against many addresses that guess together. */
   wrongPerAccount: { max: 200, perMs: 60 * 60_000 },
+  /**
+   * Right passwords, wherever one is asked for, from all addresses together. Every check takes
+   * processor time, and every sign-in is saved. Only someone who knows the password can use
+   * these up. So recovery codes have a count of their own, just as high: the owner can still
+   * set a new password then.
+   */
+  rightPerAccount: { max: 20, perMs: 10 * 60_000 },
 } satisfies Record<string, Limit>;
 
 export type AccountLimits = Record<keyof typeof accountLimits, Limit>;
@@ -175,6 +182,8 @@ export const accountSettings = {
   signInMs: 30 * 24 * 60 * 60_000,
   /** A visit makes it longer at most once a day, so not every visit writes to the database. */
   extendAfterMs: 24 * 60 * 60_000,
+  /** A new sign-in ends the oldest ones of that account beyond this many. */
+  signInsPerAccount: 10,
   /**
    * Password checks: OWASP's scrypt setting for 32 MB. One takes about half a second of one
    * processor core, so two run at once and a few more wait. When the line is full, the answer

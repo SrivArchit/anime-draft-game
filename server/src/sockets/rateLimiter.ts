@@ -26,7 +26,10 @@ export function createCounter({ max, perMs }: Limit, now: () => number) {
     if (!hasEnded()) count = Math.max(0, count - 1);
   }
 
-  return { allow, undo, hasEnded };
+  /** Whether the next one would be too many. Asking doesn't count. */
+  const isFull = () => !hasEnded() && count >= max;
+
+  return { allow, undo, hasEnded, isFull };
 }
 
 /** One counter for each address, or for any other text, such as an account's name. Addresses stay in memory only and are never logged. */
@@ -46,5 +49,11 @@ export function createAddressLimiter(limit: Limit, now: () => number) {
     }
   }
 
-  return { allow, undo: (address: string): void => counters.get(address)?.undo(), removeEnded, size: () => counters.size };
+  return {
+    allow,
+    undo: (address: string): void => counters.get(address)?.undo(),
+    isFull: (address: string): boolean => counters.get(address)?.isFull() ?? false,
+    removeEnded,
+    size: () => counters.size,
+  };
 }

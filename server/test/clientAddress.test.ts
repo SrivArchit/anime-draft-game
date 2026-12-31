@@ -109,6 +109,8 @@ test('counters of 5,000 addresses are all deleted when they end', () => {
   limiter.allow('a later one');
   limiter.removeEnded();
   assert.equal(limiter.size(), 5_001);
+  assert.deepEqual([limiter.isFull('address 7'), limiter.isFull('a new one')], [true, false]);
+  assert.equal(limiter.size(), 5_001, 'asking adds nothing');
   assert.equal(limiter.allow('address 7'), false, 'a counter that is still running keeps its count');
 
   now = 1_000;

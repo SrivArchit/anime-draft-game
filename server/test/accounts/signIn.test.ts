@@ -137,12 +137,74 @@ accountTest('a made-up forwarded address counts for nothing without a trusted pr
   assert.equal(tries.at(-1)?.code, 'TOO_MANY_TRIES');
 });
 
-accountTest('the right password never counts as a try, and one address can’t go through many names', async ({ browser }) => {
+accountTest('the right password never counts as a wrong try, and one address can’t go through many names', async ({ browser }) => {
   await signUp(browser(), 'Rin');
-  for (let n = 0; n < 25; n += 1) assert.equal(nameOf(await browser().post('sign-in', { username: 'Rin', password: strongPassword })), 'Rin');
+  for (let n = 0; n < 20; n += 1) assert.equal(nameOf(await browser().post('sign-in', { username: 'Rin', password: strongPassword })), 'Rin');
   const codes = [];
   for (let n = 0; n < 61; n += 1) codes.push((await browser().post('sign-in', { username: `Name ${n}`, password: 'a wrong guess' })).code);
   assert.deepEqual([codes[59], codes[60]], ['WRONG_SIGN_IN', 'TOO_MANY_TRIES']);
+});
+
+accountTest('an account keeps only its newest 10 sign-ins, and other accounts keep theirs', async ({ browser, data }) => {
+  const other = browser();
+  await signUp(other, 'Kabir');
+  const devices = Array.from({ length: 13 }, () => browser());
+  const [first, ...rest] = devices;
+  await signUp(first!, 'Rin');
+  for (const device of rest) {
+    await new Promise((resolve) => setTimeout(resolve, 2)); // so that no two begin in the same millisecond
+    assert.equal(nameOf(await device.post('sign-in', { username: 'Rin', password: strongPassword })), 'Rin');
+  }
+  assert.equal(data().signIns.length, 11);
+  const names = [];
+  for (const device of [...devices, other]) names.push(nameOf(await device.get('/api/account')));
+  assert.deepEqual(names, [...Array(3).fill(null), ...Array(10).fill('Rin'), 'Kabir']);
+});
+
+accountTest('20 right passwords are the most for one account, wherever one is asked for and from any address', async ({ browser, data }) => {
+  const mine = browser();
+  await signUp(mine, 'Rin');
+  await signUp(browser(), 'Kabir');
+  let n = 0;
+  const from = () => ({ 'x-forwarded-for': `203.0.113.${(n += 1)}` });
+  const signIn = (password: string, username = 'Rin') => browser().post('sign-in', { username, password }, from());
+  const second = 'a whole new one';
+
+  // One for each place that asks for the password, and wrong ones in between, which don't count here.
+  assert.ok((await mine.post('recovery-code', { password: strongPassword }, from())).reply.ok);
+  assert.ok((await mine.post('password', { current: strongPassword, password: second }, from())).reply.ok);
+  for (let tries = 0; tries < 5; tries += 1) assert.equal((await signIn('a wrong guess')).code, 'WRONG_SIGN_IN');
+  // Many at once, so that none has an answer before the others arrive.
+  const flood = await Promise.all(Array.from({ length: 30 }, () => signIn(second)));
+  assert.equal(flood.filter(({ reply }) => reply.ok).length, 18);
+  assert.equal(flood.filter(({ code }) => code === 'TOO_MANY_TRIES').length, 12);
+
+  // Now nothing is checked. A wrong password gets the same answer as the right one.
+  const { recoveryHash } = data().accounts.find(({ username }) => username === 'Rin')!;
+  const [right, wrong] = [await signIn(second), await signIn('a wrong guess')];
+  assert.deepEqual([right.code, wrong.text], ['TOO_MANY_TRIES', right.text]);
+  mine.cookie = flood.findLast(({ setCookie }) => setCookie)!.setCookie!.split(';')[0]!;
+  assert.equal(nameOf(await mine.get('/api/account')), 'Rin');
+  for (const [path, body] of [['recovery-code', { password: second }], ['password', { current: second, password: 'yet another one' }], ['delete', { password: second }]] as const) {
+    assert.equal((await mine.post(path, body, from())).code, 'TOO_MANY_TRIES', path);
+  }
+  assert.equal(data().accounts.find(({ username }) => username === 'Rin')?.recoveryHash, recoveryHash, 'a refused try changes nothing');
+  assert.equal(nameOf(await signIn(strongPassword, 'Kabir')), 'Kabir', 'other accounts have their own count');
+}, viaProxy);
+
+accountTest('whoever knows the password can’t stop the owner from setting a new one with the recovery code', async ({ browser }) => {
+  let code = await signUp(browser(), 'Rin');
+  const signIn = (password: string) => browser().post('sign-in', { username: 'Rin', password });
+  for (let n = 0; n < 20; n += 1) await signIn(strongPassword);
+  assert.equal((await signIn(strongPassword)).code, 'TOO_MANY_TRIES');
+  const recover = () => browser().post('recover', { username: 'Rin', code, password: 'a whole new one' });
+  // The codes have the same limit of their own, because every right one gives another.
+  for (let n = 0; n < 20; n += 1) {
+    const { reply } = await recover();
+    assert.ok(reply.ok && reply.data.recoveryCode, `code ${n + 1}`);
+    code = reply.data.recoveryCode;
+  }
+  assert.equal((await recover()).code, 'TOO_MANY_TRIES');
 });
 
 accountTest('sign-ups are limited for each address', async ({ browser }) => {

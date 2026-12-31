@@ -605,6 +605,7 @@ An account has a username with a password, or Google, or both. The two are joine
 
 - **The cookie** holds 32 random bytes and nothing else. The database has only their SHA-256 hash. `HttpOnly`: no script on the page can read it. `SameSite=Lax`: requests from other websites go without it. Over https it is also `Secure` and called `__Host-anime-draft`, which no other address can set. Browsers accept that only over https, so at `localhost` it is called `anime-draft-local`.
 - **How long:** 30 days after the last visit. A visit makes it longer at most once a day, so not every visit writes to the database.
+- **How many:** only the newest 10 sign-ins of an account stay. An eleventh signs out the oldest one.
 - **The game's connection** reads the cookie once, when the page connects. So the page connects again after signing in or out. In a room that waits until the player has left it, because a seat has its own token.
 - **The page remembers** the name, the picture and the ways to sign in in `localStorage`, only to show them at once the next time. That proves nothing, and signing out removes it.
 
@@ -1037,7 +1038,7 @@ What one match gave one account. All of it is PRIVATE.
 | `flags` | `gameId`, `turnId`, `seat`, unique | One flag per player per pick. A second one replaces the first. |
 | `accounts` | `usernameKey`, unique | Two people can never get one name, not even at the same moment |
 | `accounts` | `googleId`, unique, only where there is one | One Google account belongs to one player |
-| `signIns` | `accountId` | Finds every sign-in of an account, to end them all |
+| `signIns` | `accountId` | Finds every sign-in of an account, to end them all or keep only the newest 10 |
 | `signIns` | `endsAt`, TTL | Deletes ended sign-ins automatically |
 | `games` | `xpDue`, only where it is `true` | Finds the few matches whose players still wait for XP |
 | `xpEvents` | `accountId`, `day` | Counts a day's matches against the same account |
@@ -1329,7 +1330,8 @@ These go over HTTP, because only an HTTP answer can set the cookie. They exist o
 - **Per address:** 20 new rooms per 10 minutes and 30 join attempts per minute. These are loose because a hostel or campus network can share one address.
 
 - **Accounts, per address:** 300 requests a minute, 20 sign-ups an hour, and 60 wrong tries in 15 minutes.
-- **Accounts, wrong tries for one account:** 10 in 15 minutes from one address, so typing wrong passwords can't lock out a friend. From all addresses together 200 an hour, against many that guess at once. A right try doesn't count.
+- **Accounts, wrong tries for one account:** 10 in 15 minutes from one address, so typing wrong passwords can't lock out a friend. From all addresses together 200 an hour, against many that guess at once. A right try doesn't count here.
+- **Accounts, right passwords for one account:** 20 in 10 minutes from all addresses together, wherever the password is asked for: signing in, a new password, a new recovery code and deleting. After that nothing is checked, so the answer is the same for a right and a wrong one. Recovery codes have the same limit but a count of their own, so whoever knows the password can't stop the owner from setting a new one.
 
 The numbers are in `config/game.ts`. Each count starts with the first event and ends when its time is up. Asking again while blocked doesn't make the wait longer.
 

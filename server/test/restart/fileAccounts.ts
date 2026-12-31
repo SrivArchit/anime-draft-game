@@ -73,6 +73,12 @@ export function makeAccountStore(read: () => AccountData, write: (data: AccountD
     extendSignIn: async (hash, endsAt) => changeSignIns((all) => all.map((signIn) => (signIn._id === hash ? { ...signIn, endsAt } : signIn))),
     removeSignIn: async (hash) => changeSignIns((all) => all.filter(({ _id }) => _id !== hash)),
     removeSignIns: async (id) => changeSignIns((all) => all.filter(({ accountId }) => accountId !== id)),
+    keepNewestSignIns: async (id, count) =>
+      changeSignIns((all) => {
+        const own = all.filter(({ accountId }) => accountId === id).sort((a, b) => b.startedAt.getTime() - a.startedAt.getTime() || (a._id < b._id ? -1 : 1));
+        const older = new Set(own.slice(count).map(({ _id }) => _id));
+        return all.filter(({ _id }) => !older.has(_id));
+      }),
   };
 }
 
