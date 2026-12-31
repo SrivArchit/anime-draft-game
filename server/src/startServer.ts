@@ -6,11 +6,13 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { createAccountService, type AccountService } from './accounts/accountService.ts';
 import { SetupError } from './config/env.ts';
 import { startup, type AccountLimits, type Attribute, type Limits } from './config/game.ts';
+import { createDailyService } from './daily/dailyService.ts';
 import type { Passwords } from './accounts/passwords.ts';
 import type { CheckGoogle } from './accounts/googleCheck.ts';
 import { createApp, type GoogleButton } from './http/app.ts';
 import type { AccountStore } from './persistence/accountStore.ts';
 import type { CharacterCatalogue } from './persistence/characterCatalogue.ts';
+import type { DailyStore } from './persistence/dailyStore.ts';
 import type { FlagStore } from './persistence/flagStore.ts';
 import { describeError, type SavedMatch } from './persistence/savedMatch.ts';
 import type { XpStore } from './persistence/xpStore.ts';
@@ -31,9 +33,10 @@ export type Database = {
   store: MatchStore;
   /** "This feels wrong" about a pick. Kept apart from the matches. */
   flags: FlagStore;
-  /** These two are used only when accounts are on. */
+  /** These three are used only when accounts are on. */
   accounts: AccountStore;
   xp: XpStore;
+  daily: DailyStore;
 };
 
 /** Only when .env says ACCOUNTS=on. */
@@ -92,7 +95,13 @@ export async function startServer({ host, port, database, attributes, trustedPro
         updateBadge: (id, badge) => rooms.updateBadge(id, badge),
       },
     });
-  const onPage = service && accounts && { service, trustedProxies, google: accounts.google };
+  const daily =
+    service &&
+    createDailyService({
+      ...{ store: database.daily, accounts: service, catalogue, isDatabaseConnected: isConnected, schedule: scheduleWithTimeout },
+      updateBadge: (id, badge) => rooms.updateBadge(id, badge),
+    });
+  const onPage = service && daily && accounts && { service, daily, trustedProxies, google: accounts.google };
   const httpServer = createServer(createApp({ catalogue, isDatabaseConnected: isConnected, accounts: onPage }));
   const saver = createMatchSaver({ store: database.store, now: Date.now, schedule: scheduleWithTimeout });
   const { io, rooms } = createSocketServer(httpServer, { catalogue, saver, flags: database.flags, accounts: service, xp, attributes, trustedProxies, limits });

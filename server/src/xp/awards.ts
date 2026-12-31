@@ -92,6 +92,14 @@ function findReason({ players, selections, attributes }: SavedMatch, playerId: s
   return placedByServer * 2 > own.length ? 'idle' : null;
 }
 
+/** One more time for each of these feats, and the titles that it brings. */
+export function countFeats(progress: Progress, feats: TitleKey[]): Pick<Progress, 'titleCounts'> & { newTitles: TitleKey[] } {
+  const titleCounts = { ...progress.titleCounts };
+  for (const title of feats) titleCounts[title] = (titleCounts[title] ?? 0) + 1;
+  const isNew = ({ key, times }: (typeof titles)[number]) => feats.includes(key) && !progress.titles.includes(key) && (titleCounts[key] ?? 0) >= times;
+  return { titleCounts, newTitles: titles.filter(isNew).map(({ key }) => key) };
+}
+
 /**
  * Adds an award to an account. `today` is what the account already has from that day.
  * After 10 matches against the same account it gives no more XP, but titles and the record
@@ -104,10 +112,7 @@ export function addAward(progress: Progress, award: Award, today: XpEvent[]): { 
   const isLimited = award.xp > 0 && opponentIds.length > 0 && opponentIds.every((id) => matchesAgainst(id) >= xpSettings.matchesPerOpponent);
   const xp = isLimited ? 0 : award.xp;
 
-  const titleCounts = { ...progress.titleCounts };
-  for (const title of feats) titleCounts[title] = (titleCounts[title] ?? 0) + 1;
-  const newTitles = titles.filter(({ key, times }) => feats.includes(key) && !progress.titles.includes(key) && (titleCounts[key] ?? 0) >= times).map(({ key }) => key);
-
+  const { titleCounts, newTitles } = countFeats(progress, feats);
   const { matches, wins } = progress.record[mode] ?? { matches: 0, wins: 0 };
   return {
     progress: {

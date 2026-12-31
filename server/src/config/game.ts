@@ -20,6 +20,8 @@ export type ConfiguredAttribute = Attribute & {
   short: string;
   /** Said during this attribute's Clash round, where the highest rating wins it. */
   clashNote?: string;
+  /** How a daily question asks for the higher rating. Without it: "Who has more Speed?" */
+  question?: string;
 };
 
 // This repository is public, so the weights here are only placeholders, all equal. The real
@@ -34,12 +36,12 @@ export const attributes: ConfiguredAttribute[] = [
   { key: 'strength', name: 'Strength', kanji: '力', short: 'STR', weight: 10, description: 'Raw physical power' },
   { key: 'speed', name: 'Speed', kanji: '速', short: 'SPD', weight: 10, description: 'How fast they travel' },
   { key: 'durability', name: 'Durability', kanji: '耐', short: 'DUR', weight: 10, description: 'How much they can take' },
-  { key: 'combatSkills', name: 'Combat Skills', kanji: '武', short: 'CMB', weight: 10, description: 'Fighting technique' },
-  { key: 'abilities', name: 'Abilities', kanji: '技', short: 'ABL', weight: 10, description: 'Special techniques' },
-  { key: 'support', name: 'Support', kanji: '援', short: 'SUP', weight: 10, description: 'Healing and teamwork' },
-  { key: 'trashBin', name: 'Trash Bin', kanji: '敗', short: 'TRB', weight: 10, description: 'How often they lose', clashNote: 'The more useless character wins this round.' },
-  { key: 'iq', name: 'IQ', kanji: '知', short: 'IQ', weight: 10, description: 'Knowledge and planning' },
-  { key: 'battleIq', name: 'Battle IQ', kanji: '戦', short: 'BIQ', weight: 10, description: 'Tactics in a fight' },
+  { key: 'combatSkills', name: 'Combat Skills', kanji: '武', short: 'CMB', weight: 10, description: 'Fighting technique', question: 'Who has better Combat Skills?' },
+  { key: 'abilities', name: 'Abilities', kanji: '技', short: 'ABL', weight: 10, description: 'Special techniques', question: 'Who has better Abilities?' },
+  { key: 'support', name: 'Support', kanji: '援', short: 'SUP', weight: 10, description: 'Healing and teamwork', question: 'Who is better at Support?' },
+  { key: 'trashBin', name: 'Trash Bin', kanji: '敗', short: 'TRB', weight: 10, description: 'How often they lose', clashNote: 'The more useless character wins this round.', question: 'Trash Bin: who loses more often?' },
+  { key: 'iq', name: 'IQ', kanji: '知', short: 'IQ', weight: 10, description: 'Knowledge and planning', question: 'Who has a higher IQ?' },
+  { key: 'battleIq', name: 'Battle IQ', kanji: '戦', short: 'BIQ', weight: 10, description: 'Tactics in a fight', question: 'Who has a higher Battle IQ?' },
   { key: 'aura', name: 'Aura', kanji: '気', short: 'AUR', weight: 10, description: 'Charisma and presence' },
 ];
 
@@ -238,7 +240,10 @@ export const ranks: { key: RankKey; name: string; from: number }[] = [
   { key: 'mythic', name: 'Mythic', from: 50 },
 ];
 
-/** In the order of the profile. `times`: how many matches it takes. The feats are in xp/titles.ts. */
+/**
+ * In the order of the profile. `times`: how many matches it takes, or days for the last one.
+ * The feats are in xp/titles.ts, and the last one is in daily/daily.ts.
+ */
 export const titles: { key: TitleKey; name: string; how: string; times: number }[] = [
   { key: 'unlucky-genius', name: 'Unlucky Genius', how: 'Win with very unlucky cards.', times: 1 },
   { key: 'perfect-fit', name: 'Perfect Fit', how: 'Place your cards at 95%, or at 100% in a Mega draft.', times: 1 },
@@ -247,7 +252,35 @@ export const titles: { key: TitleKey; name: string; how: string; times: number }
   { key: 'trash-collector', name: 'Trash Collector', how: 'Win 5 matches where the lowest score wins.', times: 5 },
   { key: 'by-a-hair', name: 'By a Hair', how: 'Win by less than 1 point. Not in a Clash.', times: 1 },
   { key: 'so-close', name: 'So Close', how: 'Lose 3 times by less than 1 point. Not in a Clash.', times: 3 },
+  { key: 'big-brain', name: 'Big Brain', how: 'Get all 5 daily questions right on 5 days.', times: 5 },
 ];
+
+/**
+ * The daily questions: "Who has more Speed?", with two characters to choose from. Every player
+ * gets their own. The rules are in daily/.
+ */
+export const dailySettings = {
+  /** How long a player has for each. As in a match, bufferMs more pass before it counts as too late. */
+  seconds: 15,
+  bufferMs: timing.turnBufferMs,
+  /**
+   * How far apart the two ratings are, and how many questions a day are of that kind. They come
+   * in a random order. Players never hear which kind a question is.
+   */
+  kinds: [
+    { key: 'easy', from: 35, to: 100, count: 1 },
+    { key: 'medium', from: 20, to: 34, count: 2 },
+    { key: 'hard', from: 10, to: 19, count: 2 },
+  ],
+  xpPerRight: 10,
+  /** On top of it, for all of them. */
+  xpForAll: 20,
+  /** How long the server keeps a day's questions. */
+  keepMs: 30 * 24 * 60 * 60_000,
+} as const;
+
+/** How many questions there are in a day. */
+export const dailyCount: number = dailySettings.kinds.reduce((sum, { count }) => sum + count, 0);
 
 export const saving = {
   /** A save that takes longer counts as failed, so it can't block the saves after it. */

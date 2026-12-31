@@ -10,14 +10,16 @@ import {
 import express, { type ErrorRequestHandler } from 'express';
 import { randomInt as cryptoRandomInt } from 'node:crypto';
 import type { BlockList } from 'node:net';
-import { attributes, clashLabels, lobbyOptions, ranks, reactions, timing, titles } from '../config/game.ts';
+import { attributes, clashLabels, dailyCount, dailySettings, lobbyOptions, ranks, reactions, timing, titles } from '../config/game.ts';
 import { modes } from '../domain/modes/index.ts';
 import { winRules } from '../domain/winRules/index.ts';
 import type { RandomInt } from '../domain/match.ts';
 import type { AccountService } from '../accounts/accountService.ts';
+import type { DailyService } from '../daily/dailyService.ts';
 import { errorText } from '../errorText.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
 import { createAccountRouter } from './accounts.ts';
+import { createDailyRouter } from './daily.ts';
 
 type AppOptions = {
   catalogue: CharacterCatalogue;
@@ -30,6 +32,7 @@ type AppOptions = {
 
 export type AccountsOnPage = {
   service: AccountService;
+  daily: DailyService;
   trustedProxies: BlockList | null;
   /** Null without a Google client ID. */
   google: GoogleButton | null;
@@ -93,6 +96,7 @@ export function createApp({ catalogue, isDatabaseConnected, accounts = null, ran
               googleClientId: findGoogleButton(accounts.google, request.headers.host),
               ranks: ranks.map(({ key, name }) => ({ key, name })),
               titles: titles.map(({ key, name, how }) => ({ key, name, how })),
+              daily: { questions: dailyCount, seconds: dailySettings.seconds, xpPerRight: dailySettings.xpPerRight, xpForAll: dailySettings.xpForAll },
             },
           }
         : {}),
@@ -118,7 +122,11 @@ export function createApp({ catalogue, isDatabaseConnected, accounts = null, ran
     response.json(showcaseSchema.parse(showcase));
   });
 
-  if (accounts) app.use('/api/account', createAccountRouter({ accounts: accounts.service, trustedProxies: accounts.trustedProxies }));
+  if (accounts) {
+    const { service, daily, trustedProxies } = accounts;
+    app.use('/api/account', createAccountRouter({ accounts: service, trustedProxies }));
+    app.use('/api/daily', createDailyRouter({ daily, trustedProxies }));
+  }
 
   app.use('/api', (_request, response) => {
     response.status(404).json({ error: { code: 'NOT_FOUND', message: 'There is no such endpoint.' } });

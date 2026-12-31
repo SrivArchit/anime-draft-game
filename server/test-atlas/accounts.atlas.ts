@@ -1,4 +1,4 @@
-// Accounts and XP against real MongoDB on Atlas: unique names and Google IDs, a recovery code
+// Accounts, XP and daily questions against real MongoDB on Atlas: unique names and Google IDs, a recovery code
 // that works once, transactions that count a match once, and a deletion that leaves nothing.
 // Uses a new throwaway database on the same cluster, never the game's own, and deletes it
 // afterwards. Not part of npm test, because it needs the network:
@@ -13,6 +13,8 @@ import { readMongoUri } from '../src/config/env.ts';
 import { attributes } from '../src/config/game.ts';
 import { createAccountIndexes, createMongoAccountStore, type SavedAccount } from '../src/persistence/accountStore.ts';
 import { buildCatalogue } from '../src/persistence/characterCatalogue.ts';
+import { answerQuestion, dailyIdOf, makeDaily, openQuestion } from '../src/daily/daily.ts';
+import { createDailyIndexes, createMongoDailyStore } from '../src/persistence/dailyStore.ts';
 import { createGameIndexes } from '../src/persistence/matchStore.ts';
 import { deletedName } from '../src/persistence/savedMatch.ts';
 import { createMongoXpStore, createXpIndexes, type Decide } from '../src/persistence/xpStore.ts';
@@ -54,6 +56,7 @@ before(async () => {
   for (let start = 0; start < 2; start += 1) {
     await createAccountIndexes();
     await createXpIndexes();
+    await createDailyIndexes();
   }
   await createGameIndexes();
 });
@@ -194,6 +197,56 @@ test('matches that owe XP are found until they are settled, and MongoDB deletes 
   assert.deepEqual((await xpStore.findEvents(['match-a:id-of-Nami', 'nothing'])).map(({ xp }) => xp), [50]);
 });
 
+const dailyStore = createMongoDailyStore();
+const noon = Date.parse('2027-01-05T06:30:00Z');
+/** Five questions about made-up characters. `first` is right in all of them. */
+const makeQuestions = (first = 'a') =>
+  Array.from({ length: 5 }, (_, index) => ({
+    ...{ attributeKey: `attribute-${index}`, text: 'Who?', answerId: `${first}-${index}`, kind: 'easy' as const },
+    characters: ['a', 'b'].map((name) => ({ characterId: `${name}-${index}`, name, anime: 'Test', imageUrl: 'https://example.com/a.png' })) as Parameters<typeof makeDaily>[2][number]['characters'],
+  }));
+
+test('two tabs that start the daily at once get the same questions, and one answer gives its XP once', async () => {
+  assertThrowaway();
+  assert.equal(await store.create(account('Robin')), 'created');
+  const accountId = 'id-of-Robin';
+  const saved = await Promise.all(['a', 'b', 'a', 'b'].map((first) => dailyStore.create(makeDaily(day, accountId, makeQuestions(first), noon))));
+  assert.equal(new Set(saved.map((daily) => JSON.stringify(daily))).size, 1, 'the first one that was saved');
+  const id = dailyIdOf(day, accountId);
+  assert.deepEqual(await dailyStore.find(id), saved[0]);
+  const right = saved[0]!.questions[0]!.answerId;
+
+  const open = () => dailyStore.change(id, accountId, (daily) => ({ daily: openQuestion(daily, 1, noon), progress: null }));
+  await Promise.all([open(), open(), open()]);
+  const answer = () =>
+    dailyStore.change(id, accountId, (daily, progress) => {
+      const answered = answerQuestion(daily, progress, 1, right, noon + 1_000);
+      return answered.daily === daily ? null : answered;
+    });
+  // A match gives XP to the same account at the same moment. Neither may lose the other's.
+  const [answers] = await Promise.all([Promise.all([answer(), answer(), answer(), answer()]), give('match-daily', award('Robin', 'Nami'))]);
+  assert.ok(answers.every((given) => given?.daily.xp === 10));
+  assert.equal((await store.find(accountId))?.xp, 60);
+  const failed = dailyStore.change(id, accountId, () => assert.fail('broken on purpose'));
+  await assert.rejects(failed, /broken on purpose/);
+  assert.equal(await dailyStore.change(id, 'id-of-Nami', () => assert.fail('someone else’s')), null);
+  const indexes = await collection('dailies').indexes();
+  assert.equal(indexes.find(({ key }) => 'expiresAt' in key)?.expireAfterSeconds, 0);
+});
+
+test('the counts for the daily questions add up, also when many answers come at once', async () => {
+  assertThrowaway();
+  const change = { characterId: 'a-0', attributeKey: 'speed' };
+  await Promise.all(Array.from({ length: 8 }, () => dailyStore.addStats([{ ...change, add: { answers: 1, higher: 1 } }, { ...change, characterId: 'b-0', add: { answers: 1 } }])));
+  await dailyStore.addStats([{ ...change, add: { shouldBeHigher: 1 } }]);
+  await dailyStore.addStats([{ ...change, add: { shouldBeHigher: -1 } }]);
+  const saved = await collection('questionStats').find().sort({ _id: 1 }).toArray();
+  assert.deepEqual(saved, [
+    { _id: 'a-0:speed', ...change, answers: 8, higher: 8, shouldBeHigher: 0 },
+    { _id: 'b-0:speed', ...change, characterId: 'b-0', answers: 8 },
+  ]);
+});
+
 /** Made up, so that nobody waits for real players. The service itself is the real one. */
 const catalogue = buildCatalogue(
   Array.from({ length: 3 }, (_, index) => ({
@@ -235,6 +288,7 @@ test('an account from sign-up to deletion, with nothing readable in the database
   const own = { ...award('Brook', 'Kai'), accountId: id };
   assert.equal((await give('match-2', own))?.account.xp, 50);
   await give('match-2', { ...award('Kai', 'Brook'), opponentIds: [id, 'id-of-Nami'] });
+  await dailyStore.create(makeDaily(day, id, makeQuestions(), noon));
   const gone = await service.deleteAccount(from, changed.token, { password: 'nine quiet lanterns' });
   assert.deepEqual(gone, { ok: true, account: null, token: null });
   const names = (await collection('games').find().sort({ _id: 1 }).toArray()).map(({ players }) => (players as ReturnType<typeof player>[]).map(({ username, accountId }) => [username, accountId]));
@@ -244,6 +298,6 @@ test('an account from sign-up to deletion, with nothing readable in the database
   ]);
   const kept = await xpStore.findEvents([eventIdOf('match-2', 'id-of-Kai')]);
   assert.deepEqual(kept.map(({ opponentIds }) => opponentIds), [['id-of-Nami']], 'Kai’s event no longer names the player');
-  const left = JSON.stringify(await Promise.all(['accounts', 'signIns', 'xpEvents', 'games'].map((name) => collection(name).find().toArray())));
+  const left = JSON.stringify(await Promise.all(['accounts', 'signIns', 'xpEvents', 'dailies', 'questionStats', 'games'].map((name) => collection(name).find().toArray())));
   for (const text of ['Brook', 'brook', id]) assert.ok(!left.includes(text), 'something of the player is left');
 });

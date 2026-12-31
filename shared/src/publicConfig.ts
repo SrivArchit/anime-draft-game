@@ -83,6 +83,8 @@ export const publicConfigSchema = z.strictObject({
       ranks: z.array(z.strictObject({ key: rankKeySchema, name: z.string() })),
       /** Every title, and how to earn it, in the order of the profile. */
       titles: z.array(z.strictObject({ key: titleKeySchema, name: z.string(), how: z.string() })),
+      /** The daily questions: how many, how long each lasts, and the XP for each right answer and on top for all of them. */
+      daily: z.strictObject({ questions: z.number().int(), seconds: z.number().int(), xpPerRight: z.number().int(), xpForAll: z.number().int() }),
     })
     .optional(),
 });

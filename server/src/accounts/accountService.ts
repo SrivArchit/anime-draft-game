@@ -422,10 +422,14 @@ export function createAccountService(options: AccountServiceOptions) {
     }
   }
 
+  /** For the daily questions. Null for a guest. It throws when the database doesn't answer. */
+  const findSignedIn = async (token: string): Promise<SavedAccount | null> => (await findOwner(token))?.account ?? null;
+
   return {
     ...{ signUp, signIn, signInWithGoogle, recover, read, signOut, signOutEverywhere },
     ...{ choosePicture, chooseTitle, changePassword, renewRecoveryCode, connectGoogle, disconnectGoogle, deleteAccount, listPictures },
     findEntrant,
+    findSignedIn,
     /** Asked again in the very moment of entering. */
     isDeleted: (accountId: string) => deleted.has(accountId),
     /** Counts one request that never gets as far as the functions above. */

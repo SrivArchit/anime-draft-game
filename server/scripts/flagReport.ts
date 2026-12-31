@@ -1,11 +1,17 @@
-// The rows of server/data/flags.csv: for each pick that players flagged, how many said
-// it should be better or worse, and in how many matches. Built only from the flags, the
-// characters' names and the names of the Clash labels, so a rating can't end up in the file.
+// The rows of the two files that `npm run flags` writes. They are built only from what players
+// said, the characters' names and the names of the Clash labels, so a rating can't end up in them.
+//
+// server/data/flags.csv: for each pick that players flagged after a match, how many said
+// it should be better or worse, and in how many matches.
 //
 // A flag from a Clash also says what the pick was up against and how close it was, so
 // those get rows of their own: "worse against Goku, Neg diff" is not the same complaint
 // as "worse" alone.
+//
+// server/data/daily-questions.csv: for each character and attribute in the daily questions, how
+// often players ranked the character higher or lower than the sheet does.
 
+import type { SavedStats } from '../src/persistence/dailyStore.ts';
 import type { Flag } from '../src/persistence/flagStore.ts';
 
 export type FlagRow = {
@@ -81,6 +87,8 @@ const cell = (value: string | number): string => {
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 };
 
+const join = (lines: (string | number)[][]): string => lines.map((line) => line.map(cell).join(',')).join('\r\n') + '\r\n';
+
 export function toCsv(rows: FlagRow[]): string {
   const lines = rows.map(({ id, name, attribute, better, worse, matches, upAgainst, clashLabel }) => [
     id,
@@ -92,5 +100,25 @@ export function toCsv(rows: FlagRow[]): string {
     upAgainst,
     clashLabel,
   ]);
-  return [header, ...lines].map((line) => line.map(cell).join(',')).join('\r\n') + '\r\n';
+  return join([header, ...lines]);
+}
+
+const dailyHeader = ['Id', 'Name', 'Attribute', 'Answers', 'Ranked higher', 'Ranked lower', 'Should be higher', 'Should be lower'];
+
+/**
+ * Only where players and the sheet disagree. Those that most players called wrong come first,
+ * then those that were ranked differently most often.
+ */
+export function toDailyCsv(stats: SavedStats[], names: Map<string, string>, attributes: { key: string; name: string }[]): string {
+  const rows = stats.map(({ characterId, attributeKey, answers = 0, higher = 0, lower = 0, shouldBeHigher = 0, shouldBeLower = 0 }) => ({
+    ...{ characterId, answers, higher, lower, shouldBeHigher, shouldBeLower, order: attributes.findIndex(({ key }) => key === attributeKey) },
+    attribute: attributes.find(({ key }) => key === attributeKey)?.name ?? attributeKey,
+    flags: shouldBeHigher + shouldBeLower,
+    differences: higher + lower,
+  }));
+  const lines = rows
+    .filter(({ flags, differences }) => flags > 0 || differences > 0)
+    .sort((a, b) => b.flags - a.flags || b.differences - a.differences || a.characterId.localeCompare(b.characterId, 'en', { numeric: true }) || a.order - b.order)
+    .map((row) => [row.characterId, names.get(row.characterId) ?? missingName, row.attribute, row.answers, row.higher, row.lower, row.shouldBeHigher, row.shouldBeLower]);
+  return join([dailyHeader, ...lines]);
 }

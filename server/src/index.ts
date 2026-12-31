@@ -4,6 +4,7 @@ import { errorText } from './errorText.ts';
 import { createAccountIndexes, createMongoAccountStore } from './persistence/accountStore.ts';
 import { loadCatalogue } from './persistence/characterCatalogue.ts';
 import { connectDatabase, disconnectDatabase, isDatabaseConnected } from './persistence/database.ts';
+import { createDailyIndexes, createMongoDailyStore } from './persistence/dailyStore.ts';
 import { createFlagIndexes, createMongoFlagStore } from './persistence/flagStore.ts';
 import { createGameIndexes, createMongoMatchStore } from './persistence/matchStore.ts';
 import { createMongoXpStore, createXpIndexes } from './persistence/xpStore.ts';
@@ -46,6 +47,7 @@ async function start() {
       if (hasAccounts) {
         await createAccountIndexes();
         await createXpIndexes();
+        await createDailyIndexes();
       }
     },
     disconnect: disconnectDatabase,
@@ -55,6 +57,7 @@ async function start() {
     flags: createMongoFlagStore(),
     accounts: createMongoAccountStore(),
     xp: createMongoXpStore(),
+    daily: createMongoDailyStore(),
   };
 
   const server = await startServer({ host, port, database: mongo, attributes, trustedProxies, accounts, hasStatusLine });

@@ -28,6 +28,7 @@ export function findFeats(match: SavedMatch, playerId: string): TitleKey[] {
     'trash-collector': hasWon && howToWin === 'lowest-score',
     'by-a-hair': hasWon && isClose,
     'so-close': !hasWon && isClose,
+    'big-brain': false, // only the daily questions count for it
   };
   return (Object.keys(feats) as TitleKey[]).filter((title) => feats[title]);
 }

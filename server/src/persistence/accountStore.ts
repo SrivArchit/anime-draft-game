@@ -7,6 +7,7 @@ import type { TitleKey } from '@anime-draft/shared';
 import mongoose from 'mongoose';
 import type { SavedPassword } from '../accounts/passwords.ts';
 import type { Progress } from '../xp/awards.ts';
+import { removeDailies } from './dailyStore.ts';
 import { deletedName, type SavedMatch } from './savedMatch.ts';
 import { removeXpEvents } from './xpStore.ts';
 
@@ -62,7 +63,7 @@ export type AccountStore = {
   connectGoogle: (accountId: string, googleId: string) => Promise<boolean>;
   /** False if there is no password, because then Google is the only way in. */
   disconnectGoogle: (accountId: string) => Promise<boolean>;
-  /** The account, its sign-ins, its XP, and its name in saved matches. */
+  /** The account, its sign-ins, its XP, its daily questions, and its name in saved matches. */
   remove: (accountId: string) => Promise<void>;
 
   findSignIn: (tokenHash: string) => Promise<SavedSignIn | null>;
@@ -151,9 +152,12 @@ export function createMongoAccountStore(): AccountStore {
       const changes = { 'players.$[owner].username': deletedName, 'players.$[owner].accountId': null };
       await findGames().updateMany({ 'players.accountId': accountId }, { $set: changes }, { arrayFilters: [{ 'owner.accountId': accountId }] });
       await removeXpEvents(accountId);
+      await removeDailies(accountId);
       await findAccounts().deleteOne({ _id: accountId });
       await findSignIns().deleteMany({ accountId });
-      await removeXpEvents(accountId); // again, in case a match was giving it XP in this very moment
+      // Again, in case a match was giving it XP, or another tab got its questions, in this very moment.
+      await removeXpEvents(accountId);
+      await removeDailies(accountId);
     },
 
     findSignIn: (tokenHash) => findSignIns().findOne({ _id: tokenHash }),

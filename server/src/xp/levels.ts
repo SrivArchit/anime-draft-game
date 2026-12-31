@@ -28,3 +28,7 @@ export function describeLevel(xp: number): Level {
 
 /** The day in India at this time, such as 2027-01-05. A new one starts at midnight there. */
 export const dayOf = (time: Date): string => new Date(time.getTime() + xpSettings.aheadOfUtcMs).toISOString().slice(0, 10);
+
+const dayMs = 24 * 60 * 60_000;
+/** How long it is until the next one. */
+export const untilNextDay = (time: number): number => dayMs - ((time + xpSettings.aheadOfUtcMs) % dayMs);

@@ -1,15 +1,18 @@
-// A stand-in for the accounts, signIns and xpEvents collections, in memory or in a file. It
+// A stand-in for the collections about accounts, in memory or in a file. It
 // refuses a second account with one name or one Google ID, as MongoDB's unique indexes do.
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deserialize, serialize } from 'node:v8';
 import type { AccountStore, SavedAccount, SavedSignIn } from '../../src/persistence/accountStore.ts';
+import type { SavedDaily } from '../../src/daily/daily.ts';
+import type { QuestionStats } from '../../src/daily/stats.ts';
+import type { DailyStore, SavedStats } from '../../src/persistence/dailyStore.ts';
 import type { XpStore } from '../../src/persistence/xpStore.ts';
 import { progressOf, type XpEvent } from '../../src/xp/awards.ts';
 
-export type AccountData = { accounts: SavedAccount[]; signIns: SavedSignIn[]; xpEvents: XpEvent[] };
-const nothing = (): AccountData => ({ accounts: [], signIns: [], xpEvents: [] });
+export type AccountData = { accounts: SavedAccount[]; signIns: SavedSignIn[]; xpEvents: XpEvent[]; dailies: SavedDaily[]; questionStats: SavedStats[] };
+const nothing = (): AccountData => ({ accounts: [], signIns: [], xpEvents: [], dailies: [], questionStats: [] });
 
 /** `removeFromGames` does what the real store does in the games collection. */
 export function makeAccountStore(read: () => AccountData, write: (data: AccountData) => void, removeFromGames: (accountId: string) => void): AccountStore {
@@ -61,8 +64,10 @@ export function makeAccountStore(read: () => AccountData, write: (data: AccountD
     },
     async remove(id) {
       removeFromGames(id);
-      const { accounts, signIns, xpEvents } = read();
+      const { accounts, signIns, xpEvents, dailies, questionStats } = read();
       write({
+        questionStats,
+        dailies: dailies.filter(({ accountId }) => accountId !== id),
         accounts: accounts.filter(({ _id }) => _id !== id),
         signIns: signIns.filter(({ accountId }) => accountId !== id),
         xpEvents: xpEvents.filter(({ accountId }) => accountId !== id).map((event) => ({ ...event, opponentIds: event.opponentIds.filter((other) => other !== id) })),
@@ -103,6 +108,44 @@ export function makeXpStore(read: () => AccountData, write: (data: AccountData) 
   };
 }
 
+/** As above: no await inside, so each is one step. */
+export function makeDailyStore(read: () => AccountData, write: (data: AccountData) => void): DailyStore {
+  return {
+    find: async (id) => structuredClone(read().dailies.find(({ _id }) => _id === id) ?? null),
+    async create(daily) {
+      const data = read();
+      const known = data.dailies.find(({ _id }) => _id === daily._id);
+      if (!known) write({ ...data, dailies: [...data.dailies, structuredClone(daily)] });
+      return structuredClone(known ?? daily);
+    },
+    async change(dailyId, accountId, decide) {
+      const data = read();
+      const account = data.accounts.find(({ _id }) => _id === accountId);
+      const daily = data.dailies.find((one) => one._id === dailyId && one.accountId === accountId);
+      if (!account || !daily) return null;
+      const next = decide(structuredClone(daily), progressOf(structuredClone(account)));
+      if (!next) return structuredClone({ daily, account });
+      const changed = { ...account, ...structuredClone(next.progress) };
+      write({
+        ...data,
+        accounts: data.accounts.map((other) => (other === account ? changed : other)),
+        dailies: data.dailies.map((other) => (other === daily ? structuredClone(next.daily) : other)),
+      });
+      return structuredClone({ daily: next.daily, account: changed });
+    },
+    async addStats(changes) {
+      const data = read();
+      const questionStats = structuredClone(data.questionStats);
+      for (const { characterId, attributeKey, add } of changes) {
+        let stats = questionStats.find((one) => one.characterId === characterId && one.attributeKey === attributeKey);
+        if (!stats) questionStats.push((stats = { _id: `${characterId}:${attributeKey}`, characterId, attributeKey }));
+        for (const [key, amount] of Object.entries(add) as [keyof QuestionStats, number][]) stats[key] = (stats[key] ?? 0) + amount;
+      }
+      write({ ...data, questionStats });
+    },
+  };
+}
+
 /** In memory, and what is in it, to look at. */
 export function makeMemoryAccounts(removeFromGames: (accountId: string) => void = () => {}) {
   let data = nothing();
@@ -110,7 +153,7 @@ export function makeMemoryAccounts(removeFromGames: (accountId: string) => void 
   const read = () => data;
   const settled: string[] = [];
   const xp = makeXpStore(read, write, { findDue: async () => [], settle: async (gameId) => void settled.push(gameId) });
-  return { store: makeAccountStore(read, write, removeFromGames), xp, read, settled };
+  return { store: makeAccountStore(read, write, removeFromGames), xp, daily: makeDailyStore(read, write), read, settled };
 }
 
 const fileOf = (folder: string) => join(folder, 'accounts.data');
@@ -134,9 +177,15 @@ export function changeAccount(folder: string, username: string, changes: Partial
   writeAccounts(folder, data);
 }
 
+/** For a test that can't wait 15 seconds, or until midnight. */
+export function changeDailies(folder: string, change: (daily: SavedDaily) => SavedDaily): void {
+  const data = readAccounts(folder);
+  writeAccounts(folder, { ...data, dailies: data.dailies.map(change) });
+}
+
 /** Survives when the server process is killed. */
-export function makeFileAccounts(folder: string, removeFromGames: (accountId: string) => void, games: Pick<XpStore, 'findDue' | 'settle'>): { accounts: AccountStore; xp: XpStore } {
+export function makeFileAccounts(folder: string, removeFromGames: (accountId: string) => void, games: Pick<XpStore, 'findDue' | 'settle'>): { accounts: AccountStore; xp: XpStore; daily: DailyStore } {
   const write = (data: AccountData) => writeAccounts(folder, data);
   const read = () => readAccounts(folder);
-  return { accounts: makeAccountStore(read, write, removeFromGames), xp: makeXpStore(read, write, games) };
+  return { accounts: makeAccountStore(read, write, removeFromGames), xp: makeXpStore(read, write, games), daily: makeDailyStore(read, write) };
 }

@@ -8,8 +8,8 @@ const wholeNumber = z.number().int().min(0);
 /** A rank comes with the level. Lowest first. */
 export const rankKeySchema = z.enum(['rookie', 'challenger', 'rival', 'ace', 'captain', 'master', 'legend', 'mythic']);
 
-/** For feats in matches. A player chooses which one shows by their name. */
-export const titleKeySchema = z.enum(['unlucky-genius', 'perfect-fit', 'broke-billionaire', 'no-mercy', 'trash-collector', 'by-a-hair', 'so-close']);
+/** For feats in matches, and the last one for the daily questions. A player chooses which one shows by their name. */
+export const titleKeySchema = z.enum(['unlucky-genius', 'perfect-fit', 'broke-billionaire', 'no-mercy', 'trash-collector', 'by-a-hair', 'so-close', 'big-brain']);
 
 /** Where a player stands. Only they get this: others see the rank and the title, never XP or a level. */
 export const levelSchema = z

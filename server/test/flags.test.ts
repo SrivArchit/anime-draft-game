@@ -1,8 +1,8 @@
-// The flags collection and the file that `npm run flags` writes.
+// The flags collection and the files that `npm run flags` writes.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildFlagRows, missingName, toCsv } from '../scripts/flagReport.ts';
+import { buildFlagRows, missingName, toCsv, toDailyCsv } from '../scripts/flagReport.ts';
 import { createMongoFlagStore, type Flag, type FlagsCollection } from '../src/persistence/flagStore.ts';
 
 const attributes = [
@@ -81,6 +81,27 @@ test('the file: a header, and names with commas or quotes kept whole', () => {
     'Id,Name,Attribute,Should be better,Should be worse,Matches,Up against,Clash label\r\n10,"Ichigo ""Berry"" Kurosaki, Substitute",Speed,0,1,1,,\r\n',
   );
   assert.equal(toCsv([]), 'Id,Name,Attribute,Should be better,Should be worse,Matches,Up against,Clash label\r\n');
+});
+
+test('the daily questions: only where players disagree with the sheet, the most flagged first', () => {
+  const stats = (characterId: string, attributeKey: string, counts: object) => ({ _id: `${characterId}:${attributeKey}`, characterId, attributeKey, ...counts });
+  const csv = toDailyCsv(
+    [
+      stats('1', 'speed', { answers: 9 }),
+      stats('2', 'speed', { answers: 8, lower: 5 }),
+      stats('10', 'strength', { answers: 4, higher: 3, shouldBeHigher: 2 }),
+      stats('99', 'speed', { answers: 4, higher: 1, shouldBeHigher: 0 }), // a flag that was taken back
+    ],
+    names,
+    attributes,
+  );
+  assert.deepEqual(csv.split('\r\n'), [
+    'Id,Name,Attribute,Answers,Ranked higher,Ranked lower,Should be higher,Should be lower',
+    '10,"Ichigo ""Berry"" Kurosaki, Substitute",Strength,4,3,0,2,0',
+    '2,Monkey D. Luffy,Speed,8,0,5,0,0',
+    `99,${missingName},Speed,4,1,0,0,0`,
+    '',
+  ]);
 });
 
 test('MongoDB: one flag per player per pick, replaced by a new one, and deleted when taken back', async () => {

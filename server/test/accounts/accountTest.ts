@@ -128,7 +128,7 @@ export function accountTest(name: string, run: (world: AccountWorld) => Promise<
           const { password, current, code, credential } = (typeof body === 'object' ? body : {}) as Record<string, string>;
           for (const secret of [password, current, credential]) if (typeof secret === 'string' && secret.length > 6) secrets.add(secret);
           if (typeof code === 'string') codes.add(code);
-          return send('POST', `/api/account/${path}`, typeof body === 'string' ? body : JSON.stringify(body), extra);
+          return send('POST', path.startsWith('/') ? path : `/api/account/${path}`, typeof body === 'string' ? body : JSON.stringify(body), extra);
         },
         connect: (session = {}, extra = {}) =>
           new Promise((resolve, reject) => {
@@ -183,6 +183,7 @@ function checkNothingPrivate({ answers, players, logs, secrets, codes, data: { a
   const names = [
     ...['usernameKey', 'googleId', 'recoveryHash', 'accountId', 'pictureId', 'salt', 'hash', 'ratings', 'isHidden', 'endsAt'],
     ...['titleCounts', 'opponentIds', 'xpDue', 'isXpDue', 'xpNews', 'broke', 'day', 'expiresAt', 'badge'],
+    ...['answerId', 'kind', 'openedAt', 'closedAt', 'questionStats'],
   ];
   const texts = [...answers, ...players.flatMap(({ messages }) => messages.map((message) => JSON.stringify(message)))];
   for (const text of texts) {
