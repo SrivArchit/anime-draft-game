@@ -2,12 +2,12 @@
 
 import { useSyncExternalStore } from 'react';
 import { accounts, isPlainHttp } from '../room/useRoom.ts';
-import { isProfilePath, subscribeToPath } from './profilePath.ts';
+import { readPlayerPage, subscribeToPath, type PlayerPage } from './pagePath.ts';
 
 export type { AccountResult } from './accountStore.ts';
 export { checkFilled, checkNewName, checkNewPassword, checkRecoveryCode } from './checkAccount.ts';
 export { drawGoogleButton, type GoogleButtonText } from './googleButton.ts';
-export { closeProfile, openProfile } from './profilePath.ts';
+export { closePage, openPage } from './pagePath.ts';
 
 /** No password may cross a network in plain text, so the server refuses every sign-in on such an address. */
 export const canSignInHere = !isPlainHttp;
@@ -18,5 +18,5 @@ export function useAccount() {
   return { ...view, ...accounts.actions };
 }
 
-/** Whether the address bar says /profile. */
-export const useIsProfilePath = (): boolean => useSyncExternalStore(subscribeToPath, isProfilePath);
+/** Which page of a signed-in player the address bar says: /profile or /daily. */
+export const usePlayerPage = (): PlayerPage | null => useSyncExternalStore(subscribeToPath, readPlayerPage);

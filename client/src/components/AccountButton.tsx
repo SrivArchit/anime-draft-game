@@ -1,4 +1,4 @@
-import { openProfile, useAccount } from '../account/useAccount.ts';
+import { openPage, useAccount } from '../account/useAccount.ts';
 import { PlayerPicture } from './PlayerPicture.tsx';
 
 /**
@@ -14,7 +14,7 @@ export function AccountButton({ onSignIn }: { onSignIn: () => void }) {
       type="button"
       data-account
       aria-label={account ? `${account.username}, your profile` : undefined}
-      onClick={account ? openProfile : onSignIn}
+      onClick={account ? () => openPage('profile') : onSignIn}
       className={`absolute top-3 left-3 z-10 m-0 flex h-11 max-w-[calc(100vw-80px)] cursor-pointer items-center gap-2 rounded-[3px] border border-line bg-card py-0 text-[15px] font-bold text-text hover:border-line-2 tablet:right-[68px] tablet:left-auto short:right-auto short:left-3 ${account ? 'pr-3 pl-1.5 short:px-1.5' : 'px-3'}`}
     >
       {account ? (

@@ -1,6 +1,7 @@
-import type { RoomState } from '@anime-draft/shared';
+import type { Daily, RoomState } from '@anime-draft/shared';
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { useSecondsLeft } from '../room/useRoom.ts';
+import { useDaily } from '../daily/useDaily.ts';
+import { useSecondsFrom, useSecondsLeft } from '../room/useRoom.ts';
 import { applySettings, duckMusic, lengthOf, play, setMusicLevel, startLoading } from './soundEngine.ts';
 import { eventsIn, leaversSince, musicLevelFor, tickEvent } from './soundEvents.ts';
 import { openPlayedList, readSettings, saveSettings, type SoundSettings } from './soundSettings.ts';
@@ -93,4 +94,18 @@ export function useSounds(state: RoomState | null, myId: string | null, isConnec
     const tick = myId ? tickEvent(state, myId, seconds, isConnected) : null;
     if (tick && played) for (const { sound } of played.takeNew([tick])) play(sound);
   }, [seconds]);
+}
+
+/** The daily questions: the last 5 seconds tick, and an answer sounds as a point does in a Clash. Nothing sounds for what was there before. */
+export function useDailySounds({ open, closed }: Daily): void {
+  const { receivedAt } = useDaily();
+  const seconds = useSecondsFrom(open?.remainingMs ?? 0, receivedAt, open !== null);
+  useEffect(() => void (open && seconds > 0 && seconds <= 5 && play('timer-tick')), [seconds]);
+
+  const heard = useRef(closed.length);
+  const newest = closed.at(-1);
+  useEffect(() => {
+    if (newest && closed.length > heard.current) play(newest.isRight ? 'pick' : newest.chosenId === null ? 'time-up' : 'friend-pick');
+    heard.current = closed.length;
+  }, [closed.length]);
 }

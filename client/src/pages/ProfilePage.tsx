@@ -1,6 +1,6 @@
 import type { Account } from '@anime-draft/shared';
 import { useEffect, useState, type ReactNode } from 'react';
-import { closeProfile, useAccount } from '../account/useAccount.ts';
+import { closePage, useAccount } from '../account/useAccount.ts';
 import { ActionButton } from '../components/ActionButton.tsx';
 import { DeleteDialog } from '../components/DeleteDialog.tsx';
 import { GoogleButton } from '../components/GoogleButton.tsx';
@@ -110,7 +110,7 @@ export function ProfilePage({ account }: { account: Account }) {
           </div>
 
           <div className="mt-5 grid grid-cols-2 gap-3">
-            <ActionButton type="button" onClick={() => closeProfile('/')}>
+            <ActionButton type="button" onClick={() => closePage('/')}>
               Back to start
             </ActionButton>
             <ActionButton type="button" outlined onClick={() => void run(signOut)}>

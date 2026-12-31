@@ -24,7 +24,7 @@ export function LevelPart({ level }: { level: Account['level'] }) {
         <LevelBar level={level} />
       </div>
       <p className="text-[14px] leading-snug text-text-2">
-        {inWords(level.to - level.xp)} more XP to level {level.level + 1}. XP and titles need a signed-in opponent.
+        {inWords(level.to - level.xp)} more XP to level {level.level + 1}. Play signed-in opponents or the daily questions.
       </p>
     </section>
   );

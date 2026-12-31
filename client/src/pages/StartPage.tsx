@@ -1,7 +1,7 @@
 import type { Account, ErrorCode } from '@anime-draft/shared';
 import { useLayoutEffect, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { useAccount } from '../account/useAccount.ts';
+import { openPage, useAccount } from '../account/useAccount.ts';
 import { AccountButton } from '../components/AccountButton.tsx';
 import { ActionButton } from '../components/ActionButton.tsx';
 import { CardHand } from '../components/CardHand.tsx';
@@ -24,7 +24,7 @@ const aboutTheCode: (ErrorCode | null)[] = ['ROOM_NOT_FOUND', 'ROOM_FULL', 'GAME
 
 export function StartPage() {
   const { isConnected, inviteCode, createRoom, joinRoom, dropInvite } = useRoom();
-  const { account } = useAccount();
+  const { isOn, account } = useAccount();
   const [isSigningIn, setIsSigningIn] = useState(false);
   /** A signed-in player who wants to be a guest this time, such as when a guest in the room has their name. */
   const [wantsGuest, setWantsGuest] = useState(false);
@@ -170,8 +170,13 @@ export function StartPage() {
             <Problem text={otherProblem} />
           </div>
         </form>
-        <div className="mt-1 tablet:mt-2">
+        <div className="mt-1 flex justify-center gap-x-8 tablet:mt-2">
           <HowToPlay />
+          {isOn && (
+            <LinkButton type="button" onClick={() => (account ? openPage('daily') : setIsSigningIn(true))}>
+              Daily questions
+            </LinkButton>
+          )}
         </div>
       </div>
     </div>

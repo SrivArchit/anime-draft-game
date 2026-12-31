@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { closeProfile, useAccount, useIsProfilePath } from './account/useAccount.ts';
+import { closePage, useAccount, usePlayerPage } from './account/useAccount.ts';
 import { ConnectionStatus } from './components/ConnectionStatus.tsx';
 import { OtherRoom } from './components/OtherRoom.tsx';
 import { ReactionAnnouncer, ReactionButton } from './components/Reactions.tsx';
@@ -8,6 +8,7 @@ import { SoundButton } from './components/SoundButton.tsx';
 import { useShownRoom } from './components/useShownRoom.ts';
 import { BidWarPage } from './pages/BidWarPage.tsx';
 import { ClashPage } from './pages/ClashPage.tsx';
+import { DailyPage } from './pages/DailyPage.tsx';
 import { DraftPage } from './pages/DraftPage.tsx';
 import { LobbyPage } from './pages/LobbyPage.tsx';
 import { MegaDraftPage } from './pages/MegaDraftPage.tsx';
@@ -58,7 +59,7 @@ function CurrentPage({ state, hasJustEnded }: ReturnType<typeof useShownRoom>) {
     return <ResultsPage state={last} results={leftOut.state.results} myId={myId} xpUpdate={leftOut.xpUpdate} hasJustEnded={false} isLeftOut />;
   }
   if (ended) return <SessionEndedPage reason={ended} />;
-  if (!session) return <StartOrProfile />;
+  if (!session) return <StartOrPlayerPage />;
   if (!state) return <ReturningPage />;
   if (state.status === 'lobby') return <LobbyPage state={state} myId={session.playerId} />;
   if (state.status === 'in_progress' && state.openCards) return <MegaDraftPage state={state} myId={session.playerId} />;
@@ -70,12 +71,13 @@ function CurrentPage({ state, hasJustEnded }: ReturnType<typeof useShownRoom>) {
   return <ResultsPage state={state} results={state.results} myId={session.playerId} xpUpdate={xpUpdate} hasJustEnded={hasJustEnded} />;
 }
 
-/** The profile is at /profile, and only while someone is signed in. */
-function StartOrProfile() {
+/** The profile is at /profile and the daily questions at /daily, and only while someone is signed in. */
+function StartOrPlayerPage() {
   const { isOn, isChecked, account } = useAccount();
-  const isProfile = useIsProfilePath();
+  const page = usePlayerPage();
   // Signed out, here or on another device, or a guest who typed the address.
-  const isForNobody = isProfile && isOn && isChecked && account === null;
-  useEffect(() => void (isForNobody && closeProfile('/')), [isForNobody]);
-  return isProfile && account ? <ProfilePage account={account} /> : <StartPage />;
+  const isForNobody = page !== null && isOn && isChecked && account === null;
+  useEffect(() => void (isForNobody && closePage('/')), [isForNobody]);
+  if (!page || !account) return <StartPage />;
+  return page === 'profile' ? <ProfilePage account={account} /> : <DailyPage />;
 }

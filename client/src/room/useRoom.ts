@@ -140,13 +140,18 @@ export function useShowcase(categories?: readonly string[]): ShowcaseCharacter[]
 /** Counts down from a time in the newest room_state. Only for showing: nothing happens at 0. */
 export function useSecondsLeft(remainingMs: number, isRunning = true): number {
   const { stateAt } = useSyncExternalStore(store.subscribe, store.read);
+  return useSecondsFrom(remainingMs, stateAt, isRunning);
+}
+
+/** The same for a time that came at another moment, such as a daily question's. */
+export function useSecondsFrom(remainingMs: number, receivedAt: number, isRunning = true): number {
   const [, redraw] = useState(0);
   useEffect(() => {
     if (!isRunning) return;
     const timer = setInterval(() => redraw((count) => count + 1), 200);
     return () => clearInterval(timer);
   }, [isRunning]);
-  return secondsLeft(remainingMs, stateAt, isRunning ? performance.now() : stateAt);
+  return secondsLeft(remainingMs, receivedAt, isRunning ? performance.now() : receivedAt);
 }
 
 export const inviteLink = (roomCode: string): string => location.origin + pathTo(roomCode);

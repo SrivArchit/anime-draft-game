@@ -17,9 +17,10 @@ const rin: Account = {
   record: [{ mode: 'normal', matches: 1, wins: 0 }],
 };
 /** What the server calls its ranks and titles. */
-const named: Pick<NonNullable<PublicConfig['accounts']>, 'ranks' | 'titles'> = {
+const named: Pick<NonNullable<PublicConfig['accounts']>, 'ranks' | 'titles' | 'daily'> = {
   ranks: [{ key: 'rookie', name: 'Rookie' }],
   titles: [{ key: 'by-a-hair', name: 'By a Hair', how: 'Win by less than 1 point.' }],
+  daily: { questions: 5, seconds: 15, xpPerRight: 10, xpForAll: 20 },
 };
 const archit: Account = { ...rin, username: 'Archit' };
 const code = 'K7MPQ2ABW4XYZ9CD';

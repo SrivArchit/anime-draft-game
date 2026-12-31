@@ -34,7 +34,9 @@ export function describeXp(update: XpUpdate | null): string {
 export const isLevelUp = ({ gained, level }: XpUpdate): boolean => level !== null && gained > 0 && level.xp - gained < level.from;
 
 /** "New title: By a Hair. Choose it on your profile." Empty without one. */
-export function describeNewTitles(config: PublicConfig | null, { newTitles }: XpUpdate): string {
+export const describeNewTitles = (config: PublicConfig | null, { newTitles }: XpUpdate): string => titleNews(config, newTitles);
+
+export function titleNews(config: PublicConfig | null, newTitles: TitleKey[]): string {
   const names = newTitles.map((key) => titleName(config, key)).filter(Boolean);
   if (names.length === 0) return '';
   if (names.length === 1) return `New title: ${names[0]}. Choose it on your profile.`;

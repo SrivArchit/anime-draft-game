@@ -1,6 +1,7 @@
 import type { RoomState } from '@anime-draft/shared';
 import { useEffect, useRef } from 'react';
-import { useAccount, useIsProfilePath } from '../account/useAccount.ts';
+import { useAccount, usePlayerPage } from '../account/useAccount.ts';
+import { useDaily } from '../daily/useDaily.ts';
 import { useRoom } from '../room/useRoom.ts';
 import { isLastLook } from '../components/rounds.ts';
 import { CssMoon } from './CssMoon.tsx';
@@ -14,7 +15,8 @@ import { useSpot } from './useSpot.ts';
 export function Scene({ state }: { state: RoomState | null }) {
   const { ended, stateAt, isConnected, config } = useRoom();
   const { account } = useAccount();
-  const isProfile = useIsProfilePath() && account !== null;
+  const isPlayerPage = usePlayerPage() !== null && account !== null;
+  const { daily, receivedAt } = useDaily();
   const isStill = useIsStill();
   const lastMoon = useRef<Moon>(fullMoon);
 
@@ -26,7 +28,7 @@ export function Scene({ state }: { state: RoomState | null }) {
   const spot = useSpot(findPlace());
 
   function findPlace(): Place {
-    if (!room) return isProfile ? 'lobby' : 'landing'; // the profile's panel stands like the lobby's
+    if (!room) return isPlayerPage ? 'lobby' : 'landing'; // the profile and the daily questions stand like the lobby
     if (room.status === 'lobby') return 'lobby';
     if (room.status !== 'in_progress') return 'results';
     return room.openCards || room.round ? 'mega' : 'draft';
@@ -35,8 +37,11 @@ export function Scene({ state }: { state: RoomState | null }) {
   /** How long the look at a Mega draft's cards lasts, from /api/config. */
   const lookSeconds = () => config?.modes.find(({ key }) => key === room?.settings.mode)?.lookSeconds ?? 15;
 
-  /** The moon is the timer of a turn, of a step of a Bid war, of the look at a Mega draft's cards, and of the vote after the last pick. */
+  /** The moon is the timer of a turn, of a step of a Bid war, of the look at a Mega draft's cards, of the vote after the last pick, and of a daily question. */
   function readMoon(): Moon {
+    if (!room && daily?.open) {
+      return (lastMoon.current = moonFor({ remainingMs: daily.open.remainingMs, paused: false }, config?.accounts?.daily.seconds ?? 15, performance.now() - receivedAt));
+    }
     const vote = room?.vote?.isOpen ? room.vote : null;
     const look = room?.look ?? null;
     // A Bid war's last two cards only show for a moment, so there is nothing to time.
