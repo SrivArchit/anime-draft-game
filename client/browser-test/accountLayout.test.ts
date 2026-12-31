@@ -45,6 +45,7 @@ async function open(screen: Screen, isTouch = true): Promise<Page> {
   await page.goto((isOnWifi ? home.replace('localhost', phoneHost) : home) + path);
   await page.getByRole('heading', { level: 1 }).waitFor();
   await steps?.(page);
+  await page.getByText('Loading today’s questions…').waitFor({ state: 'hidden' });
   await page.evaluate(() => document.fonts.ready);
   return page;
 }
@@ -57,7 +58,9 @@ async function open(screen: Screen, isTouch = true): Promise<Page> {
 const findProblems = (page: Page) =>
   page.evaluate(() => {
     const found: string[] = [];
-    const isShown = (element: Element) => !element.closest('.sr-only') && element.checkVisibility() && element.getBoundingClientRect().width > 0;
+    // Only for a screen reader, at every size or only at this one.
+    const isOnlyRead = (element: Element) => element.closest('.sr-only') !== null || getComputedStyle(element).clipPath === 'inset(50%)';
+    const isShown = (element: Element) => !isOnlyRead(element) && element.checkVisibility() && element.getBoundingClientRect().width > 0;
     const nameOf = (element: Element) => `"${(element.getAttribute('aria-label') ?? element.textContent ?? '').trim().slice(0, 30)}"`;
     const window = document.querySelector('dialog[open]');
     const place = window ?? document.querySelector('main')!;

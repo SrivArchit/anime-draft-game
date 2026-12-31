@@ -26,7 +26,7 @@ export function DailyPage() {
   return (
     <div className="absolute inset-x-0 top-0 min-h-svh">
       <div className="relative flex min-h-svh flex-col px-4 pt-[19svh] pb-4 tablet:px-8 tablet:pt-[29svh] short:px-[68px] short:pt-4 short:has-[[data-question]]:py-2 desktop:justify-center desktop:py-2 desktop:pl-[min(4.2vw,64px)]">
-        <div data-daily className="group punched relative w-full rounded-[3px] bg-card px-5 pt-7 pb-4 max-desktop:mx-auto max-desktop:max-w-[700px] tablet:px-9 tablet:pt-8 tablet:pb-6 short:has-[[data-question]]:pt-6 short:has-[[data-question]]:pb-3 desktop:w-[min(60vw,640px)]">
+        <div data-daily className="group punched relative w-full rounded-[3px] bg-card px-5 pt-7 pb-4 max-desktop:mx-auto max-desktop:max-w-[700px] tablet:px-9 tablet:pt-8 tablet:pb-6 short:has-[[data-question]]:flex short:has-[[data-question]]:min-h-[calc(100svh-16px)] short:has-[[data-question]]:flex-col short:has-[[data-question]]:pt-6 short:has-[[data-question]]:pb-3 desktop:w-[min(60vw,640px)]">
           {/* On a phone held sideways, a question needs the height: only "1 of 5" stays, at the end of its line. */}
           <div className="flex items-baseline justify-between gap-x-4 short:group-has-[[data-question]]:absolute short:group-has-[[data-question]]:top-6 short:group-has-[[data-question]]:right-9">
             <PageHeading className="m-0 text-[20px] tablet:text-[26px] short:group-has-[[data-question]]:sr-only">Daily questions</PageHeading>
@@ -124,7 +124,7 @@ function Question({ question, children }: { question: Shown; children: (characte
   const kanji = config?.attributes.find(({ key }) => key === question.attributeKey)?.kanji;
   return (
     <>
-      <h2 ref={heading} tabIndex={-1} data-question className="mt-3 mb-3 flex min-h-[2lh] items-center gap-3 text-[19px] tablet:min-h-0 tablet:text-[26px] short:mt-0 short:mb-2 short:pr-14 short:text-[20px]">
+      <h2 ref={heading} tabIndex={-1} data-question className="mt-3 mb-3 flex min-h-[2lh] items-center gap-3 text-[19px] tablet:min-h-0 tablet:text-[26px] short:mt-0 short:mb-2 short:pr-13 short:text-[18px]">
         <span aria-hidden className="text-[30px] leading-none text-highlight tablet:text-[36px] short:text-[24px]">
           {kanji}
         </span>
@@ -137,10 +137,11 @@ function Question({ question, children }: { question: Shown; children: (characte
 
 /**
  * What the window has left for the two cards after everything else on the page, up to the height
- * where a picture is large enough. So a longer name takes its room from the pictures.
+ * where a picture is large enough. So a longer name takes its room from the pictures. On a phone
+ * held sideways, the panel is as tall as the window, and the cards take what is left in it.
  */
 const cardsHeight =
-  'h-[max(190px,min(42vw+70px,81svh-298px))] tablet:h-[max(190px,min(356px,71svh-282px))] short:h-[max(150px,100svh-146px)] desktop:h-[max(190px,min(356px,100svh-282px))]';
+  'h-[max(190px,min(42vw+70px,81svh-298px))] tablet:h-[max(190px,min(356px,71svh-282px))] short:h-auto short:min-h-[150px] short:flex-1 desktop:h-[max(190px,min(356px,100svh-282px))]';
 
 /** Two rows that both cards share, so their pictures are as tall as each other. */
 const cardLook = 'm-0 row-span-2 grid w-full grid-rows-subgrid rounded-[3px] border bg-bg-2 p-0 text-left text-text';

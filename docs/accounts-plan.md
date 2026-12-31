@@ -6,7 +6,7 @@ Approved on 31 December 2026. It has three parts, each on its own branch from `m
 | --- | --- | --- |
 | 1. Accounts | `accounts` | Done, and merged on 31 December 2026. How it works is in `docs/game-rules.md`, under "Accounts" |
 | 2. XP, ranks and titles | `xp` | Done, and merged on 31 December 2026. How it works is in `docs/game-rules.md`, under "XP, ranks and titles" |
-| 3. Daily questions | `daily` | Built, but not merged yet. The browser tests still have to run. How it works is in `docs/game-rules.md`, under "Daily questions" |
+| 3. Daily questions | `daily` | Done, and merged on 31 December 2026. How it works is in `docs/game-rules.md`, under "Daily questions" |
 
 The repository is public. No secret, real rating or real weight may ever be committed, not even in a test.
 
