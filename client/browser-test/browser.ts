@@ -12,6 +12,7 @@ import { after, afterEach } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright-core';
 import { build, createServer, preview } from 'vite';
+import { rankKeySchema } from '@anime-draft/shared';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const serverFile = fileURLToPath(new URL('./gameServer.ts', import.meta.url));
@@ -372,6 +373,12 @@ const privateKeys = [
 /** Nothing that says who won may arrive while the vote is open. */
 const resultKeys = ['score', 'rank', 'winnerIds', 'bestAttribute', 'weakestAttribute', 'counts', 'verdict', 'luckOrSkill', 'placing', 'luck'];
 
+/**
+ * An account's rank, such as "rookie", or null for a guest. It stands by a player's name all
+ * the time and says nothing about the match. The place in the results is a number.
+ */
+const isAccountRank = (value: unknown): boolean => value === null || rankKeySchema.safeParse(value).success;
+
 /** Keeps every message that the page gets from the server, also after a reload. Call it before the page opens. */
 export function recordMessages(page: Page, received: string[]): void {
   page.on('websocket', (socket) => socket.on('framereceived', ({ payload }) => void received.push(String(payload))));
@@ -390,12 +397,13 @@ export function readMessages(received: string[]): { kind: 'event' | 'reply'; con
 export function checkNoPrivateKeys(received: string[], fewest = 100): void {
   assert.ok(received.length >= fewest, `only ${received.length} messages`);
   const found = new Set<string>();
-  const walk = (value: unknown, keys: string[]): void => {
-    if (Array.isArray(value)) value.forEach((item) => walk(item, keys));
+  /** `parent` is the key whose value this is in. The items of a list have the list's own. */
+  const walk = (value: unknown, keys: string[], parent = ''): void => {
+    if (Array.isArray(value)) value.forEach((item) => walk(item, keys, parent));
     else if (value && typeof value === 'object') {
       for (const [key, inner] of Object.entries(value)) {
-        if (keys.includes(key)) found.add(key);
-        walk(inner, keys);
+        if (keys.includes(key) && !(key === 'rank' && parent === 'players' && isAccountRank(inner))) found.add(key);
+        walk(inner, keys, key);
       }
     }
   };

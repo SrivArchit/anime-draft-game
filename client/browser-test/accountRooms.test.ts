@@ -33,6 +33,13 @@ const isInLobby = async (page: Page, name: string) => {
   await until(`${name} in the lobby`, async () => (await players(page).filter({ hasText: name }).count()) === 1);
 };
 
+test('the leak check lets only an account’s rank through, and only in the list of players', () => {
+  const check = (state: object) => () => checkNoPrivateKeys([`42${JSON.stringify(['room_state', { status: 'voting', results: null, ...state }])}`], 1);
+  assert.doesNotThrow(check({ players: [{ username: 'Vivi', rank: 'rookie' }, { username: 'Guest', rank: null }] }));
+  const leaks = [{ players: [{ rank: 1 }] }, { players: [{ rank: '1' }] }, { rank: 'rookie' }, { ranking: [{ rank: null }] }, { players: [{ build: { rank: 'rookie' } }] }, { players: [{ score: null }] }];
+  for (const leak of leaks) assert.throws(check(leak), /LEAK CHECK/, JSON.stringify(leak));
+});
+
 test('a signed-in player and a guest play a whole match, and nothing about the account reaches anyone', limit, async () => {
   const [mine, friends] = [await openWindow(), await openWindow()];
   const [me, friend] = [await openTab(mine), await friends.newPage()];
