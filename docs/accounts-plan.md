@@ -5,7 +5,7 @@ Approved on 31 December 2026. It has three parts, each on its own branch from `m
 | Part | Branch | State |
 | --- | --- | --- |
 | 1. Accounts | `accounts` | Done, and merged on 31 December 2026. How it works is in `docs/game-rules.md`, under "Accounts" |
-| 2. XP, ranks and titles | `xp` | Built on 31 December 2026, not merged. The browser tests haven't run yet. How it works is in `docs/game-rules.md`, under "XP, ranks and titles" |
+| 2. XP, ranks and titles | `xp` | Done, and merged on 31 December 2026. How it works is in `docs/game-rules.md`, under "XP, ranks and titles" |
 | 3. Daily questions | `daily` | Not started. Show the files first and wait for the go |
 
 The repository is public. No secret, real rating or real weight may ever be committed, not even in a test.
@@ -28,7 +28,7 @@ The repository is public. No secret, real rating or real weight may ever be comm
 - **Staying signed in:** a random token in an `HttpOnly`, `SameSite=Lax` cookie, `Secure` everywhere except on localhost, with only its hash in the database. 30 days, extended with each visit. The socket reads the cookie when it connects, so the page reconnects after signing in or out.
 - **Only our own page:** the `Origin` header must name the address that was called. This also works on links that change.
 - **No sign-in over plain http**, except on localhost.
-- **Limits:** wrong tries count for each account and address together, plus a much higher total for each account, so nobody can lock a friend out. Sign-ups and recovery tries are limited too. An error never says whether the username or the password was wrong.
+- **Limits:** wrong tries count for each account and address together, plus a much higher total for each account, so nobody can lock a friend out. Sign-ups and recovery tries are limited too. Right passwords have a limit as well, 20 in 10 minutes for each account, and only the newest 10 sign-ins of an account stay. An error never says whether the username or the password was wrong.
 - **Profile page:** a picture (one of the game's characters that isn't hidden), the username, the ways to sign in, sign out everywhere, and delete my account, which removes everything about the player. The last way to sign in can't be removed. Deleting needs the password or Google again, and isn't possible while in a room. Old matches then say "Deleted player".
 - **Rooms:** one account can't hold two seats in a room. Guests may use an account's name. If a guest in the room already has your name, the page says so. Returning to a match never waits for the account check. If the database fails while joining, the player can try again or play as a guest.
 
