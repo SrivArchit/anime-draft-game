@@ -105,7 +105,7 @@ Columns: `Id`, `Anime Name`, `Name`, `Title`, `Strength`, `Speed`, `Durability`,
 | Folder | Contents |
 | --- | --- |
 | `shared/` | Definitions that the server and the page must agree on |
-| `server/src/config/` | Settings, and the one list of attributes and weights |
+| `server/src/config/` | Settings, and the one list of attributes |
 | `server/src/persistence/` | MongoDB connection, character model and loading |
 | `server/src/http/` | `/api/health`, `/api/config` and `/api/showcase` |
 | `server/src/domain/` | Game rules |
@@ -118,4 +118,4 @@ Columns: `Id`, `Anime Name`, `Name`, `Title`, `Strength`, `Speed`, `Durability`,
 ## Keep private
 
 - `.env` and `server/data/characters.csv` are ignored by git. Don't commit them by force.
-- `server/src/config/game.ts` holds placeholder weights. If the repository is public, move the final weights out of it.
+- `server/src/config/game.ts` holds only equal placeholder weights, because the repository is public. Put the final ones in `.env`, as `ATTRIBUTE_WEIGHTS`. `.env.example` shows the form.

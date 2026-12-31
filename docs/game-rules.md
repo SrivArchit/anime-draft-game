@@ -43,9 +43,9 @@ The attributes come from the columns of the character sheet. "What to rate" keep
 | Trash Bin | `trashBin` | 敗 | How often they lose | How often they lose. For now a high rating adds to the score, like every other attribute. |
 | IQ | `iq` | 知 | Knowledge and planning | Knowledge, planning and deduction outside a fight |
 | Battle IQ | `battleIq` | 戦 | Tactics in a fight | Tactics and adapting during a fight |
-| Aura | `aura` | 気 | Charisma and presence | Charisma and presence. Sung Jinwoo is 100, while Tenten is 10 to 20. |
+| Aura | `aura` | 気 | Charisma and presence | Charisma and presence. A hero who fills the room is near 100, and one nobody notices is 10 to 20. |
 
-All ten weights are 10 for now. The final ones come later.
+The repository is public, so `server/src/config/game.ts` holds only equal placeholder weights. The final ones come from `ATTRIBUTE_WEIGHTS` in `.env`, which is never committed. Without that line, all attributes count the same. At start-up the server says which of the two it uses, never the numbers.
 
 The count and weights live in one config file, so changing them touches no game code. A new attribute also needs a column in the character sheet, with a rating for every character. The kanji and the short label, such as STR, aren't part of a match, so they are never saved and aren't in `room_state`. The short label is 2 or 3 capitals, and stands in for the name above the vote's pictures on a phone.
 
@@ -1197,9 +1197,9 @@ A simulation of 45 characters from three anime shows the effect. With raw-power 
 | 30 to 44 | Clear weakness |
 | 0 to 29 | Very weak in this one attribute |
 
-For example, Goku's Strength might be 98, Levi's 55 and Light Yagami's 30.
+For example, with made-up characters: the Strength of Goro, who splits mountains, might be 97, that of Mika, a trained soldier, 52, and that of Ren, who never leaves the library, 31. Never write a real rating in this file, because the repository is public.
 
-A few very low ratings are fine, such as 10 to 20 for Tenten's Aura. Spreading Aura from 10 to 100 left the stronger player winning 76% of simulated matches, against 78% with a narrow spread. When one whole anime was rated around 20 in everything, that fell to 63%.
+A few very low ratings are fine, such as 10 to 20 for the Aura of someone nobody notices. Spreading Aura from 10 to 100 left the stronger player winning 76% of simulated matches, against 78% with a narrow spread. When one whole anime was rated around 20 in everything, that fell to 63%.
 
 A wide spread also makes an attribute count for more. In the same simulation, Aura's share of the score difference rose from 6% to 11% with no change to its weight. Set the final weights after the ratings are filled in.
 
@@ -1212,7 +1212,7 @@ A wide spread also makes an attribute count for more. In the same simulation, Au
    - Record every socket message and HTTP reply, and search them for private fields, ratings, weights, pool totals, token hashes, other players' tokens, and any other number made from ratings that isn't a final score, such as the best possible one.
    - Play the same match twice with different ratings and weights, in every mode and with every way to win. Every message before the results must be the same. This finds a leak with no private number in it, such as a list in order of strength. A Bid war is also played twice with a different face-down character, and twice with different bids: see [What stays on the server](#what-stays-on-the-server).
    - In random matches at many tables, no state may name a card that hasn't been dealt, laid open or turned over.
-5. **Repository:** keep the real ratings file out of git and commit a small sample instead. The rating sheet must not be open to anyone with the link.
+5. **Repository:** keep the real ratings file out of git and commit a small sample instead. The rating sheet must not be open to anyone with the link. The final weights stay out of git too, in `.env`, and a test fails if the ones in `config/game.ts` ever differ from each other. Tests and documents use made-up characters and numbers.
 6. **Logs:** error messages never include ratings or weights. MongoDB and Mongoose quote saved data in theirs, so for those the log gets only the error's name and code.
 
 Final scores still leak a little, even with hidden weights. With a 15-character pool, a script playing itself could work out how characters compare in each attribute in about 75 matches. The room limit stretches that to roughly 40 minutes, so treat ratings as hidden from normal players, not as a true secret.

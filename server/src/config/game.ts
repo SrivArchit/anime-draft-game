@@ -20,8 +20,9 @@ export type ConfiguredAttribute = Attribute & {
   clashNote?: string;
 };
 
-// The weights are equal until the real ratings are filled in.
-// If this repository becomes public, move the final weights out of this file.
+// This repository is public, so the weights here are only placeholders, all equal. The real
+// ones come from ATTRIBUTE_WEIGHTS in .env. Never write a real weight in this file: a test
+// fails if one of them is different.
 //
 // The descriptions have to fit on a small card, so keep them to about 25 letters.
 // Short labels are 2 or 3 capital letters, so they fit above a small picture on a phone.
@@ -166,6 +167,10 @@ export const startup = {
 
 /** An anime with fewer characters than this goes into Special Mentions. */
 export const minCategorySize = 10;
+
+/** The same attributes with the weights from .env. Null means that there are none, so the equal ones stay. */
+export const withWeights = <Item extends Attribute>(list: Item[], weights: Record<string, number> | null): Item[] =>
+  list.map((attribute) => ({ ...attribute, weight: weights?.[attribute.key] ?? attribute.weight }));
 
 /** Throws if the attribute list is broken, so the server never starts with bad scoring. */
 export function assertValidAttributes(list: Attribute[]): void {

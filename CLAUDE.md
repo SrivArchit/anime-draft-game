@@ -59,7 +59,7 @@ Run `npm test` and `npm run typecheck` before saying something is finished.
 - `server/src/rooms/` holds live matches and timers. Socket handlers only check the request and call the room service.
 - The client has no game rules. It draws `room_state` and sends requests.
 - `client/src/room/` holds the connection, the session and the state. Pages and components import only `useRoom.ts` from it.
-- Attributes, weights and lobby options live only in `server/src/config/game.ts`.
+- Attributes and lobby options live only in `server/src/config/game.ts`. Its weights are equal placeholders: the repository is public, so the real ones come only from `ATTRIBUTE_WEIGHTS` in `.env`.
 
 ## UI design
 
@@ -80,6 +80,7 @@ Run `npm test` and `npm run typecheck` before saying something is finished.
 - **Identity comes from the secret token**, never from a username, room code, player ID or socket ID. Store only the token's SHA-256 hash.
 - **A socket that closes starts a forfeit countdown only if it is still that player's current socket.** Otherwise a second tab forfeits someone who is online.
 - **Scores use whole numbers only**, so draws are exact.
+- **The repository is public.** No secret, real rating or real weight may ever be committed, not even in a test or an example.
 - **Never commit** `.env`, `server/data/characters.csv` or the pictures in `server/data/images/`, and never print the contents of the first two.
 
 ## Phase 4 order

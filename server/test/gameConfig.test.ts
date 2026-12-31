@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { assertValidAttributes, attributes, timing } from '../src/config/game.ts';
+import { readAttributeWeights, SetupError } from '../src/config/env.ts';
+import { assertValidAttributes, attributes, timing, withWeights } from '../src/config/game.ts';
 
 test("a turn's hidden extra time is 1.5 seconds", () => {
   // Only the browser tests' own game server adds 10 minutes to it, in its own process.
@@ -33,4 +34,40 @@ test('weights that do not add up to 100 are rejected', () => {
 test('decimal weights are rejected', () => {
   const broken = attributes.map((attribute) => ({ ...attribute, weight: 12.5 }));
   assert.throws(() => assertValidAttributes(broken), /whole number/);
+});
+
+test('the public file holds only equal placeholder weights, never the real ones', () => {
+  // The message must not say which weight differs, because a test's output can be public too.
+  assert.ok(new Set(attributes.map(({ weight }) => weight)).size === 1, 'Real weights belong in ATTRIBUTE_WEIGHTS in .env, never in config/game.ts');
+});
+
+test('the weights come from ATTRIBUTE_WEIGHTS, and stay equal without it', () => {
+  const before = process.env.ATTRIBUTE_WEIGHTS;
+  // Made-up numbers: 1, 2, 3 and so on, and the rest for the last one.
+  const made = Object.fromEntries(attributes.map(({ key }, index) => [key, index + 1]));
+  const last = attributes.at(-1)!.key;
+  made[last] = 100 - attributes.slice(1).reduce((sum, _, index) => sum + index + 1, 0);
+  const write = (weights: Record<string, number>) => Object.entries(weights).map(([key, weight]) => `${key} ${weight}`).join(', ');
+  try {
+    delete process.env.ATTRIBUTE_WEIGHTS;
+    assert.equal(readAttributeWeights(), null);
+    assert.deepEqual(withWeights(attributes, null), attributes);
+
+    process.env.ATTRIBUTE_WEIGHTS = write(made);
+    const weighted = withWeights(attributes, readAttributeWeights());
+    assert.deepEqual(weighted.map(({ weight }) => weight), Object.values(made));
+    assert.doesNotThrow(() => assertValidAttributes(weighted));
+    assert.equal(new Set(attributes.map(({ weight }) => weight)).size, 1, 'the list itself stays as it was');
+
+    const { [last]: _, ...missing } = made;
+    const wrong = [write(missing), write({ ...made, [last]: made[last]! + 1 }), write({ ...made, luck: 5 }), `${write(missing)}, ${last} 4.5`, 'equal', `${write(missing)}, speed 41`];
+    for (const text of wrong) {
+      process.env.ATTRIBUTE_WEIGHTS = text;
+      // The message is printed, so it may say what is wrong but never a weight.
+      assert.throws(() => readAttributeWeights(), (error) => error instanceof SetupError && !/\d/.test(error.message.replace('add up to 100', '').replace('above 0', '')));
+    }
+  } finally {
+    if (before === undefined) delete process.env.ATTRIBUTE_WEIGHTS;
+    else process.env.ATTRIBUTE_WEIGHTS = before;
+  }
 });

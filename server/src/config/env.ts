@@ -3,6 +3,7 @@ import { isIP } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { readProxyList } from '../sockets/clientAddress.ts';
+import { attributes } from './game.ts';
 
 const envFile = fileURLToPath(new URL('../../../.env', import.meta.url));
 if (existsSync(envFile)) process.loadEnvFile(envFile);
@@ -41,6 +42,23 @@ const trustedProxies = z
 // late the server's own timers run, the last save and the free memory. Only server/phone.env sets it.
 const statusLine = z.enum(['on', 'off'], { error: 'must be on or off' }).default('off');
 
+// Such as "strength 12, speed 9", with every attribute once. No message may repeat a weight,
+// because messages are printed.
+const attributeWeights = z
+  .string()
+  .optional()
+  .transform((text, context) => {
+    if (text === undefined) return null;
+    const pairs = text.split(',').map((part) => part.trim().split(/[\s:=]+/));
+    const keys = attributes.map(({ key }) => key);
+    const weights = Object.fromEntries(pairs.map(([key = '', weight = '']) => [key, /^\d{1,3}$/.test(weight) ? Number(weight) : 0]));
+    const isComplete = pairs.length === keys.length && pairs.every((pair) => pair.length === 2) && keys.every((key) => (weights[key] ?? 0) > 0);
+    if (!isComplete) context.addIssue(`must have a whole number above 0 for each of ${keys.join(', ')}, with commas between them`);
+    else if (Object.values(weights).reduce((sum, weight) => sum + weight, 0) !== 100) context.addIssue('must add up to 100');
+    else return weights;
+    return z.NEVER;
+  });
+
 // Each setting is read only by the code that needs it. The server can then run
 // without a Cloudinary account, because only the character import uses it.
 export const readMongoUri = () => read('MONGODB_URI', mongoUri);
@@ -48,6 +66,8 @@ export const readCloudinaryUrl = () => read('CLOUDINARY_URL', cloudinaryUrl);
 export const readHost = () => read('HOST', host);
 export const readPort = () => read('PORT', port);
 export const readStatusLine = () => read('STATUS_LINE', statusLine) === 'on';
+/** Returns null if the setting is not there. Private: never log it. */
+export const readAttributeWeights = () => read('ATTRIBUTE_WEIGHTS', attributeWeights);
 /** Returns null if the setting is not there. */
 export const readTrustedProxies = () => read('TRUSTED_PROXY', trustedProxies);
 

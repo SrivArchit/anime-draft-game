@@ -1,5 +1,5 @@
-import { readHost, readMongoUri, readPort, readStatusLine, readTrustedProxies, SetupError } from './config/env.ts';
-import { assertValidAttributes, attributes } from './config/game.ts';
+import { readAttributeWeights, readHost, readMongoUri, readPort, readStatusLine, readTrustedProxies, SetupError } from './config/env.ts';
+import { assertValidAttributes, attributes as configured, withWeights } from './config/game.ts';
 import { errorText } from './errorText.ts';
 import { loadCatalogue } from './persistence/characterCatalogue.ts';
 import { connectDatabase, disconnectDatabase, isDatabaseConnected } from './persistence/database.ts';
@@ -22,6 +22,8 @@ try {
 
 async function start() {
   // A wrong setting stops the server here. Trying again would not fix it.
+  const weights = readAttributeWeights();
+  const attributes = withWeights(configured, weights);
   assertValidAttributes(attributes);
   const host = readHost();
   const port = readPort();
@@ -42,12 +44,13 @@ async function start() {
     flags: createMongoFlagStore(),
   };
 
-  const server = await startServer({ host, port, database: mongo, trustedProxies, hasStatusLine });
+  const server = await startServer({ host, port, database: mongo, attributes, trustedProxies, hasStatusLine });
   if (server.characterCount === 0) {
     console.warn('There are no characters yet. Run "npm run characters:sample" to load the sample.');
   }
   if (server.matchCount > 0) console.log(`Saved matches loaded: ${server.matchCount}.`);
   console.log(`Server ready on ${host}, port ${server.port}, with ${server.characterCount} characters.`);
+  console.log(weights ? 'Attribute weights: yours, from .env.' : 'Attribute weights: all equal, because .env has none.');
   if (hasStatusLine) console.log('A status line follows every minute. README.md says how to read it.');
 
   const stop = async () => {
