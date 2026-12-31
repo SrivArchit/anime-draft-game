@@ -169,7 +169,7 @@ const fileOf = (folder: string) => join(folder, 'accounts.data');
 export const readAccounts = (folder: string): AccountData =>
   existsSync(fileOf(folder)) ? (deserialize(readFileSync(fileOf(folder))) as AccountData) : nothing();
 
-function writeAccounts(folder: string, data: AccountData): void {
+export function writeAccounts(folder: string, data: AccountData): void {
   mkdirSync(folder, { recursive: true });
   writeFileSync(`${fileOf(folder)}.part`, serialize(data));
   renameSync(`${fileOf(folder)}.part`, fileOf(folder));

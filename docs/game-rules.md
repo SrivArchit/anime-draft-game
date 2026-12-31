@@ -532,6 +532,21 @@ Tests run a real server process with a file in place of MongoDB. Only a test ent
 
 Lobbies are not saved, so a restart closes them and the host creates a new room.
 
+### An update at the host
+
+A host like Render starts the new server while the old one still runs, and stops the old one about a minute after the new one's port is open. Without a rule, both would play their own copy of every match. So with `HANDOVER=on`, only one server at a time holds the rooms. The two never talk to each other, only to the database. `server/src/handover.ts` has the rules, and `config/game.ts` the times.
+
+1. The new server connects, loads the characters and then asks for the rooms, twice a second. Its port is still closed.
+2. The holder says every 2 seconds that it is still here, and sees the question then. It stops its rooms, closes the connections, refuses new ones, saves every match and lets go. The connections end as if the network was gone, so the pages keep trying by themselves.
+3. The new server gets the rooms, loads the matches as after a [restart](#server-restart) and opens its port. Everyone has the usual 60 seconds to return.
+4. The old server goes on answering pages, because the host restarts one that doesn't. It takes no player, and changes no account and no daily question. If no new server is open for 3 minutes, it ends itself, and the host starts it again.
+
+- **A crash:** a holder that has said nothing for 8 seconds loses the rooms to the next server that asks. After a clean stop nobody has to wait.
+- **A server that was only frozen:** when it wakes up, it finds that another one has the rooms. It ends its matches and writes nothing more. Before a save, it asks the database first if its last word was more than 3 seconds ago.
+- **While the database is away,** the matches go on. Nobody can take the rooms then either.
+- **XP** can't be given twice, because each match gives an account one event.
+- **Without the setting** nothing of this happens, and there is no such document.
+
 ## Player identity and reconnection
 
 A secret token proves who a player is. A username, room code or player ID alone never does.
@@ -1109,6 +1124,20 @@ How often players see a character differently from the sheet. All of it is PRIVA
 }
 ```
 
+### roomHolder
+
+One small document, only with [`HANDOVER=on`](#an-update-at-the-host). It says which server holds the rooms, and nothing about a match or a player.
+
+```js
+{
+  _id: "rooms",
+  holder: "6f0c…",      // a random ID that the server made when it started, or null
+  seenAt: Date,         // when it last said that it is still here, by MongoDB's clock
+  isOpen: true,         // whether its port is open
+  askedAt: Date         // when another server last asked for the rooms, or null
+}
+```
+
 ### Indexes
 
 | Collection | Index | Purpose |
@@ -1616,9 +1645,9 @@ Showing:
 
 ## Notes for deployment
 
-- **Two databases, one cluster:** the site uses `anime-draft-live`, through its own `MONGODB_URI` at the host, and your own computer keeps `anime-draft`. The server logs the name of its database when it starts, and nothing else of the address.
+- **Two databases, one cluster:** the site uses `anime-draft-live`, through its own `MONGODB_URI` at the host, and your own computer keeps another one. The server logs the name of its database when it starts, and nothing else of the address.
 - **Scripts for the site:** `characters:import`, `characters:check`, `characters:restore`, `accounts:recovery` and `flags` take `--live`, after two dashes: `npm run characters:import -- --live`. They then use the address in your `.env` with the site's database name, and every script says which database it is about to use. The sample can't be loaded there. The lists of flags get `-live` in their file names. The site shows new characters after its server restarts.
-- The host must stop the old server before it starts the new one. Otherwise the new one loads matches that are still being played on the old one.
+- A host that starts the new server before it stops the old one needs `HANDOVER=on`. The matches then go [from one to the other](#an-update-at-the-host). Without it, the new server would load matches that are still being played on the old one. Never run two servers on one database for longer than an update: only one of them has the rooms.
 - The live site probably needs `HOST=0.0.0.0`. By default, the server takes connections only from its own computer.
 - Set `TRUSTED_PROXY` to the host's proxies. Without it, all players share one limit.
 - Check whether the host sends addresses with a port, such as `203.0.113.5:8080`. The server can't read those, so it logs a warning and those players share one limit.
@@ -1684,6 +1713,7 @@ The `shared` folder is the reason for using one repository. Both apps import the
 | `ATTRIBUTE_WEIGHTS` | Optional and private. The final weights. Without it, all attributes count the same |
 | `ACCOUNTS` | Optional. `on` turns accounts on |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_ADDRESSES` | Optional. For the "Sign in with Google" button |
+| `HANDOVER` | Optional. `on` is for a host that starts the new server before it stops the old one |
 | `STATUS_LINE` | Optional. `on` prints one line a minute about the server. `npm run dev:phone` sets it |
 
 The page and the server share one address during development, so no cross-site setting is needed. Tests use Node's built-in test runner, and the server runs TypeScript directly on Node 22, so neither needs an extra tool.

@@ -85,8 +85,12 @@ export function createSocketServer(
   const addressOf = ({ socket, headers }: IncomingMessage) =>
     findAddress({ remoteAddress: socket.remoteAddress, forwardedFor: headers['x-forwarded-for'] }, trustedProxies);
 
+  /** Set when the matches here have ended, because the server stops or another one goes on with them. */
+  let hasStopped = false;
+
   /** Asked once for each new connection, before it opens. The browser then keeps trying by itself. */
   function mayOpen(request: IncomingMessage): boolean {
+    if (hasStopped) return false;
     // The browser sends the cookie whichever page asks, so only our own page may connect.
     // Without accounts there is no cookie, and nothing to protect.
     if (accounts && !mayConnect(request.headers)) return false;
@@ -107,7 +111,8 @@ export function createSocketServer(
   });
 
   // Socket.IO's type for a connection leaves out its request, which it always has.
-  io.engine.on('connection', (connection: { request: IncomingMessage; once: (event: 'close', run: () => void) => void }) => {
+  io.engine.on('connection', (connection: { request: IncomingMessage; once: (event: 'close', run: () => void) => void; close: (discard: boolean) => void }) => {
+    if (hasStopped) return connection.close(true); // it was let in a moment before
     const { key } = addressOf(connection.request);
     open.set(key, (open.get(key) ?? 0) + 1);
     connection.once('close', () => {
@@ -248,9 +253,20 @@ export function createSocketServer(
 
   /** Removes what is no longer needed. Runs once a minute. */
   function cleanUp(): void {
-    rooms.closeExpiredRooms();
+    if (!hasStopped) rooms.closeExpiredRooms();
     for (const limiter of limiters) limiter.removeEnded();
     accounts?.cleanUp();
+  }
+
+  /**
+   * Nothing changes a match after this. The connections end as if the network was gone, and not
+   * with a goodbye, after which a page would not try again.
+   */
+  function stopPlaying(): void {
+    hasStopped = true;
+    rooms.stop();
+    const { clients } = io.engine as unknown as { clients: Record<string, { close: (discard: boolean) => void }> };
+    for (const connection of Object.values(clients)) connection.close(true);
   }
 
   const cleaning = setInterval(cleanUp, roomTimes.checkEveryMs);
@@ -259,5 +275,5 @@ export function createSocketServer(
     rooms.stop();
   });
 
-  return { io, rooms, cleanUp, countAddresses: () => limiters.reduce((sum, limiter) => sum + limiter.size(), open.size) };
+  return { io, rooms, cleanUp, stopPlaying, countAddresses: () => limiters.reduce((sum, limiter) => sum + limiter.size(), open.size) };
 }

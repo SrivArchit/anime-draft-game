@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { readDatabaseName } from './config/databaseName.ts';
-import { readAccounts, readAttributeWeights, readGoogle, readHost, readMongoUri, readPort, readStatusLine, readTrustedProxies, SetupError } from './config/env.ts';
+import { readAccounts, readAttributeWeights, readGoogle, readHandover, readHost, readMongoUri, readPort, readStatusLine, readTrustedProxies, SetupError } from './config/env.ts';
 import { assertValidAttributes, attributes as configured, withWeights } from './config/game.ts';
 import { errorText } from './errorText.ts';
 import { createAccountIndexes, createMongoAccountStore } from './persistence/accountStore.ts';
@@ -9,6 +9,7 @@ import { loadCatalogue } from './persistence/characterCatalogue.ts';
 import { connectDatabase, disconnectDatabase, isDatabaseConnected } from './persistence/database.ts';
 import { createDailyIndexes, createMongoDailyStore } from './persistence/dailyStore.ts';
 import { createFlagIndexes, createMongoFlagStore } from './persistence/flagStore.ts';
+import { createMongoHolderStore } from './persistence/holderStore.ts';
 import { createGameIndexes, createMongoMatchStore } from './persistence/matchStore.ts';
 import { createMongoXpStore, createXpIndexes } from './persistence/xpStore.ts';
 import { startServer, type Database } from './startServer.ts';
@@ -40,6 +41,7 @@ async function start() {
   console.log(`Database: ${readDatabaseName(mongoUri)}.`);
   const trustedProxies = readTrustedProxies();
   const hasStatusLine = readStatusLine();
+  const hasHandover = readHandover();
   const hasAccounts = readAccounts();
   const google = hasAccounts ? readGoogle() : null;
   // Google's library is loaded only by a server that uses it.
@@ -65,9 +67,10 @@ async function start() {
     accounts: createMongoAccountStore(),
     xp: createMongoXpStore(),
     daily: createMongoDailyStore(),
+    holder: createMongoHolderStore(),
   };
 
-  const server = await startServer({ host, port, database: mongo, attributes, trustedProxies, accounts, hasStatusLine, pageFolder });
+  const server = await startServer({ host, port, database: mongo, attributes, trustedProxies, accounts, hasStatusLine, pageFolder, handover: hasHandover ? { end: () => process.exit(1) } : null });
   if (server.characterCount === 0) {
     console.warn('There are no characters yet. Run "npm run characters:sample" to load the sample.');
   }
@@ -76,6 +79,7 @@ async function start() {
   console.log(weights ? 'Attribute weights: yours, from .env.' : 'Attribute weights: all equal, because .env has none.');
   if (hasAccounts) console.log(`Accounts are on, ${google ? 'with' : 'without'} Google.`);
   if (existsSync(`${pageFolder}index.html`)) console.log('The built page, client/dist, is served too.');
+  if (hasHandover) console.log('Handover is on: the next server gets the matches from this one.');
   if (hasStatusLine) console.log('A status line follows every minute. README.md says how to read it.');
 
   const stop = async () => {

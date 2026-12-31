@@ -10,7 +10,9 @@ import type { CharacterCatalogue } from '../../src/persistence/characterCatalogu
 import type { Flag, FlagKey } from '../../src/persistence/flagStore.ts';
 import { deletedName, findExpiry, type SavedMatch } from '../../src/persistence/savedMatch.ts';
 import type { Database } from '../../src/startServer.ts';
+import type { HandoverTimes } from '../../src/handover.ts';
 import { makeFileAccounts } from './fileAccounts.ts';
+import { makeFileHolder } from './fileHolder.ts';
 
 export type Faults = {
   /** How many times connecting fails before it works. */
@@ -19,6 +21,12 @@ export type Faults = {
   failLoads?: number;
   loadDelayMs?: number;
   saveDelayMs?: number;
+  /** Turns the handover on, with these times. */
+  handover?: HandoverTimes;
+  /** Accounts that a test wrote into the folder itself. */
+  hasAccounts?: boolean;
+  /** Saying that everyone in a match has their XP takes this long. */
+  settleDelayMs?: number;
 };
 
 // Written out, because importing buildCatalogue would load Mongoose in every test process.
@@ -87,6 +95,7 @@ export function makeFileDatabase(folder: string, faults: Faults = {}): Database 
     },
     disconnect: async () => {},
     isConnected: () => true,
+    holder: makeFileHolder(folder, faults.handover),
     loadCatalogue: async () => catalogue,
     store: {
       async load(finishedAfter) {
@@ -127,6 +136,7 @@ export function makeFileDatabase(folder: string, faults: Faults = {}): Database 
       {
         findDue: async () => readMatches(folder).filter(({ xpDue }) => xpDue),
         async settle(gameId) {
+          await wait(faults.settleDelayMs ?? 0);
           const stored = find(gameId);
           if (stored) writeMatch(folder, { ...stored, xpDue: false });
         },

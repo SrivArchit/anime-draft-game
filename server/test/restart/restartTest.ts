@@ -3,10 +3,11 @@
 
 import type { RoomState, Session, SessionEnded } from '@anime-draft/shared';
 import assert from 'node:assert/strict';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { fork, type ChildProcess } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { connect, createServer, type AddressInfo } from 'node:net';
 import type { TestContext } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -35,7 +36,7 @@ export function firstOf<T>(items: T[]): T {
 // --- Pages --------------------------------------------------------------------
 
 /** Keeps its session, sends it on every connect, and deletes it after session_ended. */
-function openPage(port: number, savedSession: Session | null = null) {
+function openPage(port: number, savedSession: Session | null = null, cookie = '') {
   let session = savedSession;
   const states: RoomState[] = [];
   const endings: SessionEnded[] = [];
@@ -45,6 +46,7 @@ function openPage(port: number, savedSession: Session | null = null) {
     forceNew: true,
     reconnectionDelay: 50,
     reconnectionDelayMax: 200,
+    extraHeaders: cookie ? { cookie } : {},
     auth: (send) => send(session ?? {}),
   });
   socket.on('room_state', (state: RoomState) => void states.push(state));
@@ -138,30 +140,57 @@ export async function setUp(t: TestContext) {
     await rm(folder, { recursive: true, force: true, maxRetries: 5 });
   });
 
-  /** Returns once the process says that its port is open. */
-  async function start(port = 0, faults: Faults = {}) {
-    const child = spawn(process.execPath, [serverFile, folder, String(port), JSON.stringify(faults)]);
+  /** Starts a process and doesn't wait for it. */
+  function launch(port = 0, faults: Faults = {}) {
+    const child = fork(serverFile, [folder, String(port), JSON.stringify(faults)], { silent: true });
     children.push(child);
     let output = '';
-    child.stdout.on('data', (data: Buffer) => void (output += data.toString()));
-    child.stderr.on('data', (data: Buffer) => void (output += data.toString()));
-    await waitFor('the server to start', () => {
+    child.stdout?.on('data', (data: Buffer) => void (output += data.toString()));
+    child.stderr?.on('data', (data: Buffer) => void (output += data.toString()));
+    const openPort = () => Number(/ready (\d+)/.exec(output)?.[1]);
+    const isOpen = () => {
       assert.equal(child.exitCode, null, `the server stopped: ${output}`);
       return output.includes('ready ');
-    });
-    return { child, port: Number(/ready (\d+)/.exec(output)?.[1]), output: () => output };
+    };
+    return { child, output: () => output, openPort, isOpen };
   }
 
-  function open(port: number, savedSession?: Session): Page {
-    const page = openPage(port, savedSession);
+  /** Returns once the process says that its port is open. */
+  async function start(port = 0, faults: Faults = {}) {
+    const server = launch(port, faults);
+    await waitFor('the server to start', server.isOpen);
+    return { ...server, port: server.openPort() };
+  }
+
+  /**
+   * The host's part: one address for the players, whichever server is behind it. Connections
+   * that are open stay with their server, as at the host.
+   */
+  async function openRouter(firstPort: number) {
+    let target = firstPort;
+    const router = createServer((player) => {
+      const server = connect(target, '127.0.0.1');
+      player.pipe(server).pipe(player);
+      for (const [one, other] of [[player, server], [server, player]] as const) one.on('error', () => {}).on('close', () => other.destroy());
+    });
+    await new Promise<void>((resolve) => void router.listen(0, '127.0.0.1', resolve));
+    t.after(() => router.close());
+    return { port: (router.address() as AddressInfo).port, moveTo: (port: number) => void (target = port) };
+  }
+
+  function open(port: number, savedSession?: Session, cookie?: string): Page {
+    const page = openPage(port, savedSession, cookie);
     pages.push(page);
     return page;
   }
 
   async function makeMatch(port: number, ...usernames: string[]): Promise<Page[]> {
+    return enterMatch(usernames.map((username) => ({ username, page: open(port) })));
+  }
+
+  async function enterMatch(entrants: { username: string; page: Page }[]): Promise<Page[]> {
     const players: Page[] = [];
-    for (const username of usernames) {
-      const page = open(port);
+    for (const { username, page } of entrants) {
       const [host] = players;
       if (host) await page.enter('join_room', { roomCode: host.session().roomCode, username });
       else await page.enter('create_room', { username });
@@ -177,5 +206,5 @@ export async function setUp(t: TestContext) {
   const untilSaved = (players: Page[]) =>
     waitFor('the save', () => readMatches(folder)[0]?.version === firstOf(players).state().version);
 
-  return { folder, start, open, makeMatch, untilSaved };
+  return { folder, launch, start, openRouter, open, makeMatch, enterMatch, untilSaved };
 }

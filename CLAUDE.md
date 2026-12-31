@@ -74,6 +74,7 @@ Run `npm test` and `npm run typecheck` before saying something is finished.
 
 - **Ratings and weights never leave the server.** Build every payload by copying named fields, then check it with a strict Zod schema. Never send a database document, and never log ratings.
 - **Error messages never include ratings or weights**, because the server logs the text of an error. MongoDB and Mongoose quote saved data in theirs, so for those log only the error's name and code, everywhere. Log every error through `errorText`.
+- **Only one server holds the rooms.** With `HANDOVER=on`, a server loads matches only after `handover.take()`, saves them only through `handover.guard()`, and changes nothing after `endMatches`. A new way to change a match has to stop there too.
 - **One function ends a turn.** Clicks and timeouts both call `completeTurn`, with no `await` between checking the turn and changing it. A stale `turnId` is rejected. A step of a Bid war ends the same way, only through `completeStep`, with a `stepId`.
 - **What one side of a Bid war does in secret never goes in `room_state`**, which is the same for everyone: the bids, the slots, the suggestions and who the face-down card is. A side's own part goes in `side_state`, only to that side.
 - **Identity comes from the secret token**, never from a username, room code, player ID or socket ID. Store only the token's SHA-256 hash.

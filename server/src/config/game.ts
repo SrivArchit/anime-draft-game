@@ -308,6 +308,22 @@ export const saving = {
   shutdownLimitMs: 10_000,
 };
 
+/** For a host that starts the new server before it stops the old one. Only with HANDOVER=on. See handover.ts. */
+export const handover = {
+  /** The server that holds the rooms says so this often. */
+  beatMs: 2_000,
+  /** After this long without a word it counts as crashed, and the next server takes the rooms. */
+  staleMs: 8_000,
+  /** How often a new server asks for the rooms, and for how long one question counts. */
+  askMs: 500,
+  askedMs: 3_000,
+  /** So long after its last word a server saves without asking first. This and the longest save fit into staleMs. */
+  safeMs: 3_000,
+  /** An old server without rooms looks this often for a new one, and ends itself after 3 minutes without any. */
+  lookMs: 5_000,
+  endAfterMs: 3 * 60_000,
+};
+
 export const startup = {
   /** The wait before trying again when the database can't be reached. */
   retryMs: 5_000,

@@ -6,6 +6,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { createAccountService, type AccountService } from './accounts/accountService.ts';
 import { SetupError } from './config/env.ts';
 import { limits as configuredLimits, startup, type AccountLimits, type Attribute, type Limits } from './config/game.ts';
+import { createHandover, type Handover, type HandoverTimes } from './handover.ts';
 import { createDailyService } from './daily/dailyService.ts';
 import type { Passwords } from './accounts/passwords.ts';
 import type { CheckGoogle } from './accounts/googleCheck.ts';
@@ -13,6 +14,7 @@ import { createApp, type GoogleButton } from './http/app.ts';
 import type { AccountStore } from './persistence/accountStore.ts';
 import type { CharacterCatalogue } from './persistence/characterCatalogue.ts';
 import type { DailyStore } from './persistence/dailyStore.ts';
+import type { HolderStore } from './persistence/holderStore.ts';
 import type { FlagStore } from './persistence/flagStore.ts';
 import { describeError, type SavedMatch } from './persistence/savedMatch.ts';
 import type { XpStore } from './persistence/xpStore.ts';
@@ -38,6 +40,8 @@ export type Database = {
   accounts: AccountStore;
   xp: XpStore;
   daily: DailyStore;
+  /** Which server holds the rooms. Used only with a handover. */
+  holder: HolderStore;
 };
 
 /** Only when .env says ACCOUNTS=on. */
@@ -64,23 +68,30 @@ type Options = {
   hasStatusLine?: boolean;
   /** The folder with the built page, client/dist. Without a build, players get the page from Vite. */
   pageFolder?: string | null;
+  /** Only when .env says HANDOVER=on. `end` ends the process of a server that has no rooms and no successor. */
+  handover?: { end: () => void; times?: HandoverTimes } | null;
   // Only tests pass these two.
   retryMs?: number;
   limits?: Limits;
 };
 
-export async function startServer({ host, port, database, attributes, trustedProxies, accounts = null, hasStatusLine = false, pageFolder = null, retryMs = startup.retryMs, limits = configuredLimits }: Options) {
+export async function startServer({ host, port, database, attributes, trustedProxies, accounts = null, hasStatusLine = false, pageFolder = null, handover: handoverOptions = null, retryMs = startup.retryMs, limits = configuredLimits }: Options) {
   // The port stays closed until the matches are loaded. Until then pages can't
   // connect, so they keep trying. If they could, the server would not know their
   // room, and the session_ended it sends would make them delete their session.
-  const { catalogue, savedRooms, dueMatches } = await loadUntilReady(database, retryMs, accounts !== null);
+  const handover = handoverOptions && createHandover({ store: database.holder, schedule: scheduleWithTimeout, times: handoverOptions.times });
+  const { catalogue, savedRooms, dueMatches } = await loadUntilReady(database, retryMs, accounts !== null, handover);
 
-  const { isConnected } = database;
+  /** Ends the matches here, and saves them. Set once, by a shutdown or by the next server. */
+  let ending: Promise<void> | null = null;
+  // An old server still answers pages, but changes no account and no daily question. The new
+  // one may already hold a match with that player.
+  const isConnected = () => database.isConnected() && ending === null;
   // These two and the rooms call each other. They do so only later, when all of them exist.
   const xp =
     accounts &&
     createXpService({
-      ...{ store: database.xp, isDatabaseConnected: isConnected, now: Date.now, schedule: scheduleWithTimeout },
+      ...{ store: database.xp, isDatabaseConnected: database.isConnected, now: Date.now, schedule: scheduleWithTimeout },
       isDeleted: (id) => service?.isDeleted(id) ?? false,
       rooms: {
         tellXp: (gameId, playerId, news) => rooms.tellXp(gameId, playerId, news),
@@ -106,24 +117,51 @@ export async function startServer({ host, port, database, attributes, trustedPro
     });
   const onPage = service && daily && accounts && { service, daily, trustedProxies, google: accounts.google };
   const limiter = createAddressLimiter(limits.requestsPerAddress, Date.now);
-  const httpServer = createServer(createApp({ catalogue, isDatabaseConnected: isConnected, accounts: onPage, pageFolder, requests: { limiter, trustedProxies } }));
-  const saver = createMatchSaver({ store: database.store, now: Date.now, schedule: scheduleWithTimeout });
-  const { io, rooms } = createSocketServer(httpServer, { catalogue, saver, flags: database.flags, accounts: service, xp, attributes, trustedProxies, requests: limiter, limits });
+  const httpServer = createServer(createApp({ catalogue, isDatabaseConnected: database.isConnected, accounts: onPage, pageFolder, requests: { limiter, trustedProxies } }));
+  const saver = createMatchSaver({ store: handover ? handover.guard(database.store) : database.store, now: Date.now, schedule: scheduleWithTimeout });
+  const { io, rooms, stopPlaying } = createSocketServer(httpServer, { catalogue, saver, flags: database.flags, accounts: service, xp, attributes, trustedProxies, requests: limiter, limits });
   rooms.restore(savedRooms);
   // A match whose vote or Clash goes on gives its XP when that is over.
   for (const match of dueMatches) if (!rooms.hidesResults(match._id)) xp?.start(match);
   await listen(httpServer, port, host);
   const stopStatusLine = hasStatusLine ? startStatusLine({ io, saver }) : () => {};
 
-  /** Saves every match before it returns. Pages then keep trying until the server is back. */
-  async function shutDown(): Promise<void> {
-    // From here on, no timer and no lost connection can change a match.
-    rooms.stop();
+  const endMatches = (): Promise<void> => (ending ??= saveAndLetGo());
+
+  async function saveAndLetGo(): Promise<void> {
+    // From here on, no request, no timer and no lost connection can change a match.
+    stopPlaying();
     stopStatusLine();
-    const closing = io.close(); // takes no more requests, and closes the HTTP server too
     const stoppingXp = xp?.stop(); // changes no room from here on
     await saver.saveAll();
     await stoppingXp;
+    await handover?.release();
+  }
+
+  /**
+   * Another server has the rooms, or wants them. This one goes on answering, because the host
+   * would restart it otherwise. The host stops it once the new one is open.
+   */
+  async function retire(reason: string): Promise<void> {
+    if (ending) return; // it is shutting down already
+    console.log(reason);
+    await endMatches();
+    console.log('This server has no rooms any more. Pages keep trying until they reach the new one.');
+    await handover?.waitUntilUnserved();
+    console.error('No new server has opened, so this one ends. The host then starts it again.');
+    await shutDown();
+    handoverOptions?.end();
+  }
+  await handover?.open({
+    asked: () => void retire('A new server asks for the rooms. Saving every match for it.'),
+    lost: () => void retire('Another server has taken the rooms, because this one was silent for too long.'),
+  });
+
+  /** Saves every match before it returns. Pages then keep trying until the server is back. */
+  async function shutDown(): Promise<void> {
+    const saved = endMatches();
+    const closing = io.close(); // closes the HTTP server too
+    await saved;
     httpServer.closeAllConnections();
     await closing;
     await database.disconnect();
@@ -138,14 +176,18 @@ async function loadUntilReady(
   database: Database,
   retryMs: number,
   hasAccounts: boolean,
+  handover: Handover | null,
 ): Promise<{ catalogue: CharacterCatalogue; savedRooms: Room[]; dueMatches: SavedMatch[] }> {
   for (;;) {
     try {
       await database.connect();
       const catalogue = await database.loadCatalogue();
+      // As late as possible, because from here on nobody can play until the port is open.
+      await handover?.take();
       const savedRooms = await loadRooms({ store: database.store, catalogue, now: Date.now() });
       if (hasAccounts) await addBadges(database.xp, savedRooms);
       const dueMatches = hasAccounts ? await loadDueMatches(database.xp) : [];
+      if (handover && !(await handover.isHolder())) throw new Error('Another server took the rooms while they were loading.');
       return { catalogue, savedRooms, dueMatches };
     } catch (error) {
       console.error(error instanceof SetupError ? `\n${error.message}` : `Loading failed: ${describeError(error)}`);

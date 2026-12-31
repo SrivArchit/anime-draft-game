@@ -42,6 +42,10 @@ const trustedProxies = z
 // late the server's own timers run, the last save and the free memory. Only server/phone.env sets it.
 const statusLine = z.enum(['on', 'off'], { error: 'must be on or off' }).default('off');
 
+// "on" is for a host that starts the new server before it stops the old one. The old one then
+// hands its matches over through the database. See handover.ts.
+const handover = z.enum(['on', 'off'], { error: 'must be on or off' }).default('off');
+
 // Such as "strength 12, speed 9", with every attribute once. No message may repeat a weight,
 // because messages are printed.
 const attributeWeights = z
@@ -85,6 +89,7 @@ export const readCloudinaryUrl = () => read('CLOUDINARY_URL', cloudinaryUrl);
 export const readHost = () => read('HOST', host);
 export const readPort = () => read('PORT', port);
 export const readStatusLine = () => read('STATUS_LINE', statusLine) === 'on';
+export const readHandover = () => read('HANDOVER', handover) === 'on';
 export const readAccounts = () => read('ACCOUNTS', accounts);
 /** Null without a client ID. The page then has no Google button. */
 export function readGoogle(): { clientId: string; addresses: string[] } | null {
