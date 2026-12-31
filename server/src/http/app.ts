@@ -20,12 +20,15 @@ import { errorText } from '../errorText.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
 import { createAccountRouter } from './accounts.ts';
 import { createDailyRouter } from './daily.ts';
+import { createPageRouter } from './page.ts';
 
 type AppOptions = {
   catalogue: CharacterCatalogue;
   isDatabaseConnected: () => boolean;
   /** Null while accounts are off. Then nothing here says that there could be any. */
   accounts?: AccountsOnPage | null;
+  /** The folder with the built page. Without one, or while it is empty, the server has only /api. */
+  pageFolder?: string | null;
   /** Only tests pass this. */
   randomInt?: RandomInt;
 };
@@ -44,7 +47,7 @@ export type GoogleButton = { clientId: string; addresses: string[] };
 /** More than the landing page or the lobby shows at once, so that they have others to change to. */
 const showcaseSize = 12;
 
-export function createApp({ catalogue, isDatabaseConnected, accounts = null, randomInt = cryptoRandomInt }: AppOptions) {
+export function createApp({ catalogue, isDatabaseConnected, accounts = null, pageFolder = null, randomInt = cryptoRandomInt }: AppOptions) {
   const app = express();
   app.disable('x-powered-by');
 
@@ -131,6 +134,9 @@ export function createApp({ catalogue, isDatabaseConnected, accounts = null, ran
   app.use('/api', (_request, response) => {
     response.status(404).json({ error: { code: 'NOT_FOUND', message: 'There is no such endpoint.' } });
   });
+
+  const page = pageFolder && createPageRouter(pageFolder);
+  if (page) app.use(page);
 
   const handleError: ErrorRequestHandler = (error, _request, response, _next) => {
     console.error(errorText(error));

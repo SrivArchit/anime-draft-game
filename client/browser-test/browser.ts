@@ -56,17 +56,20 @@ export async function startPage(gamePort: number): Promise<number> {
   return port;
 }
 
+/** Builds the page into a folder of its own, because someone may be playing from client/dist. */
+export async function buildPage() {
+  const outDir = await mkdtemp(join(tmpdir(), 'anime-draft-page-'));
+  const config = { root, configFile: join(root, 'vite.config.ts'), logLevel: 'silent', build: { outDir, emptyOutDir: true } } as const;
+  await build(config);
+  after(() => rm(outDir, { recursive: true, force: true, maxRetries: 5 }));
+  return config;
+}
+
 /** Builds the page and serves it as npm run dev:phone does. */
 export async function startPhonePage(gamePort: number): Promise<number> {
   process.env.PORT = String(gamePort);
-  const outDir = await mkdtemp(join(tmpdir(), 'anime-draft-page-')); // someone may be playing from client/dist
-  const config = { root, configFile: join(root, 'vite.config.ts'), logLevel: 'silent', build: { outDir, emptyOutDir: true } } as const;
-  await build(config);
-  const vite = await preview({ ...config, preview: { host: '127.0.0.1', port: 5_400, strictPort: false } });
-  after(async () => {
-    await vite.close();
-    await rm(outDir, { recursive: true, force: true, maxRetries: 5 });
-  });
+  const vite = await preview({ ...(await buildPage()), preview: { host: '127.0.0.1', port: 5_400, strictPort: false } });
+  after(() => vite.close());
   const { port } = vite.httpServer.address() as { port: number };
   return port;
 }
@@ -75,14 +78,15 @@ export async function startPhonePage(gamePort: number): Promise<number> {
  * The game server for one test file. Its turns last 10 minutes longer than they show, so
  * that a slow computer never makes the server pick. Tests about the timer ask for real turns.
  * `isPhoneMode` gives it the settings of npm run dev:phone, and `hasAccounts` turns them on.
+ * `pageFolder` holds a built page, which it then serves too, as on the host.
  */
-export async function startGameServer({ isPhoneMode = false, hasRealTurns = false, hasAccounts = false } = {}) {
+export async function startGameServer({ isPhoneMode = false, hasRealTurns = false, hasAccounts = false, pageFolder = '' } = {}) {
   const folder = await mkdtemp(join(tmpdir(), 'anime-draft-browser-'));
   let child: ChildProcess | null = null;
 
   async function start(port = 0): Promise<number> {
     const settings = isPhoneMode ? [`--env-file=${phoneSettings}`] : [];
-    const started = spawn(process.execPath, [...settings, serverFile, folder, String(port), hasRealTurns ? 'real' : 'long', hasAccounts ? 'accounts' : 'off']);
+    const started = spawn(process.execPath, [...settings, serverFile, folder, String(port), hasRealTurns ? 'real' : 'long', hasAccounts ? 'accounts' : 'off', pageFolder]);
     child = started;
     let output = '';
     started.stderr.on('data', (data: Buffer) => void (output += data.toString()));

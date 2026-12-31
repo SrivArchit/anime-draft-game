@@ -61,12 +61,14 @@ type Options = {
   accounts?: AccountOptions | null;
   /** One line a minute about connections, delays, saves and memory. Only npm run dev:phone asks for it. */
   hasStatusLine?: boolean;
+  /** The folder with the built page, client/dist. Without a build, players get the page from Vite. */
+  pageFolder?: string | null;
   // Only tests pass these two.
   retryMs?: number;
   limits?: Limits;
 };
 
-export async function startServer({ host, port, database, attributes, trustedProxies, accounts = null, hasStatusLine = false, retryMs = startup.retryMs, limits }: Options) {
+export async function startServer({ host, port, database, attributes, trustedProxies, accounts = null, hasStatusLine = false, pageFolder = null, retryMs = startup.retryMs, limits }: Options) {
   // The port stays closed until the matches are loaded. Until then pages can't
   // connect, so they keep trying. If they could, the server would not know their
   // room, and the session_ended it sends would make them delete their session.
@@ -102,7 +104,7 @@ export async function startServer({ host, port, database, attributes, trustedPro
       updateBadge: (id, badge) => rooms.updateBadge(id, badge),
     });
   const onPage = service && daily && accounts && { service, daily, trustedProxies, google: accounts.google };
-  const httpServer = createServer(createApp({ catalogue, isDatabaseConnected: isConnected, accounts: onPage }));
+  const httpServer = createServer(createApp({ catalogue, isDatabaseConnected: isConnected, accounts: onPage, pageFolder }));
   const saver = createMatchSaver({ store: database.store, now: Date.now, schedule: scheduleWithTimeout });
   const { io, rooms } = createSocketServer(httpServer, { catalogue, saver, flags: database.flags, accounts: service, xp, attributes, trustedProxies, limits });
   rooms.restore(savedRooms);

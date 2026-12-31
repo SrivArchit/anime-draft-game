@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { readAccounts, readAttributeWeights, readGoogle, readHost, readMongoUri, readPort, readStatusLine, readTrustedProxies, SetupError } from './config/env.ts';
 import { assertValidAttributes, attributes as configured, withWeights } from './config/game.ts';
 import { errorText } from './errorText.ts';
@@ -9,6 +11,9 @@ import { createFlagIndexes, createMongoFlagStore } from './persistence/flagStore
 import { createGameIndexes, createMongoMatchStore } from './persistence/matchStore.ts';
 import { createMongoXpStore, createXpIndexes } from './persistence/xpStore.ts';
 import { startServer, type Database } from './startServer.ts';
+
+/** What npm run build makes. */
+const pageFolder = fileURLToPath(new URL('../../client/dist/', import.meta.url));
 
 // Without this, Node stops the server in the same way but prints the whole error.
 process.on('uncaughtException', (error) => {
@@ -60,7 +65,7 @@ async function start() {
     daily: createMongoDailyStore(),
   };
 
-  const server = await startServer({ host, port, database: mongo, attributes, trustedProxies, accounts, hasStatusLine });
+  const server = await startServer({ host, port, database: mongo, attributes, trustedProxies, accounts, hasStatusLine, pageFolder });
   if (server.characterCount === 0) {
     console.warn('There are no characters yet. Run "npm run characters:sample" to load the sample.');
   }
@@ -68,6 +73,7 @@ async function start() {
   console.log(`Server ready on ${host}, port ${server.port}, with ${server.characterCount} characters.`);
   console.log(weights ? 'Attribute weights: yours, from .env.' : 'Attribute weights: all equal, because .env has none.');
   if (hasAccounts) console.log(`Accounts are on, ${google ? 'with' : 'without'} Google.`);
+  if (existsSync(`${pageFolder}index.html`)) console.log('The built page, client/dist, is served too.');
   if (hasStatusLine) console.log('A status line follows every minute. README.md says how to read it.');
 
   const stop = async () => {

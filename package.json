@@ -20,6 +20,7 @@
     "fonts:kanji": "npm run fonts:kanji -w client",
     "typecheck": "npm run typecheck --workspaces",
     "build": "npm run build -w client",
+    "start": "node server/src/index.ts",
     "characters:check": "node server/scripts/import-characters.ts --check",
     "characters:import": "node server/scripts/import-characters.ts",
     "characters:sample": "node server/scripts/import-characters.ts --file characters.sample.csv --no-upload",

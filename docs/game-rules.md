@@ -1615,7 +1615,11 @@ Showing:
 - The live site probably needs `HOST=0.0.0.0`. By default, the server takes connections only from its own computer.
 - Set `TRUSTED_PROXY` to the host's proxies. Without it, all players share one limit.
 - Check whether the host sends addresses with a port, such as `203.0.113.5:8080`. The server can't read those, so it logs a warning and those players share one limit.
-- The host must answer `/room/CODE`, `/profile` and `/daily` with the page itself (`index.html`). Otherwise invite links, and a refresh during a match, give a 404.
+- **One server for everything:** after `npm run build`, the game server also serves the page from `client/dist`, so there is one address and no second host. `/`, `/room/CODE`, `/profile` and `/daily` get `index.html`, and every other address that isn't a file of the build is a 404. The files are listed once at the start, and a request is only looked up in that list, so nothing outside the folder can be reached. Without a build, the server has only `/api`, and `npm run dev` works as always.
+- **Start it with** `node server/src/index.ts`, not through npm. npm keeps the stop signal (SIGTERM) for itself, so the server would be cut off without saving its matches. `npm start` is only for trying it at home.
+- **What browsers keep:** never `index.html`, because after an update it names other files. For a year everything with a fingerprint in its address: the scripts, the styles, the fonts and the sounds.
+- **Compression** happens once, in the build: a Brotli and a gzip copy beside each script and style sheet. The page's code is 1.2 MB, or about 275 kB with Brotli.
+- **Security headers** come with the page: scripts only from our own address and Google's button, connections only to those two, pictures from any https address, and no other site may show the game in a frame. `Cross-Origin-Opener-Policy` is `same-origin-allow-popups`, because Google's window has to answer the page. They are in `server/src/http/page.ts`.
 - Accounts need https, and a host that passes on the `Host` header as the browser sent it. Otherwise the server thinks that every page is a stranger's and refuses sign-ins and connections.
 - The live site's own settings then also need `ATTRIBUTE_WEIGHTS`, `ACCOUNTS`, `GOOGLE_CLIENT_ID` and `GOOGLE_ADDRESSES`. `.env.example` explains each.
 - Once the site has HTTPS, the page can keep phone screens awake during a match (Screen Wake Lock). Browsers don't allow that on plain http.
@@ -1645,7 +1649,7 @@ anime-draft/
     daily/                  the daily questions
     sockets/                event handlers, identity, rate limits
     persistence/            loading and saving in MongoDB
-    http/                   /api/config, /api/showcase, /api/health, /api/account and /api/daily
+    http/                   /api/config, /api/showcase, /api/health, /api/account, /api/daily and the built page
   server/scripts/           character import, recovery codes, and the lists of what feels wrong
   server/data/              characters.csv (ignored by git) and a small sample
   client/src/

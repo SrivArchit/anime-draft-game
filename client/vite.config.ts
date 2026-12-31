@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { brotliCompressSync, gzipSync } from 'node:zlib';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { createLogger, defineConfig, loadEnv, type Logger, type Plugin } from 'vite';
@@ -23,6 +25,24 @@ const explainPhoneAddress: Plugin = {
       console.log(`    cloudflared tunnel --url http://localhost:${phonePort}`);
       console.log("\n  Don't use localhost on this PC. Its invite links work for nobody else.\n");
     };
+  },
+};
+
+/**
+ * Puts a compressed copy beside each script, style sheet and text of the built page: index.js.br
+ * and index.js.gz. The game server sends those, so it never compresses anything itself. The
+ * strongest setting takes a few seconds, once.
+ */
+const compressFiles: Plugin = {
+  name: 'compress-files',
+  apply: 'build',
+  writeBundle({ dir = '' }) {
+    for (const name of readdirSync(dir, { recursive: true, encoding: 'utf8' })) {
+      if (!/\.(js|css|svg|txt)$/.test(name)) continue; // pictures, sounds and fonts are compressed already
+      const file = readFileSync(join(dir, name));
+      writeFileSync(join(dir, `${name}.br`), brotliCompressSync(file));
+      writeFileSync(join(dir, `${name}.gz`), gzipSync(file, { level: 9 }));
+    }
   },
 };
 
@@ -66,7 +86,7 @@ export default defineConfig(({ mode, isPreview = false }) => {
   const server = `http://127.0.0.1:${PORT}`;
 
   return {
-    plugins: [react(), tailwindcss(), explainPhoneAddress],
+    plugins: [react(), tailwindcss(), compressFiles, explainPhoneAddress],
     ...(isPreview ? { customLogger: createQuietLogger() } : {}),
     // Read once when Vite starts. After replacing a sound, restart npm run dev.
     define: { __SOUND_VERSIONS__: JSON.stringify(soundVersions()) },

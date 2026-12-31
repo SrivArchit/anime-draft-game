@@ -31,6 +31,8 @@ The game isn't on a public host yet. That is the next large step, and it needs m
 ## Commands
 
 - `npm run dev` starts the server on port 4000 and the page on http://localhost:5173
+- `npm run build` builds the page into `client/dist`, with a compressed copy of each script and style sheet. The game server then serves it too
+- `npm start` starts only the server, to try the built page at http://localhost:4000. The host runs `node server/src/index.ts` itself, because npm keeps the stop signal for itself
 - `npm run dev:phone` starts the server and the built page on the same ports, for phones on the same Wi-Fi and, through a Cloudflare tunnel, for people far away. Restart it after a change. It opens the page only once the game server is ready, and the server prints a status line every minute, which `README.md` explains. Never let other devices open `npm run dev`: Vite then hands out the project's files, including the sheet with the ratings
 - `npm run test:browser` plays the game in real Chrome, with files instead of Atlas. It runs 4 test files at a time, because more at once runs out of memory, and takes about 5 minutes. Run it once before a merge, and while building only the test files for what you changed, for example `cd client && node --test browser-test/rematch.test.ts`. A failed test leaves its error, window size and pictures in `client/browser-test/failures/`
 - `npm run screens` takes a picture of every page at five sizes, with 8, 9 and 10 attributes. That is about 1,150 pictures at about 2 seconds each, so name the pages you need. Add `-- draft` for only the pages with that word in their name, `-- mega,settings` for several words, or `-- sky` for the sky without a page in front of it
