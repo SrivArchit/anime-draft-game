@@ -2,7 +2,7 @@
 
 A real-time multiplayer game for 2 to 4 players in the browser. You see an anime character, take one of its attributes, such as Speed or Aura, and build the best fighter from ten different characters. The ratings stay hidden, so you have to know your anime.
 
-**Status:** all four modes work, on phones and on computers, as a guest or with an account. The game isn't on a public host yet.
+**Status:** all four modes work, on phones and on computers, as a guest or with an account. It is ready for a public host, but not on one yet.
 
 *An unofficial fan project, not connected to any anime studio or publisher. There is no studio art in this repository.*
 
@@ -65,9 +65,9 @@ The server holds every live match in memory and makes every decision. The page o
 
 | Tests | Number | What they do |
 | --- | --- | --- |
-| `npm test` | 794 | Check the rules, the server and the page's logic, and play 12,000 random matches with late, repeated and wrong requests |
-| `npm run test:browser` | 121 | Play the game in real Chrome, with several players at once, and measure the pages from a small phone to a large screen |
-| `npm run test:atlas -w server` | 20 | Try what needs a real MongoDB Atlas database, such as two people taking one name at the same moment |
+| `npm test` | 828 | Check the rules, the server and the page's logic, and play 12,000 random matches with late, repeated and wrong requests |
+| `npm run test:browser` | 130 | Play the game in real Chrome, with several players at once, and measure the pages from a small phone to a large screen |
+| `npm run test:atlas -w server` | 22 | Try what needs a real MongoDB Atlas database, such as two people taking one name at the same moment |
 
 Some tests look for leaks. They play the same match twice with different ratings, and every message before the results must be the same.
 
@@ -164,6 +164,45 @@ It needs a client ID from Google, which is free. It isn't a secret, and the game
 
 A new client can take a few minutes, or sometimes hours, before it works. The button shows only on the addresses in `GOOGLE_ADDRESSES`. The game keeps only Google's account ID: no email, no real name and no photo.
 
+## Put it online
+
+One server is enough: it serves the page and runs the game, on one address with https. The steps fit a host like [Render](https://render.com), also on its free plan.
+
+1. **Database:** the site gets its own, `anime-draft-live`, in the same Atlas cluster. Fill it from your PC: `npm run characters:import -- --live`. In Atlas, under Network Access, allow the addresses that the host connects from.
+2. **Host:** make a web service from this repository, with these commands. Don't start it through npm, which keeps the stop signal for itself, so that the running matches would not be saved.
+
+   | | |
+   | --- | --- |
+   | Build | `npm ci --include=dev && npm run build` |
+   | Start | `node server/src/index.ts` |
+   | Health check path | Leave it empty. `/api/health` answers 503 while the database is away, and the host would then restart a server whose matches go on |
+
+3. **Settings,** as environment variables at the host. Never put their values into this repository. `.env.example` shows the form of each.
+
+   | Setting | At the host |
+   | --- | --- |
+   | `MONGODB_URI` | The address from your `.env`, with `/anime-draft-live` before the question mark |
+   | `HOST` | `0.0.0.0`, or nobody can connect |
+   | `PORT` | Only if the host doesn't set it itself. Render does |
+   | `HANDOVER` | `on`, if the host starts the new server before it stops the old one, as Render does. An update then doesn't end a running match |
+   | `TRUSTED_PROXY` | The host's proxies. See below |
+   | `ATTRIBUTE_WEIGHTS` | Your final weights. Private |
+   | `ACCOUNTS` | `on` for accounts, XP and daily questions |
+   | `GOOGLE_CLIENT_ID`, `GOOGLE_ADDRESSES` | For Google's button. The site's address must be in the second one, and at Google under "Authorized JavaScript origins" |
+   | `SITE_ADDRESS` | The site's own address, for the picture of a shared link |
+   | `STATUS_LINE` | `on` prints [the status line](#the-status-line) every minute |
+
+   `CLOUDINARY_URL` isn't needed there. Only the import on your PC uses it.
+
+4. **Read the log** after the first start. It names the database, which must be `anime-draft-live`, and says whether accounts, Google and the handover are on.
+
+**The proxies.** The host's proxies stand between the players and the server, and pass each player's address on in a header. The server believes only those in `TRUSTED_PROXY`. Without it, all players share one limit, and the log says so. Put in the host's own network and whatever stands in front of it. For Render that includes [Cloudflare's addresses](https://www.cloudflare.com/ips/). Then open the page and look for the one line in the log:
+
+- **No such line:** the connections don't come from a proxy in the list.
+- **"more addresses in the header", though you opened the page directly:** a proxy is missing in the list.
+
+**A free host sleeps** after some minutes without traffic, and the next visitor waits about a minute. The page says so. A page that nobody uses closes its connection, so that a forgotten tab doesn't keep the server awake.
+
 ## Your character sheet
 
 1. In Google Sheets, choose File > Download > Comma Separated Values.
@@ -192,9 +231,11 @@ Columns: `Id`, `Anime Name`, `Name`, `Title`, `Strength`, `Speed`, `Durability`,
 | `npm test` | Runs the tests |
 | `npm run test:browser` | Plays the game in real Chrome. Takes about 5 minutes |
 | `npm run screens` | Takes a picture of every page at five sizes |
+| `npm run pictures:link` | Makes the tab's icon and the preview for shared links again, after their colours, the moon or the card back changed |
 | `npm run fonts:kanji` | Makes the small kanji font again, after a kanji changed |
 | `npm run typecheck` | Finds type mistakes in all three folders |
 | `npm run build` | Builds the page for production |
+| `npm start` | Starts the server with the built page, to try it at http://localhost:4000 |
 | `npm run characters:check` | Checks your sheet and changes nothing |
 | `npm run characters:check -- --estimate` | Also shows what an import would upload, and roughly what it would cost |
 | `npm run characters:import` | Uploads images and saves your sheet |
@@ -211,7 +252,7 @@ Columns: `Id`, `Anime Name`, `Name`, `Title`, `Strength`, `Speed`, `Durability`,
 | `shared/` | Definitions that the server and the page must agree on |
 | `server/src/config/` | Settings, and the one list of attributes |
 | `server/src/persistence/` | MongoDB connection, character model and loading |
-| `server/src/http/` | `/api/health`, `/api/config`, `/api/showcase`, `/api/account` and `/api/daily` |
+| `server/src/http/` | `/api/health`, `/api/config`, `/api/showcase`, `/api/account`, `/api/daily` and the built page |
 | `server/src/accounts/` | Accounts: passwords, the cookie, Google and who may ask |
 | `server/src/xp/` | XP, levels, ranks and titles |
 | `server/src/daily/` | The daily questions |

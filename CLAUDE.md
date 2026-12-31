@@ -26,7 +26,7 @@ Accounts, XP and daily questions follow `docs/accounts-plan.md`. All three parts
 
 Everything in `docs/game-rules.md` is built, tested and merged into `main`, except what it lists under "Future scope". There is no phase in progress.
 
-The game isn't on a public host yet. That is the next large step, and it needs my go. I keep the checklist for it outside this repository, so ask me for it, and never put in a public file what isn't protected yet.
+The game is ready for a public host (Render, free plan), but not on one yet. `README.md` has the steps under "Put it online", and I do them myself: never change anything at the host or in the site's database without being asked. I keep the checklist for what can only be tried there outside this repository, so ask me for it, and never put in a public file what isn't protected yet.
 
 ## Commands
 
@@ -35,7 +35,7 @@ The game isn't on a public host yet. That is the next large step, and it needs m
 - `npm start` starts only the server, to try the built page at http://localhost:4000. The host runs `node server/src/index.ts` itself, because npm keeps the stop signal for itself
 - `npm run dev:phone` starts the server and the built page on the same ports, for phones on the same Wi-Fi and, through a Cloudflare tunnel, for people far away. Restart it after a change. It opens the page only once the game server is ready, and the server prints a status line every minute, which `README.md` explains. Never let other devices open `npm run dev`: Vite then hands out the project's files, including the sheet with the ratings
 - `npm run test:browser` plays the game in real Chrome, with files instead of Atlas. It runs 4 test files at a time, because more at once runs out of memory, and takes about 5 minutes. Run it once before a merge, and while building only the test files for what you changed, for example `cd client && node --test browser-test/rematch.test.ts`. A failed test leaves its error, window size and pictures in `client/browser-test/failures/`
-- `npm run screens` takes a picture of every page at five sizes, with 8, 9 and 10 attributes. That is about 1,150 pictures at about 2 seconds each, so name the pages you need. Add `-- draft` for only the pages with that word in their name, `-- mega,settings` for several words, or `-- sky` for the sky without a page in front of it
+- `npm run screens` takes a picture of every page at five sizes, with 8, 9 and 10 attributes. That is about 1,350 pictures at about 2 seconds each, so name the pages you need. Add `-- draft` for only the pages with that word in their name, `-- mega,settings` for several words, or `-- sky` for the sky without a page in front of it
 - `npm run pictures:link` makes the tab's icon and the preview for shared links again. Run it after changing the colours, the moon or the card back
 - `npm run fonts:kanji` makes the small kanji font again. Run it after changing a kanji
 - `npm test` runs the tests with Node's built-in test runner. It may take up to 30 seconds

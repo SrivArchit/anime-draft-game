@@ -44,6 +44,10 @@ afterEach(() => {
 });
 
 async function openPage(session?: object): Promise<Page> {
+  // Without pings, the server never notices a page that closed before its connection became a
+  // WebSocket. Such a connection of the test before would be counted here.
+  for (const connection of Object.values((io.engine as unknown as { clients: Record<string, { close: (discard: boolean) => void }> }).clients)) connection.close(true);
+  await until('a server without connections', async () => connections() === 0);
   const window = await openWindow();
   await window.route('**/api/config', (route) => {
     traffic.push('config');
