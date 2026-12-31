@@ -208,8 +208,8 @@ const makeQuestions = (first = 'a') =>
 
 test('two tabs that start the daily at once get the same questions, and one answer gives its XP once', async () => {
   assertThrowaway();
-  assert.equal(await store.create(account('Robin')), 'created');
-  const accountId = 'id-of-Robin';
+  assert.equal(await store.create(account('Franky')), 'created');
+  const accountId = 'id-of-Franky';
   const saved = await Promise.all(['a', 'b', 'a', 'b'].map((first) => dailyStore.create(makeDaily(day, accountId, makeQuestions(first), noon))));
   assert.equal(new Set(saved.map((daily) => JSON.stringify(daily))).size, 1, 'the first one that was saved');
   const id = dailyIdOf(day, accountId);
@@ -224,7 +224,7 @@ test('two tabs that start the daily at once get the same questions, and one answ
       return answered.daily === daily ? null : answered;
     });
   // A match gives XP to the same account at the same moment. Neither may lose the other's.
-  const [answers] = await Promise.all([Promise.all([answer(), answer(), answer(), answer()]), give('match-daily', award('Robin', 'Nami'))]);
+  const [answers] = await Promise.all([Promise.all([answer(), answer(), answer(), answer()]), give('match-daily', award('Franky', 'Nami'))]);
   assert.ok(answers.every((given) => given?.daily.xp === 10));
   assert.equal((await store.find(accountId))?.xp, 60);
   const failed = dailyStore.change(id, accountId, () => assert.fail('broken on purpose'));

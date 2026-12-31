@@ -107,7 +107,7 @@ test('a reload and a second tab show the same question with the time that is lef
     return (await second.locator('[data-chosen]').count()) === 1;
   });
   await sees(second.locator('[data-chosen]'), 'Wrong');
-  assert.equal(savedFor('Vivi').account.xp, 0);
+  assert.equal(savedFor('Vivi').account.xp ?? 0, 0); // an account without XP has no such field yet
 });
 
 test('"This feels wrong" is counted without the player, and can be taken back', limit, async () => {

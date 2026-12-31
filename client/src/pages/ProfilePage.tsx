@@ -42,7 +42,7 @@ export function ProfilePage({ account }: { account: Account }) {
   return (
     <div className="absolute inset-x-0 top-0 min-h-svh">
       <div className="relative flex min-h-svh flex-col px-4 pt-[19svh] pb-4 tablet:px-8 tablet:pt-[29svh] short:px-[68px] short:pt-4 desktop:justify-center desktop:py-2 desktop:pl-[min(4.2vw,64px)]">
-        <div data-profile className="punched @container w-full rounded-[3px] bg-card px-5 pt-8 pb-5 max-desktop:mx-auto max-desktop:max-w-[700px] tablet:px-9 tablet:pb-7 desktop:w-[min(60vw,850px)]">
+        <div data-profile className="punched @container w-full rounded-[3px] bg-card px-5 pt-8 pb-5 max-desktop:mx-auto max-desktop:max-w-[700px] tablet:px-9 tablet:pb-7 desktop:w-[min(60vw,850px)] desktop:pt-7 desktop:pb-4">
           <div className={sideBySide}>
             <div className="flex items-center gap-4 tablet:gap-6">
               <div className="size-24 shrink-0 border border-line-2 tablet:size-28">
@@ -69,7 +69,7 @@ export function ProfilePage({ account }: { account: Account }) {
             <TitlesPart title={title} titles={titles} />
             <div>
               <RecordPart record={record} />
-              <h2 className="mt-6 mb-2 text-[20px]">Ways to sign in</h2>
+              <h2 className="mt-6 mb-2 text-[20px] desktop:mt-5">Ways to sign in</h2>
               <ul>
                 <Way name="Password" state={hasPassword ? 'Set' : 'Not set'}>
                   <LinkButton type="button" onClick={() => setOpen('password')}>
@@ -109,7 +109,7 @@ export function ProfilePage({ account }: { account: Account }) {
             <Problem text={problem} />
           </div>
 
-          <div className="mt-5 grid grid-cols-2 gap-3">
+          <div className="mt-5 grid grid-cols-2 gap-3 desktop:mt-4">
             <ActionButton type="button" onClick={() => closePage('/')}>
               Back to start
             </ActionButton>
@@ -117,7 +117,7 @@ export function ProfilePage({ account }: { account: Account }) {
               Sign out
             </ActionButton>
           </div>
-          <div className="mt-3 flex flex-wrap justify-between gap-x-6">
+          <div className="mt-3 flex flex-wrap justify-between gap-x-6 desktop:mt-1">
             <LinkButton type="button" onClick={() => void run(signOutEverywhere)}>
               Sign out everywhere
             </LinkButton>

@@ -25,10 +25,11 @@ export function DailyPage() {
   const { daily, problem, reload } = useDaily();
   return (
     <div className="absolute inset-x-0 top-0 min-h-svh">
-      <div className="relative flex min-h-svh flex-col px-4 pt-[19svh] pb-4 tablet:px-8 tablet:pt-[29svh] short:px-[68px] short:pt-4 desktop:justify-center desktop:py-2 desktop:pl-[min(4.2vw,64px)]">
-        <div data-daily className="punched w-full rounded-[3px] bg-card px-5 pt-7 pb-4 max-desktop:mx-auto max-desktop:max-w-[700px] tablet:px-9 tablet:pt-8 tablet:pb-6 desktop:w-[min(60vw,640px)]">
-          <div className="flex items-baseline justify-between gap-x-4">
-            <PageHeading className="m-0 text-[20px] tablet:text-[26px]">Daily questions</PageHeading>
+      <div className="relative flex min-h-svh flex-col px-4 pt-[19svh] pb-4 tablet:px-8 tablet:pt-[29svh] short:px-[68px] short:pt-4 short:has-[[data-question]]:py-2 desktop:justify-center desktop:py-2 desktop:pl-[min(4.2vw,64px)]">
+        <div data-daily className="group punched relative w-full rounded-[3px] bg-card px-5 pt-7 pb-4 max-desktop:mx-auto max-desktop:max-w-[700px] tablet:px-9 tablet:pt-8 tablet:pb-6 short:has-[[data-question]]:pt-6 short:has-[[data-question]]:pb-3 desktop:w-[min(60vw,640px)]">
+          {/* On a phone held sideways, a question needs the height: only "1 of 5" stays, at the end of its line. */}
+          <div className="flex items-baseline justify-between gap-x-4 short:group-has-[[data-question]]:absolute short:group-has-[[data-question]]:top-6 short:group-has-[[data-question]]:right-9">
+            <PageHeading className="m-0 text-[20px] tablet:text-[26px] short:group-has-[[data-question]]:sr-only">Daily questions</PageHeading>
             {daily && daily.closed.length + (daily.open ? 1 : 0) > 0 && (
               <span data-progress className="whitespace-nowrap text-text-2">
                 {daily.closed.length + (daily.open ? 1 : 0)} of {daily.count}
@@ -123,35 +124,46 @@ function Question({ question, children }: { question: Shown; children: (characte
   const kanji = config?.attributes.find(({ key }) => key === question.attributeKey)?.kanji;
   return (
     <>
-      <h2 ref={heading} tabIndex={-1} className="mt-3 mb-3 flex min-h-[2lh] items-center gap-3 text-[19px] tablet:min-h-0 tablet:text-[26px]">
-        <span aria-hidden className="text-[30px] leading-none text-highlight tablet:text-[36px]">
+      <h2 ref={heading} tabIndex={-1} data-question className="mt-3 mb-3 flex min-h-[2lh] items-center gap-3 text-[19px] tablet:min-h-0 tablet:text-[26px] short:mt-0 short:mb-2 short:pr-14 short:text-[20px]">
+        <span aria-hidden className="text-[30px] leading-none text-highlight tablet:text-[36px] short:text-[24px]">
           {kanji}
         </span>
         {question.text}
       </h2>
-      <div className="grid grid-cols-2 gap-3 tablet:gap-4">{question.characters.map(children)}</div>
+      <div className={`grid grid-cols-2 grid-rows-[minmax(0,1fr)_auto] gap-x-3 tablet:gap-x-4 ${cardsHeight}`}>{question.characters.map(children)}</div>
     </>
   );
 }
 
-const cardLook = 'm-0 flex w-full flex-col rounded-[3px] border bg-bg-2 p-0 text-left text-text';
+/**
+ * What the window has left for the two cards after everything else on the page, up to the height
+ * where a picture is large enough. So a longer name takes its room from the pictures.
+ */
+const cardsHeight =
+  'h-[max(190px,min(42vw+70px,81svh-298px))] tablet:h-[max(190px,min(356px,71svh-282px))] short:h-[max(150px,100svh-146px)] desktop:h-[max(190px,min(356px,100svh-282px))]';
 
-/** The picture, the name and the anime. Both cards of a row are as tall as the taller one. */
+/** Two rows that both cards share, so their pictures are as tall as each other. */
+const cardLook = 'm-0 row-span-2 grid w-full grid-rows-subgrid rounded-[3px] border bg-bg-2 p-0 text-left text-text';
+
+/** The picture, the name and the anime, which are never cut off. */
 const Card = ({ character, badge }: { character: Shown['characters'][number]; badge?: string }) => (
   <>
-    <span className="relative block h-[min(42vw,24svh)] w-full tablet:h-[min(280px,30svh)] short:h-[34svh] desktop:h-[min(280px,38svh)]">
+    <span className="relative block min-h-0 w-full">
       <CharacterPicture character={character} shape="face" />
       {badge && <strong className={`absolute top-0 left-0 px-2.5 py-1 leading-tight ${badge === 'Right' ? 'bg-purple text-bg' : 'bg-card text-text'}`}>{badge}</strong>}
     </span>
     <span className="block w-full px-2.5 py-2 leading-tight">
-      <strong className="line-clamp-2 min-h-[2lh] text-[15px] leading-tight tablet:text-[17px]">{character.name}</strong>
-      <span className="block text-[13px] text-text-2 tablet:text-[14px]">{character.anime}</span>
+      <strong className="block text-[15px] leading-tight tablet:text-[17px] short:text-[15px]">{character.name}</strong>
+      <span className="block text-[13px] text-text-2 tablet:text-[14px] short:text-[13px]">{character.anime}</span>
     </span>
   </>
 );
 
-/** Below the cards. Always as tall, so nothing moves when an answer comes. */
-const footer = 'mt-3 grid min-h-[104px] content-start gap-y-2 tablet:min-h-[88px]';
+/**
+ * Below the cards, as tall as an answer needs with "This feels wrong", so nothing moves when it
+ * comes. On a phone held sideways there is one row for everything.
+ */
+const footer = 'mt-3 grid min-h-[120px] grid-cols-2 content-start gap-x-3 gap-y-2 tablet:min-h-[100px] short:mt-2 short:min-h-12';
 
 function Asked({ question }: { question: OpenQuestion }) {
   const { answer, receivedAt } = useDaily();
@@ -181,14 +193,16 @@ function Asked({ question }: { question: OpenQuestion }) {
           </button>
         )}
       </Question>
-      <div className={footer}>
-        <p role="timer" className={`flex h-12 items-center gap-3 rounded-[3px] px-3 ${seconds <= lastSeconds ? 'bg-crimson' : 'bg-bg-2'}`}>
+      <div className={`${footer} short:grid-cols-[auto_minmax(0,1fr)]`}>
+        <p role="timer" className={`col-span-2 flex h-12 items-center short:not-last:col-span-1 gap-3 rounded-[3px] px-3 ${seconds <= lastSeconds ? 'bg-crimson' : 'bg-bg-2'}`}>
           <span className="min-w-[2ch] font-display text-[28px] leading-none">{seconds}</span>
           {seconds === 0 ? 'Time’s up.' : `second${seconds === 1 ? '' : 's'} left`}
         </p>
-        <div className="text-[15px] text-highlight">
-          <Problem text={problem} />
-        </div>
+        {problem && (
+          <div className="col-span-2 text-[15px] leading-tight text-highlight short:col-span-1 short:self-center short:text-[14px]">
+            <Problem text={problem} />
+          </div>
+        )}
       </div>
     </>
   );
@@ -201,6 +215,7 @@ function Answered({ question, xp, problem, children }: AnsweredProps) {
   const { flag } = useDaily();
   const { problem: flagProblem, run } = useAction<string>();
   const { number, chosenId, isRight, feelsWrong } = question;
+  const wrong = problem ?? flagProblem;
   return (
     <>
       <Question question={question}>
@@ -213,23 +228,24 @@ function Answered({ question, xp, problem, children }: AnsweredProps) {
           );
         }}
       </Question>
-      <div className={footer}>
-        <div className="grid min-h-12 grid-cols-2 items-center gap-3">
-          <p role="status" className="leading-tight font-bold">
-            {describeResult(question, xp)}
-          </p>
-          {children}
-        </div>
-        {chosenId !== null && (
-          <div className="flex flex-wrap items-center gap-x-4">
+      <div className={`${footer} items-center short:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]`}>
+        <p role="status" className="leading-tight font-bold">
+          {describeResult(question, xp)}
+        </p>
+        <div className="grid min-h-12 short:order-last">{children}</div>
+        <div className="col-span-2 flex flex-wrap items-center gap-x-4 text-[14px] leading-tight short:col-span-1 short:max-w-[150px]">
+          {chosenId !== null && (
             <LinkButton type="button" aria-pressed={feelsWrong} onClick={() => void run(() => flag(number, !feelsWrong))}>
               {feelsWrong ? 'Take it back' : 'This feels wrong'}
             </LinkButton>
-            <span className="text-[14px] text-text-2">{feelsWrong ? 'Thanks. This helps us fix unfair ratings.' : 'It should be the other way round.'}</span>
-          </div>
-        )}
-        <div className="text-[15px] text-highlight">
-          <Problem text={problem ?? flagProblem} />
+          )}
+          {wrong !== null ? (
+            <div className="text-highlight">
+              <Problem text={wrong} />
+            </div>
+          ) : (
+            chosenId !== null && <span className="text-text-2 short:sr-only">{feelsWrong ? 'Thanks. This helps us fix unfair ratings.' : 'It should be the other way round.'}</span>
+          )}
         </div>
       </div>
     </>

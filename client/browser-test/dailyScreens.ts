@@ -19,11 +19,11 @@ function question(number: number): Shown {
   const attribute = attributes.find(({ key }) => key === keys[number - 1]) ?? attributes[number - 1]!;
   return { number, attributeKey: attribute.key, text: askFor(attribute), characters: [character(number * 2 - 2), character(number * 2 - 1)] };
 }
-/** A name as long as the longest ones, and an anime that needs two lines on a phone. */
+/** A name as long as the longest ones, and the longest anime, which needs three lines on a phone. */
 const longNames: Shown = {
   ...question(2),
   characters: [
-    { ...character(2), name: 'Princess Wilhelmina of the Western Moon', anime: 'Fullmetal Alchemist: Brotherhood' },
+    { ...character(2), name: 'Princess Wilhelmina of the Western Moon', anime: 'That Time I Got Reincarnated as a Slime' },
     { ...character(3), name: 'Bo' },
   ],
 };

@@ -41,7 +41,7 @@ export function TitlesPart({ title, titles }: Pick<Account, 'title' | 'titles'>)
   if (all.length === 0) return null;
   const hint = title ? 'One shows by your name. Choose it again to hide it.' : titles.length > 0 ? 'Choose one to show it by your name.' : 'Earn one, and you can show it by your name.';
   return (
-    <section aria-labelledby="titles-title" className="mt-6">
+    <section aria-labelledby="titles-title" className="mt-6 desktop:mt-4">
       <h2 id="titles-title" className={heading}>
         Titles
       </h2>
@@ -93,7 +93,7 @@ export function RecordPart({ record }: { record: Account['record'] }) {
   const { config } = useRoom();
   if (!config) return null;
   return (
-    <section aria-labelledby="record-title" className="mt-6">
+    <section aria-labelledby="record-title" className="mt-6 desktop:mt-4">
       <h2 id="record-title" className={heading}>
         Matches
       </h2>
