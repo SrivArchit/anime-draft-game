@@ -1,5 +1,6 @@
-// The draft's slots, the build rows' small cells, the lobby's cards and modes, the vote, and
-// "Luck or skill?" on the results in real Chrome, with made-up rooms from a stand-in server.
+// The draft's slots, the build rows' small cells, the lobby's cards and modes, the vote,
+// "Luck or skill?" on the results, and ranks and XP in real Chrome, with made-up rooms from a
+// stand-in server.
 // These check sizes that the screenshots don't cover.
 
 import assert from 'node:assert/strict';
@@ -8,9 +9,11 @@ import type { AddressInfo } from 'node:net';
 import { after, afterEach, test } from 'node:test';
 import type { BrowserContext, Page } from 'playwright-core';
 import { Server } from 'socket.io';
-import type { RoomState, SideState } from '@anime-draft/shared';
+import type { RoomState, SideState, XpUpdate } from '@anime-draft/shared';
+import { makeAccountsConfig, serveAccounts } from './accountScreens.ts';
 import { button, resize, startChrome, startPage, until } from './browser.ts';
-import { makeConfig, makeScreens, makeShowcase, roomCode } from './madeUpRooms.ts';
+import { makeConfig, makeScreens, makeShowcase, roomCode, type Screen } from './madeUpRooms.ts';
+import { xpScreens } from './xpScreens.ts';
 import { modes } from '../../server/src/domain/modes/index.ts';
 import { winRules } from '../../server/src/domain/winRules/index.ts';
 
@@ -19,11 +22,14 @@ import { winRules } from '../../server/src/domain/winRules/index.ts';
 let current: RoomState | null = null;
 /** Bid war: what only the player's own side may see. */
 let currentSide: SideState | null = null;
+/** What the match gave the signed-in player. */
+let currentXp: XpUpdate | null = null;
 const http = createServer((_request, response) => response.writeHead(503).end());
 const io = new Server(http);
 io.on('connection', (socket) => {
   if (current) socket.emit('room_state', current);
   if (currentSide) socket.emit('side_state', currentSide);
+  if (currentXp) socket.emit('xp_update', currentXp);
   // A quick answer, so the page never says "Slow connection".
   socket.on('check_connection', (_payload, reply) => reply({ ok: true, data: {} }));
 });
@@ -38,9 +44,10 @@ const longLimit = { timeout: 600_000 };
 
 afterEach(() => assert.deepEqual(problems.splice(0), [], 'the browser console has errors'));
 
-/** Pictures in the size that the link asks for. */
-async function prepare(window: BrowserContext, count: number): Promise<void> {
-  await window.route('**/api/config', (route) => route.fulfill({ json: makeConfig(count) }));
+/** Pictures in the size that the link asks for. With accounts, somebody can be signed in. */
+async function prepare(window: BrowserContext, count: number, accounts?: Screen['accounts']): Promise<void> {
+  await window.route('**/api/config', (route) => route.fulfill({ json: { ...makeConfig(count), ...(accounts && { accounts: makeAccountsConfig() }) } }));
+  if (accounts) await serveAccounts(window, () => accounts);
   await window.route('**/api/showcase**', (route) => route.fulfill({ json: makeShowcase() }));
   await window.route('https://res.cloudinary.com/**', (route) =>
     route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"/>' }),
@@ -49,12 +56,13 @@ async function prepare(window: BrowserContext, count: number): Promise<void> {
 
 /** Opens the room as the player with this ID. */
 async function openRoom(screenName: string, count: number): Promise<Page> {
-  const screen = makeScreens(count).find(({ name }) => name === screenName);
+  const screen = [...makeScreens(count), ...xpScreens].find(({ name }) => name === screenName);
   assert.ok(screen?.state && screen.myId, screenName);
   current = screen.state;
   currentSide = screen.sideState ?? null;
+  currentXp = screen.xpUpdate ?? null;
   const window = await openWindow();
-  await prepare(window, count);
+  await prepare(window, count, screen.accounts);
   const page = await window.newPage();
   // Cards stand still, so that only the layout is measured, not a card in flight.
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -453,8 +461,8 @@ const solidCards = (page: Page) =>
 const cardNames = (page: Page) =>
   page.locator('[data-lobby-cards] [data-card]').evaluateAll((cards) => cards.map((card) => card.querySelector('[data-name]')?.textContent ?? ''));
 
-test("the lobby's cards never touch the panel or leave the window", limit, async () => {
-  const page = await openRoom('lobby-host', 10);
+for (const screen of ['lobby-host', 'lobby-ranks']) test(`the lobby's cards never touch the panel or leave the window, in ${screen}`, limit, async () => {
+  const page = await openRoom(screen, 10);
   await page.locator('[data-lobby-cards] [data-card]').first().waitFor();
   const sizes = [[1528, 732], [1280, 800], [1100, 700], [1024, 768], [1024, 600], [826, 690], [768, 1024], [740, 360], [667, 375], [390, 844], [390, 664], [360, 740]] as const;
   for (const [width, height] of sizes) {
@@ -748,6 +756,93 @@ test('"Luck or skill?" fits beside the scores or in its window, and the results 
     }
     await page.context().close();
   }
+});
+
+// --- Ranks, titles and XP --------------------------------------------------------------
+
+/**
+ * What is wrong with the ranks, the titles and the XP line at this size. Empty when all is
+ * well: every text is at least 13px and whole, inside its own box and inside the window.
+ */
+const findXpProblems = (page: Page) =>
+  page.evaluate(async () => {
+    for (let frame = 0; frame < 2; frame += 1) await new Promise((resolve) => requestAnimationFrame(resolve));
+    const problems: string[] = [];
+    for (const place of document.querySelectorAll('[data-rank], [data-title], [data-badges], [data-xp]')) {
+      const box = place.closest('li, .punched')!.getBoundingClientRect();
+      for (const element of [place, ...place.querySelectorAll('*')]) {
+        const text = element.textContent?.trim() ?? '';
+        const { left, right, top, bottom, width } = element.getBoundingClientRect();
+        if (!element.checkVisibility() || width === 0) continue;
+        if (left < box.left || right > box.right + 0.5 || top < box.top || bottom > box.bottom + 0.5) problems.push(`"${text}" leaves its box`);
+        if (element.scrollWidth > Math.ceil(width) && getComputedStyle(element).display !== 'inline') problems.push(`"${text}" is cut off`);
+        if (text && parseFloat(getComputedStyle(element).fontSize) < 13) problems.push(`"${text}" is too small to read`);
+      }
+    }
+    const bar = document.querySelector('[data-xp] [role=progressbar]')?.getBoundingClientRect();
+    if (bar && bar.width < 60) problems.push(`the level bar is only ${Math.round(bar.width)}px wide`);
+    if (document.documentElement.scrollWidth > innerWidth) problems.push('the page scrolls sideways');
+    return [...new Set(problems)];
+  });
+
+const xpSizes = [
+  ...[[360, 640], [390, 664], [390, 720], [430, 740], [390, 844], [430, 932], [619, 900]],
+  ...[[620, 860], [768, 954], [768, 1024], [820, 1180], [1023, 768]],
+  ...[[1024, 768], [1280, 730], [1366, 650], [1528, 732], [1920, 1080]],
+] as [number, number][];
+
+test('ranks and titles fit their seats in the lobby, and a laptop still needs no scrolling', limit, async () => {
+  for (const { name, state } of xpScreens.filter(({ name }) => name.startsWith('lobby'))) {
+    const page = await openRoom(name, 10);
+    const signedIn = state!.players.filter(({ rank, connection }) => rank && connection === 'connected');
+    assert.equal(await page.locator('[data-rank]').count(), signedIn.length, `${name}: a rank for everyone signed in, and none for a guest`);
+    assert.equal(await page.locator('[data-title]').count(), state!.players.filter(({ title }) => title).length, name);
+    for (const [width, height] of xpSizes) {
+      await resize(page, width, height);
+      assert.deepEqual(await findXpProblems(page), [], `${name} at ${width} x ${height}`);
+    }
+    await resize(page, 1528, 732);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight), 0, `${name} scrolls down on a laptop`);
+    await page.context().close();
+  }
+});
+
+for (const half of [0, 1]) {
+  test(`the results with ranks and XP only scroll in a low window, part ${half + 1}`, longLimit, async () => {
+    const screens = xpScreens.filter(({ name }) => name.startsWith('results')).filter((_, index) => index % 2 === half);
+    for (const { name, state, xpUpdate } of screens) {
+      const page = await openRoom(name, 10);
+      const isSignedIn = name !== 'results-xp-guest';
+      assert.equal(await page.locator('[data-xp]').count(), isSignedIn ? 1 : 0, name);
+      if (xpUpdate?.gained) await page.getByText(`+${xpUpdate.gained} XP`, { exact: true }).waitFor();
+      const luck = state!.results!.luckOrSkill;
+      for (const [width, height] of xpSizes) {
+        await resize(page, width, height);
+        const where = `${name} at ${width} x ${height}`;
+        assert.deepEqual(await findXpProblems(page), [], where);
+        if (luck) assert.deepEqual(await findLuckProblems(page, luck.sides.length), [], where);
+        await checkScroll(page, where);
+      }
+      await page.context().close();
+    }
+  });
+}
+
+test('when the XP arrives a moment after the results, nothing on the page moves', limit, async () => {
+  const page = await openRoom('results-xp-waiting', 10);
+  const update = xpScreens.find(({ name }) => name === 'results-xp')!.xpUpdate!;
+  const read = () => page.locator('[data-name]').evaluateAll((all) => all.map((element) => element.getBoundingClientRect().toJSON() as object));
+  for (const [width, height] of [[390, 664], [390, 844], [768, 1024], [1280, 800], [1528, 732]] as const) {
+    await resize(page, width, height);
+    io.emit('xp_update', { ...update, status: 'later', gained: 0, level: null });
+    await page.getByText('Your XP can’t be saved yet. It comes later.').waitFor();
+    const before = await read();
+    assert.ok(before.length >= 4);
+    io.emit('xp_update', update);
+    await page.getByText('+50 XP', { exact: true }).waitFor();
+    assert.deepEqual(await read(), before, `at ${width} x ${height}`);
+  }
+  await page.context().close();
 });
 
 // --- Reactions on small screens ------------------------------------------------------

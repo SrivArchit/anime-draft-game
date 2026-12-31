@@ -45,7 +45,7 @@ const pictures = ['Attack on Titan', 'Bleach', 'Dragon Ball', 'Hunter x Hunter',
   Array.from({ length: row === 4 ? 3 : 24 }, (_, index) => madeUpPicture(`${anime} character ${index + 1}`, anime, row * 24 + index)),
 );
 
-const signedIn: Account = {
+export const signedIn: Account = {
   ...{ username: 'Archit', picture: pictures[30]!, hasPassword: true, hasGoogle: false },
   level: { level: 7, rank: 'challenger', xp: 1_230, from: 1_050, to: 1_400 },
   title: 'by-a-hair',
@@ -56,6 +56,14 @@ const signedIn: Account = {
     { mode: 'mega-draft', matches: 3, wins: 1 },
     { mode: 'bid-war', matches: 0, wins: 0 },
   ],
+};
+/** Everything earned, with the largest numbers that fit a long time of playing. */
+const veteran: Account = {
+  ...signedIn,
+  level: { level: 50, rank: 'mythic', xp: 63_700, from: 61_250, to: 63_750 },
+  title: 'broke-billionaire',
+  titles: titles.map(({ key }) => key),
+  record: signedIn.record.map(({ mode }) => ({ mode, matches: 1_234, wins: 1_018 })),
 };
 /** The widest name that can happen, on an account without a picture or a finished match. */
 const longName: Account = {
@@ -216,6 +224,7 @@ const screens: ({ name: string } & AccountsOnScreen)[] = [
   { name: 'account-not-here', account: null, isOnWifi: true, steps: openSignIn },
   // --- The profile ---
   { name: 'account-profile', account: signedIn, path: '/profile' },
+  { name: 'account-profile-all-titles', account: veteran, path: '/profile' },
   { name: 'account-profile-long-name', account: { ...longName, hasGoogle: true }, hasGoogle: true, path: '/profile' },
   { name: 'account-profile-google', account: signedIn, hasGoogle: true, path: '/profile', steps: async (page) => void (await button(page, 'Continue with Google').waitFor()) },
   { name: 'account-profile-google-only', account: { ...signedIn, hasPassword: false, hasGoogle: true }, path: '/profile' },

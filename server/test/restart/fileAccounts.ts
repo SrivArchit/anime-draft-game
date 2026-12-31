@@ -113,13 +113,24 @@ const fileOf = (folder: string) => join(folder, 'accounts.data');
 export const readAccounts = (folder: string): AccountData =>
   existsSync(fileOf(folder)) ? (deserialize(readFileSync(fileOf(folder))) as AccountData) : nothing();
 
+function writeAccounts(folder: string, data: AccountData): void {
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(`${fileOf(folder)}.part`, serialize(data));
+  renameSync(`${fileOf(folder)}.part`, fileOf(folder));
+}
+
+/** For a test that needs an account with more than it can earn in a moment. The server reads the file each time, so it sees this at once. */
+export function changeAccount(folder: string, username: string, changes: Partial<SavedAccount>): void {
+  const data = readAccounts(folder);
+  const account = data.accounts.find((one) => one.username === username);
+  if (!account) throw new Error(`no account is called ${username}`);
+  Object.assign(account, changes);
+  writeAccounts(folder, data);
+}
+
 /** Survives when the server process is killed. */
 export function makeFileAccounts(folder: string, removeFromGames: (accountId: string) => void, games: Pick<XpStore, 'findDue' | 'settle'>): { accounts: AccountStore; xp: XpStore } {
-  const write = (data: AccountData) => {
-    mkdirSync(folder, { recursive: true });
-    writeFileSync(`${fileOf(folder)}.part`, serialize(data));
-    renameSync(`${fileOf(folder)}.part`, fileOf(folder));
-  };
+  const write = (data: AccountData) => writeAccounts(folder, data);
   const read = () => readAccounts(folder);
   return { accounts: makeAccountStore(read, write, removeFromGames), xp: makeXpStore(read, write, games) };
 }

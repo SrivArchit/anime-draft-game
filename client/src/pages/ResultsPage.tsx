@@ -103,7 +103,9 @@ export function ResultsPage({ state, results, myId, xpUpdate, hasJustEnded, isLe
     .map(({ name, badge }) => (results.teams ? `${name}: ${badge}.` : `${badge}.`))
     .join(' ');
   // These lines make the panel taller, and the cards give up the room for them.
-  const addedPx = (hasXp ? 28 : 0) + (showsBadges ? 18 : 0) + (hasXp && xp && describeNewTitles(config, xp) ? 20 : 0);
+  // On a phone, two or three new titles take a second line.
+  const newTitleLines = hasXp && xp && describeNewTitles(config, xp) ? Math.min(xp.newTitles.length, 2) : 0;
+  const addedPx = (hasXp ? 28 : 0) + (showsBadges ? 18 : 0) + newTitleLines * 20;
   const added: CSSProperties & Record<'--added', string> = { '--added': `${addedPx}px` };
   const titleSize = hasXp
     ? 'text-[42px] max-tablet:[@media(height<720px)]:text-[34px] tablet:text-[clamp(44px,7svh,76px)]'

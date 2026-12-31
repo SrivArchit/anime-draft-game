@@ -19,6 +19,7 @@ import { Server } from 'socket.io';
 import { accountScreens, makeAccountsConfig, refuseRoom, serveAccounts } from './accountScreens.ts';
 import { phoneHost, startChrome, startPage, turnOffWebgl } from './browser.ts';
 import { makeConfig, makeScreens, makeShowcase, otherCode, roomCode, type Screen } from './madeUpRooms.ts';
+import { xpScreens } from './xpScreens.ts';
 
 const wanted = (process.argv[2] ?? '').split(',');
 const [, onlyWidth, onlyHeight] = /^(\d+)x(\d+)$/.exec(process.argv[3] ?? '') ?? [];
@@ -45,6 +46,7 @@ io.on('connection', (socket) => {
   // A player left out of a rematch has the results first, then the ending.
   if (current?.state) socket.emit('room_state', current.state);
   if (current?.sideState) socket.emit('side_state', current.sideState);
+  if (current?.xpUpdate) socket.emit('xp_update', current.xpUpdate);
   if (current?.ending) socket.emit('session_ended', { reason: current.ending });
   for (const reaction of current?.reactions ?? []) socket.emit('reaction', reaction);
   for (const event of ['create_room', 'join_room']) {
@@ -151,7 +153,7 @@ let pictures = 0;
 for (const count of [10, 9, 8]) {
   const window = await openWindow({ hasSound: true }); // so the sound button looks as it first does
   await prepare(window, count);
-  for (const screen of [...makeScreens(count), ...(count === 10 ? accountScreens : [])]) {
+  for (const screen of [...makeScreens(count), ...(count === 10 ? [...accountScreens, ...xpScreens] : [])]) {
     if (!wanted.some((word) => screen.name.includes(word)) || (count < 10 && !screen.everyCount)) continue;
     if (screen.onlySky && !wanted.some((word) => word.startsWith('sky'))) continue; // the other pictures show the sky too
     const name = screen.everyCount ? `${screen.name}-${count}` : screen.name;

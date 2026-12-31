@@ -1,7 +1,7 @@
 // Rooms for the screenshots, one for each thing a page can show. The names are the
 // longest that can happen, and every room has to pass the server's own check.
 
-import { roomStateSchema, sideStateSchema, type ClashLabelKey, type ClashRound, type PublicConfig, type Reaction, type RoomState, type RoundState, type SessionEnded, type Showcase, type SideState } from '@anime-draft/shared';
+import { roomStateSchema, sideStateSchema, type ClashLabelKey, type ClashRound, type PublicConfig, type Reaction, type RoomState, type RoundState, type SessionEnded, type Showcase, type SideState, type XpUpdate } from '@anime-draft/shared';
 import { clashLabels, attributes as realAttributes, lobbyOptions, reactions, timing } from '../../server/src/config/game.ts';
 import { modes } from '../../server/src/domain/modes/index.ts';
 import { winRules } from '../../server/src/domain/winRules/index.ts';
@@ -17,6 +17,8 @@ export type Screen = {
   state?: RoomState;
   /** Bid war: what only this player's side may see. The server sends it right behind the room. */
   sideState?: SideState;
+  /** What the match gave this player. Only the screens in xpScreens.ts have it. */
+  xpUpdate?: XpUpdate;
   ending?: SessionEnded['reason'];
   /** Only what is behind the page: the painted sky, or the plain moon for browsers without WebGL. */
   onlySky?: 'painted' | 'plain';
@@ -24,7 +26,7 @@ export type Screen = {
   myVote?: string;
   /** Emoji that arrive just after the room, so the picture shows their bubbles. */
   reactions?: Reaction[];
-  /** With accounts on, and who is signed in. Only the screens in accountScreens.ts have it. */
+  /** With accounts on, and who is signed in. Only the screens in accountScreens.ts and xpScreens.ts have it. */
   accounts?: AccountsOnScreen;
   /** What to do before the picture is taken. */
   then?:
