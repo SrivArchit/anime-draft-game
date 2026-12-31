@@ -81,6 +81,11 @@ const findProblems = (page: Page) =>
     }
     if (window) return found;
 
+    // The lines between the titles, and the one under the last, are all as wide.
+    const titles = [...document.querySelectorAll('li[data-title]')];
+    const widths = [titles[0]?.parentElement, ...titles.map((title) => title.firstElementChild)].filter((line) => line instanceof Element).map((line) => line.getBoundingClientRect().width);
+    if (widths.some((width) => Math.abs(width - widths[0]!) > 0.5)) found.push(`the lines between the titles are ${widths.map(Math.round).join(', ')}px wide`);
+
     // The cards are only decoration, and no phone or tablet is this wide and this low.
     const isLowWindow = innerWidth >= 620 && innerWidth < 1024 && innerHeight >= 500 && innerHeight <= 640;
     const boxOf = (element: Element) => ({ name: nameOf(element), box: element.getBoundingClientRect() });

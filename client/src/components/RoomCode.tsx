@@ -32,13 +32,15 @@ export function RoomCode({ code }: { code: string }) {
           <label htmlFor="room-code" className="text-text-2">
             Room code
           </label>
-          {/* The widest code, WWWWWW, is 6.6 times as wide as its letters are tall. */}
+          {/* The widest code, WWWWWW, is 6.6 times as wide as its letters are tall. Browsers keep a
+              field taller than its letters, so on a laptop it moves up into that empty space, or the
+              lobby wouldn't fit a low window. */}
           <input
             id="room-code"
             ref={codeField}
             readOnly
             value={code}
-            className="m-0 block w-full border-0 bg-transparent p-0 font-display text-[calc(100cqw/6.6)] leading-none tablet:text-[min(92px,calc((100cqw-150px)/6.6))]"
+            className="m-0 block w-full border-0 bg-transparent p-0 font-display text-[calc(100cqw/6.6)] leading-none tablet:text-[min(92px,calc((100cqw-150px)/6.6))] desktop:-mt-[0.3em] desktop:[@media(height<800px)]:text-[min(80px,calc((100cqw-150px)/6.6))]"
           />
         </div>
         <div className="flex gap-x-3 max-tablet:w-full max-tablet:justify-between tablet:shrink-0 tablet:flex-col tablet:items-start">

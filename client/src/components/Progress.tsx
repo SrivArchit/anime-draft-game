@@ -30,8 +30,7 @@ export function LevelPart({ level }: { level: Account['level'] }) {
   );
 }
 
-/** A little wider than the text around it, so that the one with a colour still lines up. */
-const row = '-mx-2.5 my-0 block w-[calc(100%+20px)] rounded-none border-0 border-t border-line px-2.5 py-1 text-left leading-tight';
+const row = 'm-0 block w-full rounded-none border-0 border-t border-line px-2.5 py-1 text-left leading-tight';
 
 /** Every title, also those that the player doesn't have yet. A click on one of theirs shows it by their name, and another click takes it away. */
 export function TitlesPart({ title, titles }: Pick<Account, 'title' | 'titles'>) {
@@ -50,7 +49,8 @@ export function TitlesPart({ title, titles }: Pick<Account, 'title' | 'titles'>)
       <div className="text-[14px] text-highlight not-empty:mb-2">
         <Problem text={problem} />
       </div>
-      <ul className="border-b border-line">
+      {/* A little wider than the text around it, so that the text in a row with a colour still lines up. */}
+      <ul className="-mx-2.5 border-b border-line">
         {all.map(({ key, name, how }) => {
           const isEarned = titles.includes(key);
           const isShown = key === title;

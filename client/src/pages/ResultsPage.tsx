@@ -79,20 +79,21 @@ export function ResultsPage({ state, results, myId, xpUpdate, hasJustEnded, isLe
         setFlagging(pick);
         flagDialog.current?.showModal();
       };
+  // A guest gets no XP, and a match that everyone left gives none. The news can still be about the match before.
+  const hasXp = Boolean(state.players.find(({ playerId }) => playerId === myId)?.rank) && results.endReason !== 'abandoned';
   const rounds = results.rounds && <ClashRounds state={state} rounds={results.rounds} sideOf={sideOf} flags={choices?.flags} onChoose={chooseToFlag} />;
   // Null after a walkover. Someone who left early isn't in it.
   const luckOrSkill = results.luckOrSkill && <LuckOrSkill state={state} results={results} explained={results.luckOrSkill} sideOf={sideOf} />;
   // A laptop has room for it beside the scores. Everywhere else this opens it: at the end of
   // the line under the title, or beside the title when there is no such line.
+  // Beside the title it is close to the buttons in the corner. The XP under it takes no taps, so its tap area goes there.
+  const hasLine = text !== '' || verdict !== '' || hasNotice;
   const luckLink = luckOrSkill && !isDesktop && (
-    <LinkButton type="button" isInline onClick={() => luckWindow.current?.showModal()}>
+    <LinkButton type="button" isInline reachesDown={!hasLine && hasXp} onClick={() => luckWindow.current?.showModal()}>
       Luck or skill?
     </LinkButton>
   );
-  const hasLine = text !== '' || verdict !== '' || hasNotice;
 
-  // A guest gets no XP, and a match that everyone left gives none. The news can still be about the match before.
-  const hasXp = Boolean(state.players.find(({ playerId }) => playerId === myId)?.rank) && results.endReason !== 'abandoned';
   const xp = xpUpdate?.matchNumber === state.matchNumber ? xpUpdate : null;
   // By the name of whoever's cards show, because the score buttons are too narrow for them.
   const showsBadges = hasBadges(state);
@@ -106,7 +107,9 @@ export function ResultsPage({ state, results, myId, xpUpdate, hasJustEnded, isLe
   // On a phone, two or three new titles take a second line.
   const newTitleLines = hasXp && xp && describeNewTitles(config, xp) ? Math.min(xp.newTitles.length, 2) : 0;
   const addedPx = (hasXp ? 28 : 0) + (showsBadges ? 18 : 0) + newTitleLines * 20;
-  const added: CSSProperties & Record<'--added', string> = { '--added': `${addedPx}px` };
+  // The lowest that the cards may get. A line about new titles is rare, so they give up all of its height.
+  const lessPx = (hasXp ? 14 : 0) + (showsBadges ? 9 : 0) + newTitleLines * 24;
+  const added: CSSProperties & Record<'--added' | '--less', string> = { '--added': `${addedPx}px`, '--less': `${lessPx}px` };
   const titleSize = hasXp
     ? 'text-[42px] max-tablet:[@media(height<720px)]:text-[34px] tablet:text-[clamp(44px,7svh,76px)]'
     : 'text-[42px] tablet:text-[clamp(48px,9.4svh,76px)]';
@@ -116,7 +119,7 @@ export function ResultsPage({ state, results, myId, xpUpdate, hasJustEnded, isLe
       style={added}
       // On phones and tablets the cards take 44% of the height, or what the tallest panel leaves
       // over if that is less. 440px and 556px are everything but the cards, without what is added.
-      className="absolute inset-x-0 top-0 grid min-h-svh grid-cols-[minmax(0,1fr)] grid-rows-[minmax(12px,1fr)_auto_minmax(calc(236px-var(--added)/2),min(44svh,100svh-440px-var(--added)))_48px] gap-y-2 p-3 pt-0 tablet:grid-rows-[minmax(28px,1fr)_auto_minmax(calc(300px-var(--added)/2),min(44svh,100svh-556px-var(--added)))_48px] tablet:gap-y-5 tablet:p-6 tablet:pt-0 desktop:min-h-[max(100svh,600px)] desktop:grid-rows-[auto_minmax(calc(250px-var(--added)/2),1fr)_minmax(48px,auto)] desktop:gap-y-3 desktop:px-10 desktop:pt-[26px] desktop:pb-[22px]"
+      className="absolute inset-x-0 top-0 grid min-h-svh grid-cols-[minmax(0,1fr)] grid-rows-[minmax(12px,1fr)_auto_minmax(calc(236px-var(--less)),min(44svh,100svh-440px-var(--added)))_48px] gap-y-2 p-3 pt-0 tablet:grid-rows-[minmax(28px,1fr)_auto_minmax(calc(300px-var(--less)),min(44svh,100svh-556px-var(--added)))_48px] tablet:gap-y-5 tablet:p-6 tablet:pt-0 desktop:min-h-[max(100svh,600px)] desktop:grid-rows-[auto_minmax(calc(250px-var(--less)),1fr)_minmax(48px,auto)] desktop:gap-y-3 desktop:px-10 desktop:pt-[26px] desktop:pb-[22px]"
     >
       <div className="row-start-2 desktop:row-start-1 desktop:flex desktop:gap-6">
         <div className="punched bg-card px-4 pt-7 pb-3 max-tablet:[@media(height<720px)]:pb-2 tablet:px-8 tablet:pt-10 tablet:pb-5 desktop:w-[clamp(560px,47vw,760px)] desktop:shrink-0">

@@ -791,7 +791,37 @@ const xpSizes = [
   ...[[1024, 768], [1280, 730], [1366, 650], [1528, 732], [1920, 1080]],
 ] as [number, number][];
 
-test('ranks and titles fit their seats in the lobby, and a laptop still needs no scrolling', limit, async () => {
+/** The laptop window that the game is designed for. */
+const laptop = [1528, 732] as const;
+const scrollsBy = (page: Page) => page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+
+test('every lobby fits a laptop window of 1528 x 732 without scrolling, also with the most text in every seat', limit, async () => {
+  const lobbies = makeScreens(10).filter(({ state }) => state?.status === 'lobby').map(({ name }) => name);
+  assert.ok(lobbies.length >= 15, 'expected many lobbies');
+  const found: string[] = [];
+  for (const name of [...lobbies, 'lobby-ranks-away', 'lobby-ranks-team']) {
+    const page = await openRoom(name, 10);
+    await resize(page, ...laptop);
+    if (await scrollsBy(page)) found.push(`${name} scrolls by ${await scrollsBy(page)}px`);
+    if (name.startsWith('lobby-ranks')) {
+      // Worse than any real room: everyone has the longest name and title, and is just coming back.
+      const isTeam = name === 'lobby-ranks-team';
+      const players = current!.players.map((player, seat) => ({
+        ...player,
+        ...{ username: 'W'.repeat(16), rank: 'challenger' as const, title: 'broke-billionaire' as const, connection: 'reconnecting' as const, graceRemainingMs: 20_000 },
+        wantsToSwitch: isTeam && seat < 2,
+      }));
+      io.emit('room_state', { ...current, version: current!.version + 1, players });
+      await until('the longest names', async () => (await page.getByText('W'.repeat(16), { exact: true }).count()) >= 4);
+      if (await scrollsBy(page)) found.push(`${name} with the most text scrolls by ${await scrollsBy(page)}px`);
+      assert.deepEqual(await findXpProblems(page), [], name);
+    }
+    await page.context().close();
+  }
+  assert.deepEqual(found, []);
+});
+
+test('ranks and titles fit their seats in the lobby, and a rank under "Host (you)" starts at the left', limit, async () => {
   for (const { name, state } of xpScreens.filter(({ name }) => name.startsWith('lobby'))) {
     const page = await openRoom(name, 10);
     const signedIn = state!.players.filter(({ rank, connection }) => rank && connection === 'connected');
@@ -800,9 +830,17 @@ test('ranks and titles fit their seats in the lobby, and a laptop still needs no
     for (const [width, height] of xpSizes) {
       await resize(page, width, height);
       assert.deepEqual(await findXpProblems(page), [], `${name} at ${width} x ${height}`);
+      const offBy = await page.locator('[data-rank]').evaluateAll((ranks) =>
+        ranks.map((rank) => {
+          const [line, before] = [rank.parentElement!.getBoundingClientRect(), rank.previousElementSibling!.getBoundingClientRect()];
+          const { left, top } = rank.getBoundingClientRect();
+          return top >= before.bottom - 1 ? Math.abs(left - line.left) : 0;
+        }),
+      );
+      assert.ok(offBy.every((px) => px < 0.5), `${name} at ${width} x ${height}: a rank on its own line is ${Math.max(...offBy)}px off`);
     }
-    await resize(page, 1528, 732);
-    assert.equal(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight), 0, `${name} scrolls down on a laptop`);
+    await resize(page, ...laptop);
+    assert.equal(await scrollsBy(page), 0, `${name} scrolls down on a laptop`);
     await page.context().close();
   }
 });

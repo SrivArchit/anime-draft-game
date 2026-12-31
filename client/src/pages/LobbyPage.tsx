@@ -22,7 +22,7 @@ export function LobbyPage({ state, myId }: { state: RoomState; myId: string }) {
       {/* In a narrow window the cards are above the panel. In a wide one they are on the right, at about two thirds.
           LobbyCards.tsx keeps them clear of the panel, so it uses the same sizes for it. */}
       <div className="relative flex min-h-svh flex-col px-4 pt-[19svh] pb-4 tablet:px-8 tablet:pt-[29svh] desktop:justify-center desktop:py-2 desktop:pl-[min(4.2vw,64px)]">
-        <div data-lobby-panel className="punched w-full rounded-[3px] bg-card px-5 pt-7 pb-5 max-desktop:mx-auto max-desktop:max-w-[700px] tablet:px-9 desktop:pb-4 desktop:w-[min(60vw,850px)]">
+        <div data-lobby-panel className="punched w-full rounded-[3px] bg-card px-5 pt-7 pb-5 max-desktop:mx-auto max-desktop:max-w-[700px] tablet:px-9 desktop:pb-4 desktop:w-[min(60vw,850px)] desktop:[@media(height<800px)]:pt-6">
           <PageHeading className="sr-only">Lobby</PageHeading>
           <RoomCode code={state.roomCode} />
           {config && (
@@ -31,7 +31,7 @@ export function LobbyPage({ state, myId }: { state: RoomState; myId: string }) {
               <WinRuleChoice state={state} config={config} isHost={isHost} />
             </div>
           )}
-          <div className="mt-3 mb-5">
+          <div className="mt-3 mb-5 desktop:[@media(height<800px)]:mb-3">
             <Seats state={state} myId={myId} />
           </div>
 

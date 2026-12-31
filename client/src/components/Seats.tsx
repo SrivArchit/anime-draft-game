@@ -126,7 +126,8 @@ function TakenSeat({
   return (
     <li className={`${box} min-w-0 border-line bg-bg-2`}>
       <div>
-        <p className="font-display text-[18px] leading-tight">
+        {/* A long name is smaller on a laptop, where a seat is narrow, so that it needs one line less. */}
+        <p className={`font-display text-[18px] leading-tight ${player.username.length > 10 ? "desktop:text-[16px]" : ""}`}>
           {player.username}
         </p>
         {/* Only signed-in players have a rank, and those who chose one a title. */}
@@ -138,14 +139,17 @@ function TakenSeat({
         <div className="mt-1 text-[14px] text-text-2">
           {player.connection === "connected" ? (
             <p>
-              {player.playerId === state.hostId ? "Host" : "Joined"}
-              {isMe && " (you)"}
+              {/* The space after it is on this side, so that a rank on a line of its own starts at the left. */}
+              <span className={rank ? "mr-1" : ""}>
+                {player.playerId === state.hostId ? "Host" : "Joined"}
+                {isMe && " (you)"}
+              </span>
               {rank && (
                 <>
                   {" "}
                   <strong
                     data-rank
-                    className="ml-1 inline-block whitespace-nowrap text-text"
+                    className="inline-block whitespace-nowrap text-text"
                   >
                     {rankName(config, rank)}
                   </strong>
