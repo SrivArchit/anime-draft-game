@@ -799,7 +799,7 @@ The sheet is the source of truth, so always import all of it:
 - A character missing from the sheet is taken out of the game, but not deleted.
 - An image is uploaded again only when the picture itself changes. A file that only got a new name counts as unchanged, because files are compared by their contents.
 - Each uploaded picture is named `<Id>-<first 12 characters of its fingerprint>` in Cloudinary, plus `-face-<x>-<y>-<width>-<height>` if it has a face position, and never overwrites another. Pictures uploaded before December 2026 are named only by their old Id, so a new name can't match one of them either.
-- After the save, a replaced picture is deleted from Cloudinary, unless a character still uses it or an unfinished match shows it. The next import deletes those. A character taken out of the game keeps its picture.
+- A replaced picture stays in Cloudinary. The site and your own computer have a database each but share the pictures, and a running server keeps the old links until it restarts. The pictures are small, so nothing deletes them.
 - If an image fails to upload, that character is skipped and listed, and the rest are saved.
 - The characters are saved together after the uploads. If an import stops before that, the next run finds the pictures it uploaded in Cloudinary by their names and doesn't upload them again.
 - A straight apostrophe in a name, title or anime name becomes the curly one (’) that the page uses everywhere.
@@ -818,7 +818,7 @@ Both crops in `client/src/components/pictureUrl.ts` centre on the largest face t
 - `face` is left, top, width and height in pixels of the original picture, read by eye. Where no face is visible, it frames the character: Yamcha lying face down, Dio seen from behind. Where someone else is in the picture, it frames the character named on the card.
 - The square crop shows at least 400 x 400 pixels of the original, or the face's larger side divided by 0.7. So a larger box shows more around the face.
 - A position belongs to the picture's fingerprint, not its file name. A replaced picture has a new fingerprint, so it gets Cloudinary's own face again until it is given a position of its own. `characters:check` says how many positions belong to no picture in the sheet.
-- The importer uploads a picture with its position, under a name that includes it. A new or changed position uploads the same picture again under the new name, and the old copy is deleted like any replaced picture. The applied position is saved as `image.faceCoordinates`.
+- The importer uploads a picture with its position, under a name that includes it. A new or changed position uploads the same picture again under the new name, and the old copy stays, like any replaced picture. The applied position is saved as `image.faceCoordinates`.
 - Git ignores the file, like the pictures it belongs to.
 - `npm run characters:check -- --estimate` reads the database and shows what an import would upload, and roughly what it would cost, without saving anything.
 
@@ -1616,7 +1616,8 @@ Showing:
 
 ## Notes for deployment
 
-- Development and the live site use separate databases.
+- **Two databases, one cluster:** the site uses `anime-draft-live`, through its own `MONGODB_URI` at the host, and your own computer keeps `anime-draft`. The server logs the name of its database when it starts, and nothing else of the address.
+- **Scripts for the site:** `characters:import`, `characters:check`, `characters:restore`, `accounts:recovery` and `flags` take `--live`, after two dashes: `npm run characters:import -- --live`. They then use the address in your `.env` with the site's database name, and every script says which database it is about to use. The sample can't be loaded there. The lists of flags get `-live` in their file names. The site shows new characters after its server restarts.
 - The host must stop the old server before it starts the new one. Otherwise the new one loads matches that are still being played on the old one.
 - The live site probably needs `HOST=0.0.0.0`. By default, the server takes connections only from its own computer.
 - Set `TRUSTED_PROXY` to the host's proxies. Without it, all players share one limit.

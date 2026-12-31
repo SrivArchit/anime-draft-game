@@ -202,6 +202,7 @@ Columns: `Id`, `Anime Name`, `Name`, `Title`, `Strength`, `Speed`, `Durability`,
 | `npm run characters:restore -- <file>` | Puts back a character backup from `server/data/backups/` |
 | `npm run accounts:recovery -- NAME` | Makes a new recovery code for a player who lost theirs |
 | `npm run flags` | Lists what players said feels wrong, in `server/data/flags.csv` and, for the daily questions, `daily-questions.csv` |
+| `-- --live` after a `characters`, `accounts:recovery` or `flags` command, but not the sample | Uses the site's own database, such as `npm run characters:import -- --live` |
 
 ## Folders
 

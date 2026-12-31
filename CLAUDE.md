@@ -40,6 +40,7 @@ The game isn't on a public host yet. That is the next large step, and it needs m
 - `npm test` runs the tests with Node's built-in test runner. It may take up to 30 seconds
 - `npm run typecheck` checks all three folders
 - `npm run characters:check`, `characters:import` and `characters:sample` handle the character sheet
+- With `-- --live` at the end, the `characters`, `accounts:recovery` and `flags` commands use the site's own database, `anime-draft-live`. Never run one with `--live` without being asked
 - `npm run accounts:recovery -- NAME` makes a new recovery code for a player who lost theirs, in the real database. Never run it for a real account without being asked
 - `npm run flags` writes `server/data/flags.csv`: the picks players said feel wrong, most-flagged first. With daily questions answered, it also writes `daily-questions.csv`: where players see it differently from the sheet. It never reads a rating
 

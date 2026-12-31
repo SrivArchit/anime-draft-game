@@ -6,6 +6,10 @@
 //   npm run characters:sample   loads the sample sheet, with no Cloudinary account needed
 //   npm run characters:restore -- <file>   puts back a backup from server/data/backups
 //
+// All but the sample take --live, for the site's own database in the same cluster:
+//   npm run characters:check -- --live    the same as --estimate, for the site
+//   npm run characters:import -- --live
+//
 // One-time, for the renumbered sheet of December 2026 (see changeIds.ts):
 //   npm run characters:check -- --change-ids    the dry run: shows every Id change, saves nothing
 //   npm run characters:import -- --change-ids   backs up, changes the Ids, then imports
@@ -15,17 +19,18 @@ import { connect } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import mongoose from 'mongoose';
-import { readCloudinaryUrl, readMongoUri, readPort, SetupError } from '../src/config/env.ts';
+import { readCloudinaryUrl, readPort, SetupError } from '../src/config/env.ts';
 import { minCategorySize } from '../src/config/game.ts';
 import { errorText } from '../src/errorText.ts';
 import { CharacterModel, type CharacterRecord } from '../src/persistence/characterModel.ts';
-import { connectDatabase, disconnectDatabase } from '../src/persistence/database.ts';
+import { disconnectDatabase } from '../src/persistence/database.ts';
 import { applyIdChange, planIdChange, type IdPlan } from './changeIds.ts';
+import { connectTo } from './chooseDatabase.ts';
 import { readCharacterSheet, type SheetCharacter } from './characterSheet.ts';
 import { checkBackup, mongoCharacterTable, readBackup, restoreBackup, writeBackup } from './characterTable.ts';
 import { countUsedPositions, readFacePositions, type FacePositions } from './facePositions.ts';
 import { fingerprintOf, isWebLink, listImageFiles } from './imageFiles.ts';
-import { createCloudinary, publicIdOfUrl } from './imageUploader.ts';
+import { createCloudinary } from './imageUploader.ts';
 import { planImage, saveCharacters, type SaveReport } from './saveCharacters.ts';
 
 try {
@@ -46,11 +51,15 @@ async function run(): Promise<number> {
       'change-ids': { type: 'boolean', default: false },
       estimate: { type: 'boolean', default: false },
       restore: { type: 'string' },
+      live: { type: 'boolean', default: false },
     },
   });
-  if (values.restore !== undefined) return restore(values.restore);
+  const { live } = values;
+  if (live && values['no-upload']) throw new SetupError('The sample is only for your own computer, so it can’t be loaded with --live.');
+  if (values.restore !== undefined) return restore(values.restore, live);
   const changeIds = values['change-ids'];
   if (changeIds && values['no-upload']) throw new SetupError('--change-ids is for your own sheet, not the sample.');
+  if (changeIds && live) throw new SetupError('--change-ids was only for the old Ids, which the site never had.');
 
   const { characters, errors, notices } = readCharacterSheet(readSheetFile(values.file), listImageFiles());
   if (errors.length > 0) {
@@ -62,14 +71,14 @@ async function run(): Promise<number> {
   for (const notice of notices) console.log(`\n${notice}`);
   const facePositions = values['no-upload'] ? new Map<string, string>() : readFacePositions();
   await printFacePositions(characters, facePositions);
-  if (values.check && !changeIds && !values.estimate) {
+  if (values.check && !changeIds && !values.estimate && !live) {
     console.log('\nThe sheet is valid. Nothing was saved, because this was only a check.');
     return 0;
   }
 
   // Read before connecting, so that a wrong setting stops the import before anything changes.
   const cloudinary = values.check || values['no-upload'] ? null : createCloudinary(readCloudinaryUrl());
-  await connectDatabase(readMongoUri());
+  await connectTo(live);
   if (values['no-upload']) await refuseToReplaceRealCharacters();
 
   if (changeIds) {
@@ -78,7 +87,7 @@ async function run(): Promise<number> {
     const plan = planIdChange(saved, characters);
     printIdPlan(plan);
     if (plan.errors.length > 0) return 1;
-    const isBusy = await reportWhatIsRunning();
+    const isBusy = await reportWhatIsRunning(false);
     if (values.check) {
       const newId = new Map(plan.matched.map(({ from, to }) => [from, to]));
       const byNewId = new Map(saved.map((character) => [newId.get(character.slug) ?? character.slug, character as unknown as CharacterRecord]));
@@ -106,13 +115,12 @@ async function run(): Promise<number> {
     return 0;
   }
 
-  const images = cloudinary && { ...cloudinary, inUnfinishedMatches: await picturesInUnfinishedMatches() };
   console.log(`\nSaving ${characters.length} characters...`);
-  const report = await saveCharacters(characters, images, facePositions);
-  return printSaveReport(report);
+  const report = await saveCharacters(characters, cloudinary, facePositions);
+  return printSaveReport(report, live);
 }
 
-function printSaveReport(report: SaveReport): number {
+function printSaveReport(report: SaveReport, isLive: boolean): number {
   console.log(`Added ${report.added.length}, updated ${report.updated.length}, unchanged ${report.unchanged}.`);
   if (report.deactivated.length > 0) {
     console.log(`Taken out of the game because they are not in this sheet: ${report.deactivated.join(', ')}.`);
@@ -120,14 +128,6 @@ function printSaveReport(report: SaveReport): number {
   if (report.reusedUploads > 0) {
     console.log(`Found ${report.reusedUploads} picture(s) that an earlier run had uploaded, so they were not uploaded again.`);
   }
-  if (report.removedImages > 0) console.log(`Deleted ${report.removedImages} replaced picture(s) from Cloudinary.`);
-  if (report.keptImages.length > 0) {
-    console.log(
-      `Kept the old pictures of ${report.keptImages.join(', ')} for now, because an unfinished match shows them. ` +
-        'Import again after that match ends to delete them.',
-    );
-  }
-  for (const failure of report.failedRemovals) console.error(`Could not delete the old picture of ${failure}`);
   if (report.failed.length > 0) {
     console.error(`\n${report.failed.length} image(s) could not be uploaded, so these characters were not saved:`);
     for (const [reason, failures] of Map.groupBy(report.failed, ({ reason }) => reason)) {
@@ -136,7 +136,7 @@ function printSaveReport(report: SaveReport): number {
     console.error('Fix their Img Src links or files and run the import again. Finished images are not uploaded twice.');
     return 1;
   }
-  console.log('Restart the server to use the new characters.');
+  console.log(isLive ? 'Restart the site’s server at the host to use the new characters.' : 'Restart the server to use the new characters.');
   return 0;
 }
 
@@ -157,13 +157,16 @@ function printIdPlan({ matched, moves, newCharacters, leftAlone, errors }: IdPla
   }
 }
 
-/** The Id change and a restore need a quiet database: no match in progress and no game server. */
-async function reportWhatIsRunning(): Promise<boolean> {
+/**
+ * The Id change and a restore need a quiet database: no match in progress and no game server.
+ * A server on this computer doesn't use the site's database, so with --live only matches count.
+ */
+async function reportWhatIsRunning(isLive: boolean): Promise<boolean> {
   const unfinished = await mongoose.connection.collection('games').countDocuments({ status: 'in_progress' });
   const port = readPort();
-  const serverRunning = await isListening(port);
+  const serverRunning = !isLive && (await isListening(port));
   console.log(`\nUnfinished matches: ${unfinished}.`);
-  console.log(`Game server on this computer (port ${port}): ${serverRunning ? 'running' : 'not running'}.`);
+  if (!isLive) console.log(`Game server on this computer (port ${port}): ${serverRunning ? 'running' : 'not running'}.`);
   const isBusy = unfinished > 0 || serverRunning;
   if (isBusy) console.error('Stop the game server and let every match finish first. Nothing was changed.');
   return isBusy;
@@ -181,18 +184,6 @@ function isListening(port: number): Promise<boolean> {
     socket.on('error', () => finish(false));
     socket.on('timeout', () => finish(false));
   });
-}
-
-/** Cloudinary names of the pictures in unfinished matches. Each saved match holds its characters' picture links. */
-async function picturesInUnfinishedMatches(): Promise<Set<string>> {
-  const games = await mongoose.connection.collection('games').find({ status: 'in_progress' }).toArray();
-  const found = new Set<string>();
-  JSON.stringify(games, (_key, value: unknown) => {
-    const publicId = typeof value === 'string' ? publicIdOfUrl(value) : null;
-    if (publicId !== null) found.add(publicId);
-    return value;
-  });
-  return found;
 }
 
 /** How many face positions there are, and whether each belongs to a picture in the sheet. */
@@ -224,17 +215,17 @@ async function printUploadEstimate(sheet: SheetCharacter[], current: ReadonlyMap
   const [fewest, most] = [uploads * 2, uploads * 4];
   console.log(`\nPictures to upload: ${uploads} (${megabytes.toFixed(1)} MB). Kept as they are: ${sheet.length - uploads}.`);
   if (newPositions > 0) console.log(`Of these, ${newPositions} are the same picture again, only with a new face position.`);
-  console.log(`Old pictures that would be deleted after the save: ${replaced}.`);
+  console.log(`Old pictures that would be replaced: ${replaced}. They stay in Cloudinary.`);
   console.log('\nEstimated Cloudinary credits (1 credit = 1 GB stored, 1 GB delivered, or 1,000 transformations):');
   console.log(`  Storage: ${megabytes.toFixed(1)} MB, about ${(megabytes / 1000).toFixed(2)} credits.`);
   console.log(`  Transformations: ${fewest} to ${most}, about ${(fewest / 1000).toFixed(1)} to ${(most / 1000).toFixed(1)} credits, counted as the pictures are first shown.`);
   console.log('  Delivery depends on how much you play.');
 }
 
-async function restore(fileName: string): Promise<number> {
+async function restore(fileName: string, isLive: boolean): Promise<number> {
   const documents = readBackup(fileName); // checks the file before anything connects
-  await connectDatabase(readMongoUri());
-  if (await reportWhatIsRunning()) return 1;
+  await connectTo(isLive);
+  if (await reportWhatIsRunning(isLive)) return 1;
   const table = mongoCharacterTable();
   const current = await table.readAll();
   if (current.length > 0) {
@@ -242,7 +233,7 @@ async function restore(fileName: string): Promise<number> {
   }
   await restoreBackup(documents, table);
   console.log(`Restored ${documents.length} characters from ${fileName} in one transaction.`);
-  console.log('Pictures deleted from Cloudinary since that backup are not restored. Import again to upload them.');
+  console.log('If one of its pictures is no longer in Cloudinary, import again to upload it.');
   console.log('Restart the server to use them.');
   return 0;
 }

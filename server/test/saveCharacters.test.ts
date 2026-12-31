@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { publicIdOfUrl } from '../scripts/imageUploader.ts';
-import { namesToUpload, removeReplacedImages, resolveImage } from '../scripts/saveCharacters.ts';
+import { namesToUpload, resolveImage } from '../scripts/saveCharacters.ts';
 
 const folder = await mkdtemp(join(tmpdir(), 'anime-draft-images-'));
 after(() => rm(folder, { recursive: true, force: true }));
@@ -74,34 +74,11 @@ test('two characters with the same Id and picture text can never share a Cloudin
   assert.deepEqual(uploads.map(([, name]) => name), [`1-${short('akame')}`]);
 });
 
-test('replaced pictures are deleted, unless a character or an unfinished match still uses them', async () => {
-  const removed: string[] = [];
-  const result = await removeReplacedImages(
-    [
-      { name: 'Goku', publicId: 'old-goku' },
-      { name: 'Vegeta', publicId: 'shared' },
-      { name: 'Frieza', publicId: 'old-frieza' },
-      { name: 'Cell', publicId: 'old-cell' },
-    ],
-    new Set(['shared']),
-    {
-      inUnfinishedMatches: new Set(['old-frieza']),
-      remove: async (publicId) => {
-        if (publicId === 'old-cell') throw { message: 'Cloudinary is down' }; // Cloudinary rejects with plain objects
-        removed.push(publicId);
-      },
-    },
-  );
-  assert.deepEqual(removed, ['old-goku']);
-  assert.deepEqual(result, { removedImages: 1, keptImages: ['Frieza'], failedRemovals: ['Cell: Cloudinary is down'] });
-});
-
-test('the Cloudinary name is read from a saved picture link', () => {
-  const base = 'https://res.cloudinary.com/demo/image/upload';
-  assert.equal(publicIdOfUrl(`${base}/c_limit,w_480/f_auto,q_auto/v17/anime-draft/characters/1`), 'anime-draft/characters/1');
-  assert.equal(publicIdOfUrl(`${base}/v17/anime-draft/characters/91-0a1b2c3d4e5f.jpg`), 'anime-draft/characters/91-0a1b2c3d4e5f');
-  assert.equal(publicIdOfUrl('https://example.com/goku.png'), null);
-  assert.equal(publicIdOfUrl('Goku'), null);
+test('no script can delete a picture, because two databases and a running server may still show it', () => {
+  const scripts = new URL('../scripts/', import.meta.url);
+  for (const name of readdirSync(scripts)) {
+    assert.doesNotMatch(readFileSync(new URL(name, scripts), 'utf8'), /uploader\.destroy|delete_resources/, name);
+  }
 });
 
 test('after an interrupted import, a second run finds the uploaded pictures and does not upload them again', async () => {

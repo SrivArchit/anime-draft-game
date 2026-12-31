@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { readDatabaseName } from './config/databaseName.ts';
 import { readAccounts, readAttributeWeights, readGoogle, readHost, readMongoUri, readPort, readStatusLine, readTrustedProxies, SetupError } from './config/env.ts';
 import { assertValidAttributes, attributes as configured, withWeights } from './config/game.ts';
 import { errorText } from './errorText.ts';
@@ -36,6 +37,7 @@ async function start() {
   const host = readHost();
   const port = readPort();
   const mongoUri = readMongoUri();
+  console.log(`Database: ${readDatabaseName(mongoUri)}.`);
   const trustedProxies = readTrustedProxies();
   const hasStatusLine = readStatusLine();
   const hasAccounts = readAccounts();

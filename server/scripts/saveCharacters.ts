@@ -4,7 +4,7 @@ import { findIdConflicts } from './changeIds.ts';
 import type { SheetCharacter } from './characterSheet.ts';
 import type { FacePositions } from './facePositions.ts';
 import { findImage, fingerprintOf } from './imageFiles.ts';
-import type { FindUploaded, RemoveImage, UploadedImage, UploadImage } from './imageUploader.ts';
+import type { FindUploaded, UploadedImage, UploadImage } from './imageUploader.ts';
 
 export type SaveReport = {
   added: string[];
@@ -14,12 +14,6 @@ export type SaveReport = {
   deactivated: string[];
   /** The image could not be uploaded, so the character was left as it was. */
   failed: { name: string; reason: string }[];
-  /** Replaced pictures deleted from Cloudinary. */
-  removedImages: number;
-  /** Characters whose replaced picture stays online for now, because an unfinished match shows it. */
-  keptImages: string[];
-  /** Replaced pictures that could not be deleted, with the reason. */
-  failedRemovals: string[];
   /** Pictures that an earlier, interrupted import had uploaded already, so they were not uploaded again. */
   reusedUploads: number;
 };
@@ -27,16 +21,15 @@ export type SaveReport = {
 /** Cloudinary, for a real import. */
 export type ImageService = {
   upload: UploadImage;
-  remove: RemoveImage;
   findUploaded: FindUploaded;
-  /** The Cloudinary names of the pictures that unfinished matches show. */
-  inUnfinishedMatches: ReadonlySet<string>;
 };
 
 const uploadsAtOnce = 5;
 
 /**
- * Makes the database match the sheet.
+ * Makes the database match the sheet. A replaced picture stays in Cloudinary: the site and this
+ * computer have their own databases but share the pictures, and a running server keeps the old
+ * links until it restarts.
  * Pass null for images to link images directly, which is only meant for the sample.
  */
 export async function saveCharacters(
@@ -64,13 +57,9 @@ export async function saveCharacters(
     unchanged: 0,
     deactivated: [],
     failed: [],
-    removedImages: 0,
-    keptImages: [],
-    failedRemovals: [],
     reusedUploads: 0,
   };
   const changes: CharacterRecord[] = [];
-  const replaced: ReplacedImage[] = [];
 
   // The characters are saved together at the end. If an import stops before that, the
   // pictures it uploaded are in Cloudinary under the same names the next run picks, so
@@ -106,9 +95,6 @@ export async function saveCharacters(
       return;
     }
 
-    const oldPublicId = current?.image.publicId ?? null;
-    if (oldPublicId !== null && oldPublicId !== image.publicId) replaced.push({ name: character.name, publicId: oldPublicId });
-
     changes.push({
       slug: character.slug,
       name: character.name,
@@ -139,42 +125,7 @@ export async function saveCharacters(
     report.deactivated = removed.map(({ name }) => name);
   }
 
-  // Only now that the new pictures are saved. Deactivated characters keep theirs.
-  if (images !== null && replaced.length > 0) {
-    const pictureBySlug = new Map(records.map(({ slug, image }) => [slug, image.publicId]));
-    for (const { slug, image } of changes) pictureBySlug.set(slug, image.publicId);
-    const stillUsed = new Set([...pictureBySlug.values()].filter((publicId) => publicId !== null));
-    Object.assign(report, await removeReplacedImages(replaced, stillUsed, images));
-  }
   return report;
-}
-
-type ReplacedImage = { name: string; publicId: string };
-
-/**
- * Deletes the pictures that new ones replaced. Keeps any that a character still
- * uses, and any that an unfinished match shows, which the next import deletes.
- */
-export async function removeReplacedImages(
-  replaced: ReplacedImage[],
-  stillUsed: ReadonlySet<string>,
-  { remove, inUnfinishedMatches }: Pick<ImageService, 'remove' | 'inUnfinishedMatches'>,
-): Promise<Pick<SaveReport, 'removedImages' | 'keptImages' | 'failedRemovals'>> {
-  const result = { removedImages: 0, keptImages: [] as string[], failedRemovals: [] as string[] };
-  for (const { name, publicId } of replaced) {
-    if (stillUsed.has(publicId)) continue;
-    if (inUnfinishedMatches.has(publicId)) {
-      result.keptImages.push(name);
-      continue;
-    }
-    try {
-      await remove(publicId);
-      result.removedImages += 1;
-    } catch (error) {
-      result.failedRemovals.push(`${name}: ${describeError(error)}`);
-    }
-  }
-  return result;
 }
 
 /** What happens to a character's picture: it keeps the saved one, or a new one is uploaded. */
