@@ -1,4 +1,4 @@
-// Everything about accounts at every size: the start page, the windows and the profile, in
+// Everything about accounts at every size: the start page, the windows, the profile and the daily questions, in
 // real Chrome with a stand-in for the server.
 
 import assert from 'node:assert/strict';
@@ -8,6 +8,7 @@ import { after, afterEach, test } from 'node:test';
 import type { Page } from 'playwright-core';
 import { Server } from 'socket.io';
 import { accountScreens, makeAccountsConfig, refuseRoom, serveAccounts } from './accountScreens.ts';
+import { dailyMustFit, dailyScreens } from './dailyScreens.ts';
 import { phoneHost, resize, startChrome, startPage, until } from './browser.ts';
 import { makeConfig, makeShowcase, type Screen } from './madeUpRooms.ts';
 
@@ -90,7 +91,7 @@ const findProblems = (page: Page) =>
     const isLowWindow = innerWidth >= 620 && innerWidth < 1024 && innerHeight >= 500 && innerHeight <= 640;
     const boxOf = (element: Element) => ({ name: nameOf(element), box: element.getBoundingClientRect() });
     const top = [...document.querySelectorAll('[data-account], button[aria-label^="Sound"]')].filter(isShown).map(boxOf);
-    const rest = [...document.querySelectorAll(`${isLowWindow ? '' : '[data-card], '}h1, form, [data-profile]`)].filter(isShown).map(boxOf);
+    const rest = [...document.querySelectorAll(`${isLowWindow ? '' : '[data-card], '}h1, form, [data-profile], [data-daily]`)].filter(isShown).map(boxOf);
     for (const [index, button] of top.entries()) {
       if (button.box.left < 0 || button.box.right > innerWidth) found.push(`${button.name} is outside the screen`);
       for (const other of [...top.slice(index + 1), ...rest]) {
@@ -112,7 +113,7 @@ const sizes = [
 for (const part of [0, 1, 2]) {
   test(`every account screen fits from the smallest phone to a laptop, part ${part + 1}`, limit, async () => {
     const found: string[] = [];
-    for (const screen of accountScreens.filter((_, index) => index % 3 === part)) {
+    for (const screen of [...accountScreens, ...dailyScreens].filter((_, index) => index % 3 === part)) {
       const page = await open(screen);
       for (const [width, height] of sizes) {
         await resize(page, width, height);
@@ -123,6 +124,28 @@ for (const part of [0, 1, 2]) {
     assert.deepEqual(found, []);
   });
 }
+
+test('a daily question and its result need no scrolling, and an answer moves nothing', limit, async () => {
+  const found: string[] = [];
+  for (const screen of dailyScreens.filter(({ name }) => dailyMustFit(name))) {
+    const page = await open(screen);
+    for (const [width, height] of [[1920, 1080], [1528, 732], [1366, 768], [1280, 720], [820, 1180], [768, 1024], [430, 932], [390, 844], [390, 664], [360, 740], [360, 640]] as const) {
+      await resize(page, width, height);
+      const tooTall = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
+      if (tooTall > 0) found.push(`${screen.name} scrolls by ${tooTall}px at ${width} x ${height}`);
+    }
+    await page.context().close();
+  }
+  assert.deepEqual(found, []);
+
+  const page = await open(dailyScreens.find(({ name }) => name === 'daily-last-right')!);
+  const cards = () => page.locator('[data-daily] [data-choice], [data-daily] [data-chosen], [data-daily] h2').evaluateAll((all) => all.slice(0, 2).map((one) => one.getBoundingClientRect().toJSON() as object));
+  await resize(page, 390, 664);
+  const after = await cards();
+  await page.reload(); // back to the question itself
+  await page.locator('[data-choice]').first().waitFor();
+  assert.deepEqual(await cards(), after);
+});
 
 test('with accounts on, the start page still needs no scrolling, and signing in moves nothing', limit, async () => {
   const positions: Record<string, unknown[]> = {};

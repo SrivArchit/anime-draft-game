@@ -4,7 +4,7 @@
 // Turns are long, unless the test asks for real ones. A test that isn't about the timer
 // must never see the server pick because a slow computer took too long to click.
 
-import { attributes, timing } from '../../server/src/config/game.ts';
+import { attributes, dailySettings, timing } from '../../server/src/config/game.ts';
 import { readTrustedProxies } from '../../server/src/config/env.ts';
 import { startServer } from '../../server/src/startServer.ts';
 import { makeFileDatabase } from '../../server/test/restart/fileDatabase.ts';
@@ -14,6 +14,7 @@ if (turns === 'long') {
   // Hidden extra time: the page counts down the chosen seconds as usual, then waits at 0
   // for 10 minutes before the server would pick. Only this test entry can do this.
   timing.turnBufferMs += 10 * 60_000;
+  Object.assign(dailySettings, { bufferMs: timing.turnBufferMs }); // the same for a daily question
 }
 const anime = ['Bleach', 'Death Note', 'Dragon Ball Z', 'Haikyu', 'Jujutsu Kaisen', 'Monster', 'Naruto', 'One Piece', 'Trigun', 'Vagabond'];
 const toKey = (name: string) => name.toLowerCase().replaceAll(' ', '-');

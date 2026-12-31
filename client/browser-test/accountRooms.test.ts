@@ -135,7 +135,7 @@ test('two signed-in players both get XP, and a rank and title show in the next r
   await sees(me, `${own[0]!.level!.xp} XP`);
   await sees(me.locator('[data-record=normal]').getByRole('cell').first(), /^1$/);
   await me.locator('li[data-title]').first().waitFor();
-  assert.equal(await me.locator('li[data-title]').count(), 7);
+  assert.equal(await me.locator('li[data-title]').count(), 8);
   assert.equal(await me.locator('li[data-title] button').count(), titlesOf.Vivi!.length);
 });
 

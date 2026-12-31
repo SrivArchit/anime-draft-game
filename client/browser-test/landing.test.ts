@@ -155,6 +155,7 @@ test('without enough characters, the cards show attributes', limit, async () => 
 test('"How to play" counts the attributes, and closes in three ways', limit, async () => {
   const page = await openPage({ attributes: 8 });
   const dialog = page.getByRole('dialog', { name: 'How to play' });
+  assert.equal(await button(page, 'Daily questions').count(), 0, 'accounts are off here');
   const ways = [
     () => button(page, 'Got it').click(),
     () => page.keyboard.press('Escape'),

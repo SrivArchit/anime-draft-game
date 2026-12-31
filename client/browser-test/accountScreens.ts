@@ -1,9 +1,19 @@
 // Every screen about accounts, for the pictures and the layout checks. Nobody here is in a
 // room, so each screen has steps instead: what a player clicks to get there.
 
-import { accountReplySchema, picturesReplySchema, type Account, type AccountErrorCode, type AccountPicture, type ErrorCode, type PublicConfig } from '@anime-draft/shared';
+import {
+  accountReplySchema,
+  dailyReplySchema,
+  picturesReplySchema,
+  type Account,
+  type AccountErrorCode,
+  type AccountPicture,
+  type Daily,
+  type ErrorCode,
+  type PublicConfig,
+} from '@anime-draft/shared';
 import type { BrowserContext, Page } from 'playwright-core';
-import { ranks, titles } from '../../server/src/config/game.ts';
+import { dailyCount, dailySettings, ranks, titles } from '../../server/src/config/game.ts';
 import { button, heading, until } from './browser.ts';
 import { roomCode, type Screen } from './madeUpRooms.ts';
 
@@ -16,6 +26,8 @@ export type AccountsOnScreen = {
   refuses?: AccountErrorCode;
   /** The answer to Create room and Join room. */
   refusesRoom?: ErrorCode;
+  /** The daily questions when the page asks for them, and after whatever a step sends. Without one of them, that request fails. */
+  daily?: { now?: Daily; then?: Daily };
   path?: string;
   /** The page has a plain http address, as on the same Wi-Fi. */
   isOnWifi?: boolean;
@@ -41,7 +53,7 @@ const madeUpPicture = (name: string, anime: string, index: number): AccountPictu
   anime,
   imageUrl: `https://res.cloudinary.com/demo/image/upload/c_limit,w_480/f_auto,q_auto/v1/${index}`,
 });
-const pictures = ['Attack on Titan', 'Bleach', 'Dragon Ball', 'Hunter x Hunter', 'Special Mentions'].flatMap((anime, row) =>
+export const pictures = ['Attack on Titan', 'Bleach', 'Dragon Ball', 'Hunter x Hunter', 'Special Mentions'].flatMap((anime, row) =>
   Array.from({ length: row === 4 ? 3 : 24 }, (_, index) => madeUpPicture(`${anime} character ${index + 1}`, anime, row * 24 + index)),
 );
 
@@ -82,14 +94,26 @@ export const makeAccountsConfig = (hasGoogle = false): PublicConfig['accounts'] 
   googleClientId: hasGoogle ? clientId : null,
   ranks: ranks.map(({ key, name }) => ({ key, name })),
   titles: titles.map(({ key, name, how }) => ({ key, name, how })),
+  daily: { questions: dailyCount, seconds: dailySettings.seconds, xpPerRight: dailySettings.xpPerRight, xpForAll: dailySettings.xpForAll },
 });
 
-/** Plays the server for /api/account, by the screen that is open. */
+/** Plays the server for /api/account and /api/daily, by the screen that is open. */
 export async function serveAccounts(window: BrowserContext, read: () => AccountsOnScreen | undefined): Promise<void> {
   await window.route('**/api/account**', (route) => respond(route));
   await window.route('**/api/account/**', (route) => respond(route));
+  await window.route('**/api/daily**', (route) => respondDaily(route));
+  await window.route('**/api/daily/**', (route) => respondDaily(route));
 
-  async function respond(route: Parameters<Parameters<BrowserContext['route']>[1]>[0]): Promise<void> {
+  type Route = Parameters<Parameters<BrowserContext['route']>[1]>[0];
+  async function respondDaily(route: Route): Promise<void> {
+    const { now, then } = read()?.daily ?? {};
+    const daily = route.request().method() === 'GET' ? now : then;
+    if (daily) return route.fulfill({ json: dailyReplySchema.parse({ ok: true, data: { daily } }) });
+    const error = { code: 'TRY_AGAIN', message: 'That didn’t work right now. Try again.' };
+    return route.fulfill({ status: 503, json: dailyReplySchema.parse({ ok: false, error }) });
+  }
+
+  async function respond(route: Route): Promise<void> {
     const { account = null, refuses } = read() ?? {};
     const path = new URL(route.request().url()).pathname.replace('/api/account', '');
     if (path === '/pictures') return route.fulfill({ json: picturesReplySchema.parse({ ok: true, data: { pictures } }) });
