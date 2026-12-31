@@ -86,6 +86,11 @@ test('a recovery code works once, also when it is used twice at the same moment'
   const uses = await Promise.all(['a', 'b'].map((n) => store.recover('id-of-Mei', 'code-of-Mei', password, `next-${n}`)));
   assert.deepEqual(uses.sort(), [false, true]);
   assert.match((await store.findByKey('mei'))?.recoveryHash ?? '', /^next-[ab]$/);
+  // A new one from the profile counts only for the password that was checked.
+  assert.equal(await store.renewRecovery('id-of-Mei', 'an old password', 'not-saved'), false);
+  assert.match((await store.findByKey('mei'))?.recoveryHash ?? '', /^next-[ab]$/);
+  assert.equal(await store.renewRecovery('id-of-Mei', password.hash, 'from-the-profile'), true);
+  assert.equal((await store.findByKey('mei'))?.recoveryHash, 'from-the-profile');
 });
 
 test('the first password is set once, and Google stays while it is the only way in', async () => {

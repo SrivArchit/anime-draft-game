@@ -1,5 +1,5 @@
 import type { Account } from '@anime-draft/shared';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { checkFilled, checkNewPassword, useAccount } from '../account/useAccount.ts';
 import { ActionButton } from './ActionButton.tsx';
 import { Dialog, panelHeading, useOpenDialog } from './Dialog.tsx';
@@ -10,7 +10,7 @@ import { useAccountAction } from './useAccountAction.ts';
 
 /** Changes the password, or adds the first one to an account made with Google. */
 export function PasswordDialog({ account, onDone, onClose }: { account: Account; onDone: () => void; onClose: () => void }) {
-  const { changePassword } = useAccount();
+  const { changePassword, recoveryCode } = useAccount();
   const { problem, code, isRunning, run } = useAccountAction();
   const [current, setCurrent] = useState('');
   const [password, setPassword] = useState('');
@@ -20,6 +20,8 @@ export function PasswordDialog({ account, onDone, onClose }: { account: Account;
   const ref = useOpenDialog();
   const isAboutCurrent = code === 'WRONG_PASSWORD';
   const isAboutNew = code === 'WEAK_PASSWORD';
+  // The first password comes with a code. This closes before the code's window opens, so that the focus can go back to the page after both.
+  useEffect(() => void (recoveryCode && ref.current?.close()), [recoveryCode, ref]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();

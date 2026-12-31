@@ -120,6 +120,15 @@ test('a new recovery code stays until the player has it', async () => {
   assert.equal(store.read().recoveryCode, null);
 });
 
+test('a new recovery code from the profile shows once, and needs no new connection', async () => {
+  const { store, sent, connections } = await setUpWith(rin);
+  const asking = store.actions.renewRecoveryCode('seven green umbrellas');
+  assert.deepEqual([sent[1]!.path, sent[1]!.body], ['/recovery-code', { password: 'seven green umbrellas' }]);
+  await sent[1]!.answer(answerWith(rin, code));
+  assert.deepEqual(await asking, { ok: true });
+  assert.deepEqual([store.read().recoveryCode, store.read().account, connections()], [code, rin, 0]);
+});
+
 test('a sign-in that ended elsewhere shows as signed out', async () => {
   const { store, sent, connections } = await setUpWith(rin);
   const choosing = store.actions.choosePicture('gin-ichimaru');

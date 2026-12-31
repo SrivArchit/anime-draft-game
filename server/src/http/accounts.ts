@@ -9,6 +9,7 @@ import {
   deleteAccountSchema,
   emptyRequestSchema,
   googleSignInSchema,
+  newRecoveryCodeSchema,
   picturesReplySchema,
   recoverSchema,
   signInSchema,
@@ -122,6 +123,7 @@ export function createAccountRouter({ accounts, trustedProxies }: RouterOptions)
   post('/sign-out-everywhere', emptyRequestSchema, (address, _payload, token) => accounts.signOutEverywhere(address, token));
   post('/picture', choosePictureSchema, (address, payload, token) => accounts.choosePicture(address, token, payload));
   post('/password', changePasswordSchema, (address, payload, token) => accounts.changePassword(address, token, payload));
+  post('/recovery-code', newRecoveryCodeSchema, (address, payload, token) => accounts.renewRecoveryCode(address, token, payload));
   post('/connect-google', connectGoogleSchema, (address, payload, token) => accounts.connectGoogle(address, token, payload));
   post('/disconnect-google', emptyRequestSchema, (address, _payload, token) => accounts.disconnectGoogle(address, token));
   post('/delete', deleteAccountSchema, (address, payload, token) => accounts.deleteAccount(address, token, payload));

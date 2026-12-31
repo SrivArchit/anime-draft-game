@@ -236,6 +236,18 @@ const screens: ({ name: string } & AccountsOnScreen)[] = [
     },
   },
   {
+    name: 'account-new-code',
+    account: signedIn,
+    refuses: 'WRONG_PASSWORD',
+    path: '/profile',
+    steps: async (page) => {
+      await button(page, 'New recovery code').click();
+      await fill(page, { 'Your password': 'not the right one' });
+      await send(page, 'Get a new code');
+      await alerts(page, 1);
+    },
+  },
+  {
     name: 'account-delete',
     account: signedIn,
     refuses: 'IN_ROOM',

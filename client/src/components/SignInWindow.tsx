@@ -16,6 +16,7 @@ type StepProps = {
   username: string;
   setUsername: (username: string) => void;
   goTo: (step: Step) => void;
+  close: () => void;
 };
 
 const nameHint = 'Other players see it. You can’t change it later.';
@@ -29,7 +30,8 @@ export function SignInWindow({ onClose }: { onClose: () => void }) {
   const ref = useOpenDialog(step);
   const { account } = useAccount();
   useEffect(() => void (account && ref.current?.close()), [account, ref]); // done: someone is signed in
-  const props: StepProps = { username, setUsername, goTo: setStep };
+  const close = () => ref.current?.close();
+  const props: StepProps = { username, setUsername, goTo: setStep, close };
   function chooseName(newCredential: string) {
     setCredential(newCredential);
     setStep('choose-name');
@@ -40,7 +42,7 @@ export function SignInWindow({ onClose }: { onClose: () => void }) {
       {step === 'sign-up' && <SignUp {...props} onNewGoogle={chooseName} />}
       {step === 'recover' && <Recover {...props} />}
       {step === 'choose-name' && <ChooseName {...props} credential={credential} />}
-      {step === 'not-here' && <NotHere onClose={() => ref.current?.close()} />}
+      {step === 'not-here' && <NotHere onClose={close} />}
     </Dialog>
   );
 }
@@ -74,6 +76,13 @@ function Form({ problem, isRunning, label, runningLabel, onSubmit, children }: F
 
 const Links = ({ children }: { children: ReactNode }) => <div className="mt-3 flex flex-wrap justify-between gap-x-6">{children}</div>;
 
+/** At the bottom left of every step without another way out, as in the other windows. A phone has no Escape key. */
+const Close = ({ close }: { close: () => void }) => (
+  <LinkButton type="button" onClick={close}>
+    Close
+  </LinkButton>
+);
+
 function useGoogle(onNewGoogle: (credential: string) => void) {
   const { signInWithGoogle } = useAccount();
   const { problem, run } = useAccountAction();
@@ -104,7 +113,7 @@ function WithGoogle({ text, problem, onCredential }: { text: 'signin_with' | 'si
   );
 }
 
-function SignIn({ username, setUsername, goTo, onNewGoogle }: StepProps & { onNewGoogle: (credential: string) => void }) {
+function SignIn({ username, setUsername, goTo, close, onNewGoogle }: StepProps & { onNewGoogle: (credential: string) => void }) {
   const { signIn } = useAccount();
   const { problem, isRunning, run } = useAccountAction();
   const google = useGoogle(onNewGoogle);
@@ -134,11 +143,14 @@ function SignIn({ username, setUsername, goTo, onNewGoogle }: StepProps & { onNe
         </LinkButton>
       </Links>
       <p className="mt-2 text-[14px] leading-snug text-text-2">You don’t need an account to play. A name and a room code are enough.</p>
+      <Links>
+        <Close close={close} />
+      </Links>
     </>
   );
 }
 
-function SignUp({ username, setUsername, goTo, onNewGoogle }: StepProps & { onNewGoogle: (credential: string) => void }) {
+function SignUp({ username, setUsername, goTo, close, onNewGoogle }: StepProps & { onNewGoogle: (credential: string) => void }) {
   const { signUp } = useAccount();
   const { problem, code, isRunning, run } = useAccountAction();
   const google = useGoogle(onNewGoogle);
@@ -163,6 +175,7 @@ function SignUp({ username, setUsername, goTo, onNewGoogle }: StepProps & { onNe
         <PasswordField id="account-new-password" label="Password" hint="At least 8 characters. A few random words are strong and easy to remember." problem={wrong.password ?? (isAboutPassword ? problem : null)} value={password} onChange={setPassword} autoComplete="new-password" />
       </Form>
       <Links>
+        <Close close={close} />
         <LinkButton type="button" onClick={() => goTo('sign-in')}>
           I already have an account
         </LinkButton>
@@ -172,7 +185,7 @@ function SignUp({ username, setUsername, goTo, onNewGoogle }: StepProps & { onNe
 }
 
 /** After the first time with Google. */
-function ChooseName({ username, setUsername, credential }: StepProps & { credential: string }) {
+function ChooseName({ username, setUsername, close, credential }: StepProps & { credential: string }) {
   const { signInWithGoogle } = useAccount();
   const { problem, code, isRunning, run } = useAccountAction();
   const [wrong, setWrong] = useState<string | null>(null);
@@ -191,6 +204,9 @@ function ChooseName({ username, setUsername, credential }: StepProps & { credent
       <Form problem={isAboutName ? null : problem} isRunning={isRunning} label="Create account" runningLabel="Creating…" onSubmit={submit}>
         <TextField id="account-username" label="Username" hint={nameHint} problem={wrong ?? (isAboutName ? problem : null)} value={username} onChange={setUsername} autoComplete="nickname" spellCheck={false} />
       </Form>
+      <Links>
+        <Close close={close} />
+      </Links>
     </>
   );
 }

@@ -313,6 +313,22 @@ export function createAccountService(options: AccountServiceOptions) {
       return { ok: true, account: view(account), token: await startSignIn(account._id, hasPassword(newPassword)) };
     });
 
+  /**
+   * For a player who lost the recovery code. The one from before stops working, and nobody is
+   * signed out. The code counts only while the password is still the one that was checked:
+   * otherwise someone with an old password could keep a way back in.
+   */
+  const renewRecoveryCode = (address: string, token: string | null, { password }: { password: string }) =>
+    run(address, async () => {
+      const account = await mustBeSignedIn(token);
+      const saved = account.password;
+      const recoveryCode = makeRecoveryCode();
+      const isRight = async () =>
+        (await passwords.check(password, saved)) && saved !== null && ask(store.renewRecovery(account._id, saved.hash, hashToken(recoveryCode)));
+      await guess(account.usernameKey, address, isRight, 'WRONG_PASSWORD');
+      return { ok: true, account: view(account), recoveryCode };
+    });
+
   const connectGoogle = (address: string, token: string | null, { credential }: { credential: string }) =>
     run(address, async () => {
       const { _id } = await mustBeSignedIn(token);
@@ -372,7 +388,7 @@ export function createAccountService(options: AccountServiceOptions) {
 
   return {
     ...{ signUp, signIn, signInWithGoogle, recover, read, signOut, signOutEverywhere },
-    ...{ choosePicture, changePassword, connectGoogle, disconnectGoogle, deleteAccount, listPictures },
+    ...{ choosePicture, changePassword, renewRecoveryCode, connectGoogle, disconnectGoogle, deleteAccount, listPictures },
     findEntrant,
     /** Asked again in the very moment of entering. */
     isDeleted: (accountId: string) => deleted.has(accountId),

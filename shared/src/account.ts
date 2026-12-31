@@ -67,6 +67,7 @@ export const recoverSchema = z.strictObject({ username: typedNameSchema, code: r
 export const choosePictureSchema = z.strictObject({ characterId: z.string().min(1).max(100).nullable() });
 /** `current` is null only for an account that has no password yet. */
 export const changePasswordSchema = z.strictObject({ current: typedPasswordSchema.nullable(), password: newPasswordSchema });
+export const newRecoveryCodeSchema = z.strictObject({ password: typedPasswordSchema });
 export const connectGoogleSchema = z.strictObject({ credential: googleTokenSchema });
 /** One of the two, to be sure that it's really the owner. */
 export const deleteAccountSchema = z.union([

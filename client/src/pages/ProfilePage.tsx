@@ -5,6 +5,7 @@ import { ActionButton } from '../components/ActionButton.tsx';
 import { DeleteDialog } from '../components/DeleteDialog.tsx';
 import { GoogleButton } from '../components/GoogleButton.tsx';
 import { LinkButton } from '../components/LinkButton.tsx';
+import { NewCodeDialog } from '../components/NewCodeDialog.tsx';
 import { PageHeading } from '../components/PageHeading.tsx';
 import { PasswordDialog } from '../components/PasswordDialog.tsx';
 import { PictureDialog } from '../components/PictureDialog.tsx';
@@ -12,11 +13,14 @@ import { PlayerPicture } from '../components/PlayerPicture.tsx';
 import { Problem } from '../components/Problem.tsx';
 import { useAccountAction } from '../components/useAccountAction.ts';
 
+/** Whoever knew the old password could have got a recovery code with it, and that would still work. */
+const passwordChanged = 'Your password is changed. Every other device is signed out. If someone else knew the old one, get a new recovery code too.';
+
 /** Only the player sees it. Its panel stands where the lobby's does, and so does the moon behind it. */
 export function ProfilePage({ account }: { account: Account }) {
   const { googleClientId, signOut, signOutEverywhere, connectGoogle, disconnectGoogle } = useAccount();
   const { problem, run } = useAccountAction();
-  const [open, setOpen] = useState<'picture' | 'password' | 'delete' | null>(null);
+  const [open, setOpen] = useState<'picture' | 'password' | 'new-code' | 'delete' | null>(null);
   const [news, setNews] = useState('');
   const { username, picture, hasPassword, hasGoogle } = account;
 
@@ -51,6 +55,13 @@ export function ProfilePage({ account }: { account: Account }) {
                 {hasPassword ? 'Change password' : 'Add a password'}
               </LinkButton>
             </Way>
+            {hasPassword && (
+              <Way name="Recovery code">
+                <LinkButton type="button" onClick={() => setOpen('new-code')}>
+                  New recovery code
+                </LinkButton>
+              </Way>
+            )}
             {(hasGoogle || googleClientId) && (
               <Way name="Google" state={hasGoogle ? 'Connected' : 'Not connected'}>
                 {hasGoogle && hasPassword && (
@@ -97,20 +108,21 @@ export function ProfilePage({ account }: { account: Account }) {
       {open === 'password' && (
         <PasswordDialog
           account={account}
-          onDone={() => setNews(hasPassword ? 'Your password is changed. Every other device is signed out.' : 'Your password is saved.')}
+          onDone={() => setNews(hasPassword ? passwordChanged : 'Your password is saved.')}
           onClose={() => setOpen(null)}
         />
       )}
+      {open === 'new-code' && <NewCodeDialog account={account} onClose={() => setOpen(null)} />}
       {open === 'delete' && <DeleteDialog account={account} onClose={() => setOpen(null)} />}
     </div>
   );
 }
 
 /** One way to sign in: its name, whether it is there, and what the player can do about it. */
-const Way = ({ name, state, children }: { name: string; state: string; children: ReactNode }) => (
+const Way = ({ name, state, children }: { name: string; state?: string; children: ReactNode }) => (
   <li className="flex min-h-12 flex-wrap items-center justify-between gap-x-4 border-t border-line py-1 last:border-b">
     <span className="py-1">
-      <strong>{name}</strong> <span className="ml-2 text-[15px] text-text-2">{state}</span>
+      <strong>{name}</strong> {state && <span className="ml-2 text-[15px] text-text-2">{state}</span>}
     </span>
     {children}
   </li>

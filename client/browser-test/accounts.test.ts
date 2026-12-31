@@ -65,6 +65,18 @@ test('a new player signs up, saves the recovery code, and stays signed in', limi
   assert.deepEqual([cookie?.httpOnly, cookie?.sameSite], [true, 'Lax']);
   assert.ok(!stored.includes(cookie!.value), 'the page can read the cookie');
 
+  // Nothing but a visible link closes the window on a phone.
+  const touch = await (await openWindow({ isTouch: true })).newPage();
+  await touch.goto(home);
+  for (const step of ['Sign in', 'Create an account']) {
+    await button(touch, 'Sign in').tap();
+    if (step !== 'Sign in') await inWindow(touch).getByRole('button', { name: step }).tap();
+    await heading(touch, step).waitFor();
+    await inWindow(touch).getByRole('button', { name: 'Close', exact: true }).tap();
+    await inWindow(touch).waitFor({ state: 'hidden' });
+    assert.equal(await focused(touch), 'Sign in');
+  }
+
   // The name is taken now, also in other letters.
   const other = await openPage();
   await button(other, 'Sign in').click();
@@ -115,9 +127,9 @@ test('a lost password: the code sets a new one, works once, and signs out every 
   await alert(phone, 'That username and recovery code don’t go together.');
 });
 
-test('the profile: a picture, a new password, and signing out everywhere', limit, async () => {
+test('the profile: a picture, a new password, a new recovery code, and signing out everywhere', limit, async () => {
   const [page, other] = [await openPage(), await openPage()];
-  await signUp(page, 'Kai');
+  const code = await signUp(page, 'Kai');
   await signIn(other, 'Kai');
   await playsAs(other, 'Kai');
 
@@ -149,6 +161,28 @@ test('the profile: a picture, a new password, and signing out everywhere', limit
   await isGuest(other);
   await signIn(other, 'Kai', 'nine quiet lanterns');
   await playsAs(other, 'Kai');
+
+  // A lost recovery code: the profile gives a new one, and the old one stops working.
+  await button(page, 'New recovery code').click();
+  await press(page, 'Get a new code');
+  await alert(page, 'Enter your password.');
+  await fill(page, { 'Your password': strongPassword });
+  await press(page, 'Get a new code');
+  await alert(page, 'That isn’t your current password.');
+  await fill(page, { 'Your password': 'nine quiet lanterns' });
+  await press(page, 'Get a new code');
+  const next = await saveCode(page);
+  assert.notEqual(next, code);
+  assert.equal(await focused(page), 'New recovery code', 'the focus goes back to where it was');
+  assert.ok(!(await readStorage(page)).includes(next), 'the page kept the code');
+  await other.reload();
+  await playsAs(other, 'Kai');
+  const lost = await openPage();
+  await button(lost, 'Sign in').click();
+  await press(lost, 'Forgot your password?');
+  await fill(lost, { Username: 'Kai', 'Recovery code': code, 'New password': 'three slow turtles' });
+  await press(lost, 'Save new password');
+  await alert(lost, 'That username and recovery code don’t go together.');
 
   await button(page, 'Sign out everywhere').click();
   await isGuest(page);
@@ -227,6 +261,11 @@ test('Google asks for a username the first time, and is joined and taken away in
   await button(page, 'Sign in').click();
   await press(page, 'Sign in with Google');
   await heading(page, 'Choose a username').waitFor();
+  await press(page, 'Close');
+  await isGuest(page);
+  await button(page, 'Sign in').click();
+  await press(page, 'Sign in with Google');
+  await heading(page, 'Choose a username').waitFor();
   await fill(page, { Username: 'Sanji' });
   await press(page, 'Create account');
   await playsAs(page, 'Sanji');
@@ -234,12 +273,14 @@ test('Google asks for a username the first time, and is joined and taken away in
 
   await openProfile(page, 'Sanji');
   await sees(page, 'Your only way in');
+  assert.equal(await button(page, 'New recovery code').count(), 0, 'nothing to recover without a password');
   assert.equal(await button(page, 'Disconnect').count(), 0);
   await button(page, 'Add a password').click();
   await fill(page, { 'New password': strongPassword });
   await press(page, 'Save password');
   await saveCode(page);
   await sees(page, 'Your password is saved.');
+  assert.equal(await focused(page), 'Change password', 'the same button, with its new name');
   await button(page, 'Disconnect').click();
   await sees(page, 'Google is disconnected.');
   await button(page, 'Continue with Google').click();

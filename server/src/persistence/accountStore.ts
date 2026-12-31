@@ -46,6 +46,8 @@ export type AccountStore = {
   addPassword: (accountId: string, password: SavedPassword, recoveryHash: string) => Promise<boolean>;
   /** A new recovery code, made by the person who runs the game. */
   setRecoveryHash: (accountId: string, recoveryHash: string) => Promise<void>;
+  /** A new recovery code, asked for with this password. False if the password is another one by now. */
+  renewRecovery: (accountId: string, passwordHash: string, recoveryHash: string) => Promise<boolean>;
   /** Uses up a recovery code, in one step. False if another request has just used it. */
   recover: (accountId: string, oldHash: string, password: SavedPassword, newHash: string) => Promise<boolean>;
   /** False if the Google account belongs to someone else's account. */
@@ -107,6 +109,10 @@ export function createMongoAccountStore(): AccountStore {
     },
     async setRecoveryHash(accountId, recoveryHash) {
       await findAccounts().updateOne({ _id: accountId }, { $set: { recoveryHash } });
+    },
+    async renewRecovery(accountId, passwordHash, recoveryHash) {
+      const { matchedCount } = await findAccounts().updateOne({ _id: accountId, 'password.hash': passwordHash }, { $set: { recoveryHash } });
+      return matchedCount === 1;
     },
     async recover(accountId, oldHash, password, newHash) {
       const { matchedCount } = await findAccounts().updateOne({ _id: accountId, recoveryHash: oldHash }, { $set: { password, recoveryHash: newHash } });

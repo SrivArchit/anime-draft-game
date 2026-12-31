@@ -69,7 +69,7 @@ Players can sign in with a username and a password, or with Google, and get a pr
 
 1. Add this line to `.env`: `ACCOUNTS=on`
 2. Restart the server. It says "Accounts are on, without Google."
-3. On the start page, choose **Sign in** and then **Create an account**. Save the recovery code it shows. It is the only way back in for someone who forgets the password, because the game asks for no email.
+3. On the start page, choose **Sign in** and then **Create an account**. Save the recovery code it shows. It is the only way back in for someone who forgets the password, because the game asks for no email. Whoever is still signed in can get a new one on the profile page.
 
 | Where the page is open | Username and password | Google |
 | --- | --- | --- |

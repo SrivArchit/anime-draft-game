@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { GoogleUnreachableError } from '../../src/accounts/googleCheck.ts';
+import { hashToken } from '../../src/rooms/identity.ts';
 import { accountTest, nameOf, signUp, strongPassword } from './accountTest.ts';
 
 accountTest('the first time with Google asks for a username, and never joins an account by itself', async ({ browser, data }) => {
@@ -46,6 +47,51 @@ accountTest('a new password needs the old one and signs out the other devices', 
   assert.ok((await mine.post('password', { current: strongPassword, password: 'a whole new one' })).reply.ok);
   assert.equal(nameOf(await mine.get('/api/account')), 'Rin');
   assert.equal(nameOf(await phone.get('/api/account')), null);
+});
+
+accountTest('a new recovery code needs the password, ends the old code, and signs nobody out', async ({ browser, data }) => {
+  const [mine, phone] = [browser(), browser()];
+  const first = await signUp(mine, 'Rin');
+  await phone.post('sign-in', { username: 'Rin', password: strongPassword });
+  assert.equal((await browser().post('recovery-code', { password: strongPassword })).code, 'NOT_SIGNED_IN');
+  assert.equal((await mine.post('recovery-code')).code, 'INVALID_REQUEST');
+  assert.equal((await mine.post('recovery-code', { password: 'not the password' })).code, 'WRONG_PASSWORD');
+  assert.equal(data().accounts[0]?.recoveryHash, hashToken(first), 'a wrong password changes nothing');
+
+  const { reply, setCookie } = await mine.post('recovery-code', { password: strongPassword });
+  assert.ok(reply.ok && reply.data.recoveryCode && reply.data.recoveryCode !== first);
+  assert.equal(setCookie, null);
+  assert.equal(nameOf(await phone.get('/api/account')), 'Rin');
+  const recover = (code: string) => browser().post('recover', { username: 'Rin', code, password: 'a whole new one' });
+  assert.equal((await recover(first)).code, 'WRONG_RECOVERY');
+  assert.equal(nameOf(await recover(reply.data.recoveryCode)), 'Rin');
+});
+
+accountTest('no new recovery code without a password, nor for one that has just been changed', async ({ browser, data, store }) => {
+  const google = browser();
+  await google.post('google', { credential: 'good:111', username: 'Kabir' });
+  assert.equal((await google.post('recovery-code', { password: strongPassword })).code, 'WRONG_PASSWORD');
+  assert.equal(data().accounts[0]?.recoveryHash, null);
+
+  // The owner's new password is saved while the old one is still being checked.
+  const mine = browser();
+  const code = await signUp(mine, 'Rin');
+  const { renewRecovery } = store;
+  store.renewRecovery = async (id, passwordHash, recoveryHash) => {
+    await store.setPassword(id, { ...data().accounts.find(({ _id }) => _id === id)!.password!, hash: 'the new one' });
+    return renewRecovery(id, passwordHash, recoveryHash);
+  };
+  assert.equal((await mine.post('recovery-code', { password: strongPassword })).code, 'WRONG_PASSWORD');
+  assert.equal(data().accounts.find(({ username }) => username === 'Rin')?.recoveryHash, hashToken(code));
+});
+
+accountTest('guessing the password for a new recovery code has the same limit as signing in', async ({ browser }) => {
+  const mine = browser();
+  await signUp(mine, 'Rin');
+  const tries = await Promise.all(Array.from({ length: 15 }, () => mine.post('recovery-code', { password: 'a wrong guess' })));
+  assert.equal(tries.filter(({ code }) => code === 'WRONG_PASSWORD').length, 10);
+  assert.equal((await mine.post('recovery-code', { password: strongPassword })).code, 'TOO_MANY_TRIES');
+  assert.equal((await browser().post('sign-in', { username: 'Rin', password: strongPassword })).code, 'TOO_MANY_TRIES');
 });
 
 accountTest('sign out everywhere means every device', async ({ browser, data }) => {

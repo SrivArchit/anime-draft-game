@@ -134,6 +134,8 @@ export function createAccountStore({ storage, fetch, onNewCookie }: AccountStore
     choosePicture: (characterId: string | null) => send('/picture', { characterId }, false),
     /** `current` is null for an account that has no password yet. */
     changePassword: (current: string | null, password: string) => send('/password', { current, password }, current !== null),
+    /** The answer brings the new code, and its window then opens by itself. */
+    renewRecoveryCode: (password: string) => send('/recovery-code', { password }, false),
     connectGoogle: (credential: string) => send('/connect-google', { credential }, false),
     disconnectGoogle: () => send('/disconnect-google', {}, false),
     deleteAccount: (proof: DeleteAccount) => send('/delete', proof, true),

@@ -40,6 +40,7 @@ export function makeAccountStore(read: () => AccountData, write: (data: AccountD
     setPassword: async (id, password) => void change(({ _id }) => _id === id, { password }),
     addPassword: async (id, password, recoveryHash) => change((account) => account._id === id && account.password === null, { password, recoveryHash }),
     setRecoveryHash: async (id, recoveryHash) => void change(({ _id }) => _id === id, { recoveryHash }),
+    renewRecovery: async (id, passwordHash, recoveryHash) => change((account) => account._id === id && account.password?.hash === passwordHash, { recoveryHash }),
     recover: async (id, oldHash, password, recoveryHash) => change((account) => account._id === id && account.recoveryHash === oldHash, { password, recoveryHash }),
     async connectGoogle(id, googleId) {
       if (read().accounts.some((account) => account.googleId === googleId && account._id !== id)) return false;
