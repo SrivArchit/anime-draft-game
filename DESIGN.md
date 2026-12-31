@@ -4,7 +4,9 @@ The locked look of the game. Every screen follows this file, and so does every d
 
 This file is only about how the game looks. The game rules are in `docs/game-rules.md`. If the two disagree, the rules win.
 
-**References:** `docs/ui-concept/screens/` has a picture of each main screen at 1528 x 732 (Archit's laptop window) and on a 390 x 844 phone. `docs/ui-concept/mock.html#draft` draws them in a browser. Change `#draft` to `#home`, `#lobby`, `#rival`, `#last`, `#end`, `#pdraft`, `#pend` or `#phome`. Reuse its sky shader. Its characters, names, scores and room code are made up, so never copy them. It still has a crystal in front of the moon. The game has none. Its landing page and its sea are replaced by the rules for them below.
+**How it looks now:** `docs/pictures/` has six pictures of the game, and `npm run screens` makes one of every page.
+
+**The first concept:** `docs/ui-concept/` shows where the look began, and the game looks different now. Where the two differ, this file is right. `docs/ui-concept/screens/` has a picture of each main screen at 1528 x 732 (Archit's laptop window) and on a 390 x 844 phone. `docs/ui-concept/mock.html#draft` draws them in a browser. Change `#draft` to `#home`, `#lobby`, `#rival`, `#last`, `#end`, `#pdraft`, `#pend` or `#phome`. The sky shader of the game began there. Its characters, names, scores and room code are made up, so never copy them. It still has a crystal in front of the moon. The game has none. Its landing page and its sea are replaced by the rules for them below.
 
 ## The idea
 

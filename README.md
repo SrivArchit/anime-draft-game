@@ -1,8 +1,75 @@
 # Anime Attribute Draft
 
-A real-time multiplayer game where 2 to 4 players draft single attributes from random anime characters.
+A real-time multiplayer game for 2 to 4 players in the browser. You see an anime character, take one of its attributes, such as Speed or Aura, and build the best fighter from ten different characters. The ratings stay hidden, so you have to know your anime.
 
-**Status:** you can play whole matches in all four modes, on phones and on computers, as a guest or with an account. It isn't on a public host yet. What to do before that is in `docs/going-online.md`.
+**Status:** all four modes work, on phones and on computers, as a guest or with an account. The game isn't on a public host yet.
+
+*An unofficial fan project, not connected to any anime studio or publisher. There is no studio art in this repository.*
+
+| | |
+| --- | --- |
+| ![The start page, with a hand of cards in front of the moon](docs/pictures/start-page.png)<br>Start page | ![Your turn: a character card, the seconds left and ten slots to fill](docs/pictures/draft.png)<br>Normal: take one attribute |
+| ![A Mega draft: 30 open cards, one of them chosen](docs/pictures/mega-draft.png)<br>Mega draft: 30 open cards | ![A Bid war: one open and one face-down card, with a slider for the bid](docs/pictures/bid-war.png)<br>Bid war: bid in secret |
+| ![A Clash round in Battle IQ that ends with Neg diff](docs/pictures/clash.png)<br>Clash: one attribute at a time | ![The results with scores, best and weakest pick, and Luck or skill](docs/pictures/results.png)<br>Results |
+
+The pictures come from the game's own picture maker. The matches are made up, and plain figures stand in for the characters.
+
+## The game
+
+| Mode | How it works |
+| --- | --- |
+| Normal | 2 to 4 players. Each turn deals a random character, and you take one attribute from it |
+| Team duel | 2 against 2. Each team builds one character, and teammates take turns |
+| Mega draft | 1 against 1 or 2 against 2. 30 cards lie open, and you choose from them in turns |
+| Bid war | 1 against 1 or 2 against 2. Each round has one open and one face-down card. Both sides bid coins in secret, and the higher bid picks first |
+
+Each mode can be won in three ways:
+
+- **Highest score:** the best build wins. Some attributes can count more than others, and players don't know which.
+- **Clash:** the attributes fight one by one, and whoever wins the most rounds wins.
+- **Lowest score:** the worst build wins.
+
+After a match, "Luck or skill?" says whether the cards or the placing decided it, and everyone can play again in the same room. A room code is enough to play. With an account, players also get:
+
+- **XP, ranks and titles** for matches against other signed-in players. They never change the game.
+- **Five daily questions**, such as "Who has more Speed?", with 15 seconds for each.
+
+The full rules are in [docs/game-rules.md](docs/game-rules.md), and the look is in [DESIGN.md](DESIGN.md).
+
+## How it is built
+
+- **Page:** React, Tailwind CSS and Vite, with Three.js for the sky and the moon, which is also the timer
+- **Server:** Node.js, Express and Socket.IO
+- **Shared:** TypeScript everywhere, and Zod schemas that check every message
+- **Data:** MongoDB Atlas for matches and accounts, and Cloudinary for character pictures
+
+```mermaid
+flowchart LR
+  page[React page] -- "requests, such as a pick" --> server[Node.js server]
+  server -- "the new state, after every change" --> page
+  server --> rules[Game rules: plain functions]
+  server -- "saves after every turn" --> db[(MongoDB)]
+```
+
+The server holds every live match in memory and makes every decision. The page only draws what the server sends and sends requests back. After a restart, the server loads the running matches from the database, and the players have a minute to return.
+
+### How cheating is prevented
+
+- **Hidden numbers stay on the server.** Ratings and weights are never sent. Each message is built from a fixed list of fields, and a strict schema rejects anything else.
+- **Secrets are sent only when everyone may know them.** Until then, the other side sees neither a bid nor who the face-down card is.
+- **The server checks every request:** whose turn it is, whether the slot is free, and whether the turn is still running. The clock runs on the server too.
+- **Each player has a secret token,** and only its hash is saved. A name or a room code is not enough to take someone's seat.
+- **Requests are limited,** so nobody can flood the server or quickly guess room codes and passwords.
+
+### How it is tested
+
+| Tests | Number | What they do |
+| --- | --- | --- |
+| `npm test` | 794 | Check the rules, the server and the page's logic, and play 12,000 random matches with late, repeated and wrong requests |
+| `npm run test:browser` | 121 | Play the game in real Chrome, with several players at once, and measure the pages from a small phone to a large screen |
+| `npm run test:atlas -w server` | 20 | Try what needs a real MongoDB Atlas database, such as two people taking one name at the same moment |
+
+Some tests look for leaks. They play the same match twice with different ratings, and every message before the results must be the same.
 
 ## Set up
 

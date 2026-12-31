@@ -1,12 +1,6 @@
 # Accounts, XP and daily questions: the approved plan
 
-Approved on 31 December 2026. It has three parts, each on its own branch from `main` once the one before is merged. Say go before each part.
-
-| Part | Branch | State |
-| --- | --- | --- |
-| 1. Accounts | `accounts` | Done, and merged on 31 December 2026. How it works is in `docs/game-rules.md`, under "Accounts" |
-| 2. XP, ranks and titles | `xp` | Done, and merged on 31 December 2026. How it works is in `docs/game-rules.md`, under "XP, ranks and titles" |
-| 3. Daily questions | `daily` | Done, and merged on 31 December 2026. How it works is in `docs/game-rules.md`, under "Daily questions" |
+**All three parts are done.** They were approved, built and merged into `main` on 31 December 2026. This file says what was agreed. How it works now is in the game rules: [Accounts](game-rules.md#accounts), [XP, ranks and titles](game-rules.md#xp-ranks-and-titles) and [Daily questions](game-rules.md#daily-questions).
 
 The repository is public. No secret, real rating or real weight may ever be committed, not even in a test.
 
@@ -69,8 +63,8 @@ The repository is public. No secret, real rating or real weight may ever be comm
 
 ## Part 3: daily questions
 
-- They replace the solo draft. Delete `docs/daily-challenge-plan.md` and update the future scope.
-- Each account gets 5 questions a day, such as "Who has more Speed, A or B?". Trash Bin needs its own wording. The day starts at midnight India time, by the server's clock. An unfinished daily ends then.
+- They replace the solo draft that was planned before.
+- Each account gets 5 questions a day, such as "Who has more Speed, A or B?". Trash Bin has its own wording. The day starts at midnight India time, by the server's clock. An unfinished daily ends then.
 - The server picks them at random for each player with `crypto.randomInt`, and saves them with the right answers before it sends the first one.
 - 1 easy (ratings at least 35 apart), 2 medium (20 to 34) and 2 hard (10 to 19), in a mixed order and without showing the difficulty. Five different attributes, ten different characters, no hidden characters.
 - The next question is sent only after the current one is answered. Its 15 seconds run on the server, also after a reload or in a second tab. No answer in time counts as wrong. One try each.

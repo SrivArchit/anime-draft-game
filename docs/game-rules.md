@@ -1,4 +1,4 @@
-# Anime Attribute Drafting Game: Phase 2 technical design
+# Anime Attribute Draft: game rules and technical design
 
 Last updated 31 December 2026.
 
@@ -66,7 +66,7 @@ flowchart LR
   cloudinary[Cloudinary images] --> browser
 ```
 
-The game rules are plain functions with no sockets, database or clock inside them. That lets Phase 6 test whole matches in milliseconds.
+The game rules are plain functions with no sockets, database or clock inside them. That lets the tests play whole matches in milliseconds.
 
 ### Choices and trade-offs
 
@@ -1571,7 +1571,7 @@ The two biggest risks come from game rules, not code, and both can be tuned afte
 | Host restarts or sleeps | Live matches stop | Save after every turn and allow 60 seconds to return |
 | Character image rights | Studios could ask for images to be removed | Keep every image replaceable from the database |
 
-## Notes for Phase 5 (frontend screens)
+## Notes for the page
 
 Connecting:
 
@@ -1607,9 +1607,7 @@ Showing:
 - Sounds come only from what `room_state` shows, and never decide anything. Each event has a key that stays the same in every copy of the state, such as `match-1:pick:<turnId>`, and a tab keeps the keys it has played in `sessionStorage`. So a refresh or a reconnect plays nothing again. The first state a tab sees in a room plays nothing: that happened before the player arrived. The match number in the key keeps a rematch's sounds apart from the last match's. Ticks play only on this player's own running turn, and "time up" when the server picked for them. The sound files are in `client/public/sounds`.
 - `DESIGN.md` describes how every screen looks.
 
-## Notes for Phase 7 (deployment)
-
-What still has to be done first is in `docs/going-online.md`.
+## Notes for deployment
 
 - Development and the live site use separate databases.
 - The host must stop the old server before it starts the new one. Otherwise the new one loads matches that are still being played on the old one.
@@ -1627,21 +1625,8 @@ Written down only. Nothing is built or prepared for these.
 
 - Daily leaderboard, for the [daily questions](#daily-questions)
 - A share picture of the results
-- Quick emoji reactions
 
-## Before Phase 3
-
-Phase 3 creates the folder structure, both apps, environment settings, database and image connections, and development scripts. It needs these first:
-
-- [x] Approve the new rule for case 7: weights stay hidden
-- [x] Language: TypeScript, so the server and the browser share one definition of `room_state` and the event payloads.
-- [x] Fix the sheet headers: one Speed column, "Abilities" spelled right, and Sound Src added. Final weights can wait until the playtest.
-- [ ] Create free MongoDB Atlas and Cloudinary accounts
-- [ ] Turn off link sharing on the character sheet before adding ratings
-
-## Phase 3 plan
-
-Phase 3 ends with two empty apps that talk to each other, the database and the image host. It contains no game rules.
+## Folders and settings
 
 ```text
 anime-draft/
@@ -1649,22 +1634,28 @@ anime-draft/
   .env.example              setting names only, no real secrets
   shared/src/               Zod schemas and types used by both apps
   server/src/
-    config/                 settings, attributes, weights, timers
+    config/                 settings, attributes, placeholder weights, timers
     domain/                 game rules, with no sockets or database
+      modes/                one file for each mode
+      winRules/             one file for each way to win
     rooms/                  live rooms, timers, room service
     accounts/               signing in, passwords, the cookie, Google
     xp/                     XP, levels, ranks and titles
+    daily/                  the daily questions
     sockets/                event handlers, identity, rate limits
-    persistence/            Mongoose models, loading and saving
-    http/                   /api/config, /api/showcase, /api/health and /api/account
-  server/scripts/           character import
+    persistence/            loading and saving in MongoDB
+    http/                   /api/config, /api/showcase, /api/health, /api/account and /api/daily
+  server/scripts/           character import, recovery codes, and the lists of what feels wrong
   server/data/              characters.csv (ignored by git) and a small sample
   client/src/
-    pages/                  landing and room
-    components/             cards, timer, profiles, history
+    pages/                  one file for each page
+    components/             cards, timer, profiles, windows
     room/                   socket connection and room store
     account/                who is signed in
+    daily/                  what the page knows of the daily questions
+    reactions/              whether other players' emoji show
     scene/                  the sky, moon and sea behind the pages
+    sound/                  which sound plays when
     fonts/                  the fonts that the page uses
 ```
 
@@ -1680,16 +1671,6 @@ The `shared` folder is the reason for using one repository. Both apps import the
 | `ATTRIBUTE_WEIGHTS` | Optional and private. The final weights. Without it, all attributes count the same |
 | `ACCOUNTS` | Optional. `on` turns accounts on |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_ADDRESSES` | Optional. For the "Sign in with Google" button |
+| `STATUS_LINE` | Optional. `on` prints one line a minute about the server. `npm run dev:phone` sets it |
 
-The page and the server share one address during development, so no cross-site setting is needed.
-
-Phase 3 is done when:
-
-1. One command starts both apps, and the page shows that it is connected to the server.
-2. `/api/health` reports that MongoDB is connected.
-3. The import script loads the sample characters and rejects a sheet with a bad row.
-4. The type check and one first test pass.
-
-Tests use Node's built-in test runner, and the server runs TypeScript directly on Node 22, so neither needs an extra tool.
-
-On 15 December 2026 all four points passed with a local MongoDB 8.0 and a stand-in for Cloudinary. The real MongoDB Atlas account now works too. Cloudinary is set up but still untested.
+The page and the server share one address during development, so no cross-site setting is needed. Tests use Node's built-in test runner, and the server runs TypeScript directly on Node 22, so neither needs an extra tool.

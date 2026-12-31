@@ -1,10 +1,14 @@
 # Anime Attribute Draft
 
-A real-time multiplayer game. 2 to 4 players take turns. Each turn shows one random anime character, and the active player takes one attribute from it to build their own profile. The highest weighted score wins.
+A real-time multiplayer game for 2 to 4 players, who build a character from single attributes of anime characters.
+
+- **Four modes:** Normal, where each turn deals one random character and the active player takes one attribute from it, Team duel (2 against 2), Mega draft (30 open cards) and Bid war (secret bids for the first pick). The last two are 1 against 1 or 2 against 2.
+- **Three ways to win,** in every mode: the highest weighted score, a Clash (attribute against attribute, most rounds won) or the lowest score.
+- **With accounts on:** XP, ranks, titles and five daily questions.
 
 Read `docs/game-rules.md` before changing game behaviour. It holds the approved rules, the database schema and the event contract. If the code and the design disagree, ask me which is right.
 
-Accounts, XP and daily questions follow `docs/accounts-plan.md`. It has three parts, each on its own branch. Wait for my go before each part.
+Accounts, XP and daily questions follow `docs/accounts-plan.md`. All three parts are done.
 
 ## How to work with me
 
@@ -18,26 +22,11 @@ Accounts, XP and daily questions follow `docs/accounts-plan.md`. It has three pa
 - Don't add libraries, services or future-scope features unless I ask.
 - When a design decision changes, update `docs/game-rules.md` in the same change.
 
-## Phases
+## Where the project stands
 
-1. Requirements: done
-2. Architecture: done
-3. Project setup: works with the real MongoDB Atlas and Cloudinary
-4. Backend game: done
-5. Frontend screens. Read the notes for Phase 5 in `docs/game-rules.md` first
-   - 5a: done. Every page works, but plain and unstyled
-   - 5b: the visual design, on the `phase-5b` branch. Steps 1 to 8 of 9 are done. Stop for my review after each step:
-     1. Colours, fonts, kanji, pictures, screenshots
-     2. Sky and moon, and the version without WebGL
-     3. Landing
-     4. Lobby
-     5. Draft
-     6. Card arrival and flight
-     7. Lost connection, returning, session ended, Leave dialog, other-room notice
-     8. Results
-     9. Final pass: a real phone, and the real pictures
-6. Testing
-7. Deployment
+Everything in `docs/game-rules.md` is built, tested and merged into `main`, except what it lists under "Future scope". There is no phase in progress.
+
+The game isn't on a public host yet. That is the next large step, and it needs my go. I keep the checklist for it outside this repository, so ask me for it, and never put in a public file what isn't protected yet.
 
 ## Commands
 
@@ -93,16 +82,3 @@ Run `npm test` and `npm run typecheck` before saying something is finished.
 - **Scores use whole numbers only**, so draws are exact.
 - **The repository is public.** No secret, real rating or real weight may ever be committed, not even in a test or an example.
 - **Never commit** `.env`, `server/data/characters.csv` or the pictures in `server/data/images/`, and never print the contents of the first two.
-
-## Phase 4 order
-
-Finish and test each step before starting the next:
-
-1. Game rules in `domain/`: turns, picks, random auto-pick, pause, forfeit, walkover, scoring, best and weakest pick
-2. A randomised test that plays thousands of matches with repeated requests, late timers, disconnects and leaves. No turn may take two picks, and every match must end.
-3. Shared schemas for every event, error code and `room_state`
-4. Rooms: create, join, settings, start, leave, host transfer, expiry
-5. Timers, identity and reconnection
-6. Saving after each turn, and recovery after a restart
-7. Rate limits
-8. Full 2, 3 and 4-player matches over real sockets with the real rate limits, not the higher test ones, including a check that no message contains a rating or weight
