@@ -1,6 +1,7 @@
-import { readAttributeWeights, readHost, readMongoUri, readPort, readStatusLine, readTrustedProxies, SetupError } from './config/env.ts';
+import { readAccounts, readAttributeWeights, readGoogle, readHost, readMongoUri, readPort, readStatusLine, readTrustedProxies, SetupError } from './config/env.ts';
 import { assertValidAttributes, attributes as configured, withWeights } from './config/game.ts';
 import { errorText } from './errorText.ts';
+import { createAccountIndexes, createMongoAccountStore } from './persistence/accountStore.ts';
 import { loadCatalogue } from './persistence/characterCatalogue.ts';
 import { connectDatabase, disconnectDatabase, isDatabaseConnected } from './persistence/database.ts';
 import { createFlagIndexes, createMongoFlagStore } from './persistence/flagStore.ts';
@@ -30,27 +31,35 @@ async function start() {
   const mongoUri = readMongoUri();
   const trustedProxies = readTrustedProxies();
   const hasStatusLine = readStatusLine();
+  const hasAccounts = readAccounts();
+  const google = hasAccounts ? readGoogle() : null;
+  // Google's library is loaded only by a server that uses it.
+  const check = google && (await import('./accounts/google.ts')).createGoogleCheck(google.clientId);
+  const accounts = hasAccounts ? { google: google && check && { ...google, check } } : null;
 
   const mongo: Database = {
     async connect() {
       await connectDatabase(mongoUri);
       await createGameIndexes();
       await createFlagIndexes();
+      if (hasAccounts) await createAccountIndexes();
     },
     disconnect: disconnectDatabase,
     isConnected: isDatabaseConnected,
     loadCatalogue,
     store: createMongoMatchStore(),
     flags: createMongoFlagStore(),
+    accounts: createMongoAccountStore(),
   };
 
-  const server = await startServer({ host, port, database: mongo, attributes, trustedProxies, hasStatusLine });
+  const server = await startServer({ host, port, database: mongo, attributes, trustedProxies, accounts, hasStatusLine });
   if (server.characterCount === 0) {
     console.warn('There are no characters yet. Run "npm run characters:sample" to load the sample.');
   }
   if (server.matchCount > 0) console.log(`Saved matches loaded: ${server.matchCount}.`);
   console.log(`Server ready on ${host}, port ${server.port}, with ${server.characterCount} characters.`);
   console.log(weights ? 'Attribute weights: yours, from .env.' : 'Attribute weights: all equal, because .env has none.');
+  if (hasAccounts) console.log(`Accounts are on, ${google ? 'with' : 'without'} Google.`);
   if (hasStatusLine) console.log('A status line follows every minute. README.md says how to read it.');
 
   const stop = async () => {

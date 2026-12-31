@@ -1,5 +1,5 @@
 // A small stand-in for MongoDB that keeps each match in a file, so it survives
-// when the server process is killed. Only the files in this folder use it.
+// when the server process is killed. Only tests use it.
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,8 +8,9 @@ import { deserialize, serialize } from 'node:v8';
 import { attributes } from '../../src/config/game.ts';
 import type { CharacterCatalogue } from '../../src/persistence/characterCatalogue.ts';
 import type { Flag, FlagKey } from '../../src/persistence/flagStore.ts';
-import { findExpiry, type SavedMatch } from '../../src/persistence/savedMatch.ts';
+import { deletedName, findExpiry, type SavedMatch } from '../../src/persistence/savedMatch.ts';
 import type { Database } from '../../src/startServer.ts';
+import { makeFileAccounts } from './fileAccounts.ts';
 
 export type Faults = {
   /** How many times connecting fails before it works. */
@@ -114,5 +115,12 @@ export function makeFileDatabase(folder: string, faults: Faults = {}): Database 
       save: async (flag) => writeFlags(folder, (flags) => [...flags.filter((other) => !isSamePick(other, flag)), flag]),
       remove: async (key) => writeFlags(folder, (flags) => flags.filter((other) => !isSamePick(other, key))),
     },
+    accounts: makeFileAccounts(folder, (accountId) => {
+      for (const match of readMatches(folder)) {
+        if (!match.players.some((player) => player.accountId === accountId)) continue;
+        const players = match.players.map((player) => (player.accountId === accountId ? { ...player, username: deletedName, accountId: null } : player));
+        writeMatch(folder, { ...match, players });
+      }
+    }),
   };
 }

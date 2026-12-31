@@ -6,3 +6,4 @@ export * from './errors.ts';
 export * from './username.ts';
 export * from './room.ts';
 export * from './events.ts';
+export * from './account.ts';

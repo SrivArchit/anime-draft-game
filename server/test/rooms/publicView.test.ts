@@ -19,8 +19,8 @@ const makeLobby = (): Room => ({
   hostId: host,
   settings: { mode: 'normal', howToWin: 'highest-score', maxPlayers: 4, turnSeconds: 10, animeCategories: ['naruto'] },
   players: [
-    { playerId: host, username: 'Archit', tokenHash: 'hash-1', graceEndsAt: null, team: null, wantsToSwitch: false },
-    { playerId: guest, username: 'Rin', tokenHash: 'hash-2', graceEndsAt: null, team: null, wantsToSwitch: false },
+    { playerId: host, username: 'Archit', tokenHash: 'hash-1', accountId: null, graceEndsAt: null, team: null, wantsToSwitch: false },
+    { playerId: guest, username: 'Rin', tokenHash: 'hash-2', accountId: null, graceEndsAt: null, team: null, wantsToSwitch: false },
   ],
   match: null,
   matchNumber: 1,

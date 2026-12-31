@@ -37,6 +37,7 @@ import {
 } from '@anime-draft/shared';
 import type { DefaultEventsMap, Server, Socket } from 'socket.io';
 import type { z } from 'zod';
+import type { AccountService, Entrant } from '../accounts/accountService.ts';
 import type { FlagStore } from '../persistence/flagStore.ts';
 import type { Room } from '../rooms/room.ts';
 import type { EnterResult, Member, RoomResult, RoomService } from '../rooms/roomService.ts';
@@ -68,6 +69,10 @@ type HandlerOptions = {
   allowNewRoom: () => boolean;
   allowJoin: () => boolean;
   flags: FlagStore;
+  /** Null while accounts are off. */
+  accounts: AccountService | null;
+  /** The cookie's token from when this page connected. SECRET. */
+  signInToken: string | null;
   now: () => number;
 };
 
@@ -92,9 +97,9 @@ export function unbind(socket: GameSocket): void {
 }
 
 export function registerHandlers(options: HandlerOptions): void {
-  const { socket, rooms, viewRoom, sendState, endSession, findSockets, allowNewRoom, allowJoin, flags, now } = options;
-  listen(options, 'create_room', createRoomSchema, (payload) => enter(allowNewRoom, () => rooms.createRoom(payload)));
-  listen(options, 'join_room', joinRoomSchema, (payload) => enter(allowJoin, () => rooms.joinRoom(payload)));
+  const { socket, rooms, viewRoom, sendState, endSession, findSockets, allowNewRoom, allowJoin, flags, accounts, signInToken, now } = options;
+  listen(options, 'create_room', createRoomSchema, (payload) => enter(allowNewRoom, payload, (entrant) => rooms.createRoom(payload, entrant)));
+  listen(options, 'join_room', joinRoomSchema, (payload) => enter(allowJoin, payload, (entrant) => rooms.joinRoom(payload, entrant)));
 
   listen(options, 'update_lobby_settings', updateLobbySettingsSchema, (payload) =>
     asMember((member) => rooms.updateSettings(member, payload)),
@@ -174,10 +179,27 @@ export function registerHandlers(options: HandlerOptions): void {
     sendState(socket, result.room);
   }
 
-  function enter(isAllowed: () => boolean, enterRoom: () => EnterResult): RoomReply {
+  type EnterRoom = (entrant: Entrant | null) => EnterResult;
+
+  function enter(isAllowed: () => boolean, { asGuest }: { asGuest?: true | undefined }, enterRoom: EnterRoom): RoomReply | Promise<RoomReply> {
     if (socket.data.member) return failed('ALREADY_IN_ROOM');
     if (!isAllowed()) return failed('RATE_LIMITED', addressLimitMessage);
-    const result = enterRoom();
+    if (!accounts || signInToken === null || asGuest) return enterNow(null, enterRoom);
+    return enterSignedIn(accounts, signInToken, enterRoom);
+  }
+
+  async function enterSignedIn(service: AccountService, token: string, enterRoom: EnterRoom): Promise<RoomReply> {
+    const entrant = await service.findEntrant(token);
+    if (typeof entrant === 'string') return failed(entrant);
+    // A moment has passed. From here on there is no await, so nothing can change any more.
+    if (socket.data.member) return failed('ALREADY_IN_ROOM');
+    if (!socket.connected) return failed('SERVER_ERROR'); // nobody is left to take the seat
+    if (service.isDeleted(entrant.accountId)) return failed('SIGNED_OUT');
+    return enterNow(entrant, enterRoom);
+  }
+
+  function enterNow(entrant: Entrant | null, enterRoom: EnterRoom): RoomReply {
+    const result = enterRoom(entrant);
     if (!result.ok) return failed(result.code);
 
     const { session, room } = result;
@@ -234,7 +256,7 @@ function listen<T>(
   { socket, allowEvent }: HandlerOptions,
   event: keyof ClientToServerEvents,
   schema: z.ZodType<T>,
-  respond: (payload: T) => RoomReply | EmptyReply | Promise<EmptyReply>,
+  respond: (payload: T) => RoomReply | EmptyReply | Promise<RoomReply | EmptyReply>,
 ): void {
   // The event types describe our own client. A stranger can send anything, so
   // this treats every argument as unknown.
@@ -254,7 +276,8 @@ function listen<T>(
       const payload = schema.safeParse(received.length > 1 ? received[0] : undefined);
       if (!payload.success) return reply(failed('INVALID_PAYLOAD'));
       const answer = respond(payload.data);
-      // Only a flag waits for the database. Everything else answers at once.
+      // Only a flag, and a signed-in player entering a room, wait for the database. Everything
+      // else answers at once.
       if (answer instanceof Promise) answer.then(reply, fail);
       else reply(answer);
     } catch (error) {

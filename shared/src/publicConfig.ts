@@ -73,6 +73,13 @@ export const publicConfigSchema = z.strictObject({
   rematchSeatSeconds: z.number().int(),
   /** How long the friends' vote after the last pick lasts, at most. */
   voteSeconds: z.number().int(),
+  /** Missing when the server has accounts off. */
+  accounts: z
+    .strictObject({
+      /** Google's public ID for this game. Null where its button can't work, such as on a link that changes. */
+      googleClientId: z.string().nullable(),
+    })
+    .optional(),
 });
 
 // z.infer builds the TypeScript type from the schema, so the two never disagree.

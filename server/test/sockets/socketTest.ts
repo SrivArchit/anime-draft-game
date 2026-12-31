@@ -57,7 +57,7 @@ const privateNumbersOf = (characters: CharacterCatalogue) => [
 ];
 
 const privateNames = [
-  ...['rating', 'ratings', 'ratingVersion', 'weight', 'weights', 'tokenHash'],
+  ...['rating', 'ratings', 'ratingVersion', 'weight', 'weights', 'tokenHash', 'accountId'],
   ...['isHidden', 'isActive', 'pool', 'poolSize', 'poolTotals', 'poolAverages', 'deadlineAt', 'pauseUsed', 'graceEndsAt'],
   ...['deck', 'recentlyDealt', 'lookEndsAt', 'order'],
   // A Bid war's round, as the server keeps it.

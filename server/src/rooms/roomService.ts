@@ -54,6 +54,8 @@ import { findMode, modeOf, rematchModes, teamSizeOf, type Mode } from '../domain
 import { findWinRule } from '../domain/winRules/index.ts';
 import { completeTurn, openFirstTurn, startMatch, suggestAttribute as suggestToTeammate, suggestCard as suggestCardToTeammate } from '../domain/turns.ts';
 import { castBallot, isInVote, isVoteOver, shouldHoldVote, startVote, type Vote } from '../domain/vote.ts';
+import type { Entrant } from '../accounts/accountService.ts';
+import { deletedName } from '../persistence/savedMatch.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
 import type { Flag } from '../persistence/flagStore.ts';
 import { hashToken, makeGameId, makePlayerId, makeRoomCode, makeToken, tokenMatches } from './identity.ts';
@@ -134,10 +136,12 @@ export function createRoomService(options: RoomServiceOptions) {
 
   // --- Requests from players --------------------------------------------------
 
-  function createRoom({ username }: CreateRoom): EnterResult {
+  /** `entrant` is a signed-in player, who always has the account's name. Null is a guest. */
+  function createRoom(request: CreateRoom, entrant: Entrant | null = null): EnterResult {
+    const { username } = entrant ?? request;
     const roomCode = findFreeRoomCode();
     const mode = modeOf(lobbyDefaults.mode);
-    const { player, token } = makePlayer(username, mode.teamForNewcomer([], teamSizeOf(mode, lobbyDefaults.maxPlayers)));
+    const { player, token } = makePlayer(username, mode.teamForNewcomer([], teamSizeOf(mode, lobbyDefaults.maxPlayers)), entrant);
     const room: Room = {
       roomCode,
       version: 1,
@@ -158,10 +162,12 @@ export function createRoomService(options: RoomServiceOptions) {
     return { ok: true, session: { roomCode, playerId: player.playerId, token }, room };
   }
 
-  function joinRoom({ roomCode, username }: JoinRoom): EnterResult {
+  function joinRoom({ roomCode, ...request }: JoinRoom, entrant: Entrant | null = null): EnterResult {
+    const { username } = entrant ?? request;
     const room = rooms.get(roomCode);
     if (!room) return refuse('ROOM_NOT_FOUND');
     if (room.match) return refuse('GAME_ALREADY_STARTED');
+    if (entrant && room.players.some(({ accountId }) => accountId === entrant.accountId)) return refuse('ACCOUNT_IN_ROOM');
     if (room.players.length >= room.settings.maxPlayers) return refuse('ROOM_FULL');
 
     const key = usernameKey(username);
@@ -172,7 +178,7 @@ export function createRoomService(options: RoomServiceOptions) {
       room.players.map((other) => other.team),
       teamSizeOf(mode, room.settings.maxPlayers),
     );
-    const { player, token } = makePlayer(username, team);
+    const { player, token } = makePlayer(username, team, entrant);
     room.players.push(player);
     room.lobbyActiveAt = now();
     announceChange(room);
@@ -793,6 +799,34 @@ export function createRoomService(options: RoomServiceOptions) {
     return true;
   }
 
+  // --- Accounts ---------------------------------------------------------------
+
+  /**
+   * True while the account's player is in a lobby, in a match, or on its results page. Someone
+   * who forfeited, or left the results, is not, though the match still shows their name.
+   */
+  function isAccountSeated(accountId: string): boolean {
+    return [...rooms.values()].some(({ players, match }) => {
+      const player = players.find((candidate) => candidate.accountId === accountId);
+      if (!player) return false;
+      if (!match) return true;
+      const { status, connection } = findPlayer(match, player.playerId);
+      if (status !== 'active') return false;
+      return match.status === 'in_progress' || connection !== 'offline';
+    });
+  }
+
+  /** The account was deleted, so nothing of it stays in a match that others are still in. */
+  function forgetAccount(accountId: string): void {
+    for (const room of [...rooms.values()]) {
+      const player = room.players.find((candidate) => candidate.accountId === accountId);
+      if (!player) continue;
+      player.username = deletedName;
+      player.accountId = null;
+      announceChange(room); // which also saves it
+    }
+  }
+
   // --- Closing ----------------------------------------------------------------
 
   /** Closes lobbies nobody uses and matches that ended a while ago. Called once a minute. */
@@ -876,10 +910,10 @@ export function createRoomService(options: RoomServiceOptions) {
     throw new Error(`No free room code after ${maxRoomCodeTries} tries.`);
   }
 
-  function makePlayer(username: string, team: Team | null): { player: RoomPlayer; token: string } {
+  function makePlayer(username: string, team: Team | null, entrant: Entrant | null): { player: RoomPlayer; token: string } {
     const token = makeToken();
     return {
-      player: { playerId: makePlayerId(), username, tokenHash: hashToken(token), graceEndsAt: null, team, wantsToSwitch: false },
+      player: { playerId: makePlayerId(), username, tokenHash: hashToken(token), accountId: entrant?.accountId ?? null, graceEndsAt: null, team, wantsToSwitch: false },
       token,
     };
   }
@@ -1058,6 +1092,8 @@ export function createRoomService(options: RoomServiceOptions) {
     closeExpiredRooms,
     restore,
     stop,
+    isAccountSeated,
+    forgetAccount,
     findRoom: (roomCode: string): Room | undefined => rooms.get(roomCode),
   };
 }

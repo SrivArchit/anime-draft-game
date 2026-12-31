@@ -1,0 +1,156 @@
+// Reads and writes the accounts and signIns collections in MongoDB.
+//
+// Everything in them but the username and the picture is private. No document may ever be
+// sent: accounts/accountService.ts copies the few fields that a player may see.
+
+import mongoose from 'mongoose';
+import type { SavedPassword } from '../accounts/passwords.ts';
+import { deletedName, type SavedMatch } from './savedMatch.ts';
+
+export type SavedAccount = {
+  /** PRIVATE. Random, and never shown to anyone. */
+  _id: string;
+  username: string;
+  /** For comparing names. Unique. */
+  usernameKey: string;
+  /** PRIVATE. Null for an account that only uses Google. */
+  password: SavedPassword | null;
+  /** PRIVATE. Null until there is a password, or after the account was made with Google. */
+  recoveryHash: string | null;
+  /** PRIVATE. Google's own ID for the player, and the only thing kept from Google. Missing without Google. */
+  googleId?: string;
+  /** The Id of the character on the profile page. */
+  pictureId: string | null;
+  createdAt: Date;
+};
+
+export type SavedSignIn = {
+  /** PRIVATE. The hash of the token in the cookie. */
+  _id: string;
+  accountId: string;
+  startedAt: Date;
+  endsAt: Date;
+};
+
+export type CreateResult = 'created' | 'NAME_TAKEN' | 'GOOGLE_TAKEN';
+
+export type AccountStore = {
+  find: (accountId: string) => Promise<SavedAccount | null>;
+  findByKey: (usernameKey: string) => Promise<SavedAccount | null>;
+  findByGoogle: (googleId: string) => Promise<SavedAccount | null>;
+  /** The database itself refuses a second account with one name or one Google ID. */
+  create: (account: SavedAccount) => Promise<CreateResult>;
+  setPicture: (accountId: string, pictureId: string | null) => Promise<void>;
+  setPassword: (accountId: string, password: SavedPassword) => Promise<void>;
+  /** The first password of an account made with Google. False if it has one by now. */
+  addPassword: (accountId: string, password: SavedPassword, recoveryHash: string) => Promise<boolean>;
+  /** A new recovery code, made by the person who runs the game. */
+  setRecoveryHash: (accountId: string, recoveryHash: string) => Promise<void>;
+  /** Uses up a recovery code, in one step. False if another request has just used it. */
+  recover: (accountId: string, oldHash: string, password: SavedPassword, newHash: string) => Promise<boolean>;
+  /** False if the Google account belongs to someone else's account. */
+  connectGoogle: (accountId: string, googleId: string) => Promise<boolean>;
+  /** False if there is no password, because then Google is the only way in. */
+  disconnectGoogle: (accountId: string) => Promise<boolean>;
+  /** The account, its sign-ins, and its name in saved matches. */
+  remove: (accountId: string) => Promise<void>;
+
+  findSignIn: (tokenHash: string) => Promise<SavedSignIn | null>;
+  addSignIn: (signIn: SavedSignIn) => Promise<void>;
+  extendSignIn: (tokenHash: string, endsAt: Date) => Promise<void>;
+  removeSignIn: (tokenHash: string) => Promise<void>;
+  removeSignIns: (accountId: string) => Promise<void>;
+};
+
+const findAccounts = () => mongoose.connection.collection<SavedAccount>('accounts');
+const findSignIns = () => mongoose.connection.collection<SavedSignIn>('signIns');
+const findGames = () => mongoose.connection.collection<SavedMatch>('games');
+
+/** Without these, two people could get one name. Called only when accounts are on. */
+export async function createAccountIndexes(): Promise<void> {
+  await findAccounts().createIndexes([
+    { key: { usernameKey: 1 }, unique: true },
+    { key: { googleId: 1 }, unique: true, partialFilterExpression: { googleId: { $type: 'string' } } },
+  ]);
+  await findSignIns().createIndexes([
+    { key: { accountId: 1 } },
+    // MongoDB deletes each sign-in when its endsAt time comes.
+    { key: { endsAt: 1 }, expireAfterSeconds: 0 },
+  ]);
+}
+
+export function createMongoAccountStore(): AccountStore {
+  return {
+    find: (accountId) => findAccounts().findOne({ _id: accountId }),
+    findByKey: (usernameKey) => findAccounts().findOne({ usernameKey }),
+    findByGoogle: (googleId) => findAccounts().findOne({ googleId }),
+    async create(account) {
+      try {
+        await findAccounts().insertOne(account);
+        return 'created';
+      } catch (error) {
+        const taken = findTaken(error);
+        if (taken === 'usernameKey') return 'NAME_TAKEN';
+        if (taken === 'googleId') return 'GOOGLE_TAKEN';
+        throw error;
+      }
+    },
+    async setPicture(accountId, pictureId) {
+      await findAccounts().updateOne({ _id: accountId }, { $set: { pictureId } });
+    },
+    async setPassword(accountId, password) {
+      await findAccounts().updateOne({ _id: accountId }, { $set: { password } });
+    },
+    async addPassword(accountId, password, recoveryHash) {
+      const { matchedCount } = await findAccounts().updateOne({ _id: accountId, password: null }, { $set: { password, recoveryHash } });
+      return matchedCount === 1;
+    },
+    async setRecoveryHash(accountId, recoveryHash) {
+      await findAccounts().updateOne({ _id: accountId }, { $set: { recoveryHash } });
+    },
+    async recover(accountId, oldHash, password, newHash) {
+      const { matchedCount } = await findAccounts().updateOne({ _id: accountId, recoveryHash: oldHash }, { $set: { password, recoveryHash: newHash } });
+      return matchedCount === 1;
+    },
+    async connectGoogle(accountId, googleId) {
+      try {
+        await findAccounts().updateOne({ _id: accountId }, { $set: { googleId } });
+        return true;
+      } catch (error) {
+        if (findTaken(error) === 'googleId') return false;
+        throw error;
+      }
+    },
+    async disconnectGoogle(accountId) {
+      const { matchedCount } = await findAccounts().updateOne({ _id: accountId, password: { $ne: null } }, { $unset: { googleId: '' } });
+      return matchedCount === 1;
+    },
+    async remove(accountId) {
+      // The account goes last but one, so that a player can try again if the database fails halfway.
+      const changes = { 'players.$[owner].username': deletedName, 'players.$[owner].accountId': null };
+      await findGames().updateMany({ 'players.accountId': accountId }, { $set: changes }, { arrayFilters: [{ 'owner.accountId': accountId }] });
+      await findAccounts().deleteOne({ _id: accountId });
+      await findSignIns().deleteMany({ accountId });
+    },
+
+    findSignIn: (tokenHash) => findSignIns().findOne({ _id: tokenHash }),
+    async addSignIn(signIn) {
+      await findSignIns().insertOne(signIn);
+    },
+    async extendSignIn(tokenHash, endsAt) {
+      await findSignIns().updateOne({ _id: tokenHash }, { $set: { endsAt } });
+    },
+    async removeSignIn(tokenHash) {
+      await findSignIns().deleteOne({ _id: tokenHash });
+    },
+    async removeSignIns(accountId) {
+      await findSignIns().deleteMany({ accountId });
+    },
+  };
+}
+
+/** 11000 is MongoDB's code for a value that must be unique. Returns which field it was. */
+function findTaken(error: unknown): string | null {
+  const { code, keyPattern } = (error ?? {}) as { code?: unknown; keyPattern?: Record<string, unknown> };
+  return code === 11000 ? (Object.keys(keyPattern ?? {})[0] ?? null) : null;
+}

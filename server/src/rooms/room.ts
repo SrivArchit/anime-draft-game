@@ -7,6 +7,7 @@ export type RoomPlayer = {
   playerId: string;
   username: string;
   tokenHash: string; // PRIVATE. The token itself is never stored.
+  accountId: string | null; // PRIVATE. Set when the seat is taken, and null for a guest.
   /** When a dropped player loses their lobby seat. Null while connected. A match keeps its own countdowns. */
   graceEndsAt: number | null;
   /** In a mode with teams. Inside a team, the player earlier in the list goes first. */

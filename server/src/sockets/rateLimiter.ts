@@ -21,10 +21,15 @@ export function createCounter({ max, perMs }: Limit, now: () => number) {
     return true;
   }
 
-  return { allow, hasEnded };
+  /** Takes back one that turned out not to count. */
+  function undo(): void {
+    if (!hasEnded()) count = Math.max(0, count - 1);
+  }
+
+  return { allow, undo, hasEnded };
 }
 
-/** One counter for each address. Addresses stay in memory only and are never logged. */
+/** One counter for each address, or for any other text, such as an account's name. Addresses stay in memory only and are never logged. */
 export function createAddressLimiter(limit: Limit, now: () => number) {
   const counters = new Map<string, ReturnType<typeof createCounter>>();
 
@@ -41,5 +46,5 @@ export function createAddressLimiter(limit: Limit, now: () => number) {
     }
   }
 
-  return { allow, removeEnded, size: () => counters.size };
+  return { allow, undo: (address: string): void => counters.get(address)?.undo(), removeEnded, size: () => counters.size };
 }

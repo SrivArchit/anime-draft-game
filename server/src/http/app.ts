@@ -9,24 +9,39 @@ import {
 } from '@anime-draft/shared';
 import express, { type ErrorRequestHandler } from 'express';
 import { randomInt as cryptoRandomInt } from 'node:crypto';
+import type { BlockList } from 'node:net';
 import { attributes, clashLabels, lobbyOptions, reactions, timing } from '../config/game.ts';
 import { modes } from '../domain/modes/index.ts';
 import { winRules } from '../domain/winRules/index.ts';
 import type { RandomInt } from '../domain/match.ts';
+import type { AccountService } from '../accounts/accountService.ts';
 import { errorText } from '../errorText.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
+import { createAccountRouter } from './accounts.ts';
 
 type AppOptions = {
   catalogue: CharacterCatalogue;
   isDatabaseConnected: () => boolean;
+  /** Null while accounts are off. Then nothing here says that there could be any. */
+  accounts?: AccountsOnPage | null;
   /** Only tests pass this. */
   randomInt?: RandomInt;
 };
 
+export type AccountsOnPage = {
+  service: AccountService;
+  trustedProxies: BlockList | null;
+  /** Null without a Google client ID. */
+  google: GoogleButton | null;
+};
+
+/** `addresses`: where Google allows the button, such as http://localhost:5173. */
+export type GoogleButton = { clientId: string; addresses: string[] };
+
 /** More than the landing page or the lobby shows at once, so that they have others to change to. */
 const showcaseSize = 12;
 
-export function createApp({ catalogue, isDatabaseConnected, randomInt = cryptoRandomInt }: AppOptions) {
+export function createApp({ catalogue, isDatabaseConnected, accounts = null, randomInt = cryptoRandomInt }: AppOptions) {
   const app = express();
   app.disable('x-powered-by');
 
@@ -40,7 +55,7 @@ export function createApp({ catalogue, isDatabaseConnected, randomInt = cryptoRa
     response.status(connected ? 200 : 503).json(healthSchema.parse(health));
   });
 
-  app.get('/api/config', (_request, response) => {
+  app.get('/api/config', (request, response) => {
     const config: PublicConfig = {
       // Copy fields by name. Spreading the whole attribute would leak its weight.
       attributes: attributes.map(({ key, name, description, kanji, short, clashNote }) => ({
@@ -72,6 +87,7 @@ export function createApp({ catalogue, isDatabaseConnected, randomInt = cryptoRa
       reconnectSeconds: timing.graceMs / 1_000,
       rematchSeatSeconds: timing.resultsSeatMs / 1_000,
       voteSeconds: timing.voteMs / 1_000,
+      ...(accounts ? { accounts: { googleClientId: findGoogleButton(accounts.google, request.headers.host) } } : {}),
     };
     response.json(publicConfigSchema.parse(config));
   });
@@ -94,6 +110,8 @@ export function createApp({ catalogue, isDatabaseConnected, randomInt = cryptoRa
     response.json(showcaseSchema.parse(showcase));
   });
 
+  if (accounts) app.use('/api/account', createAccountRouter({ accounts: accounts.service, trustedProxies: accounts.trustedProxies }));
+
   app.use('/api', (_request, response) => {
     response.status(404).json({ error: { code: 'NOT_FOUND', message: 'There is no such endpoint.' } });
   });
@@ -106,6 +124,10 @@ export function createApp({ catalogue, isDatabaseConnected, randomInt = cryptoRa
 
   return app;
 }
+
+/** Google's button works only on the addresses that its settings list, so elsewhere the page doesn't show it. */
+const findGoogleButton = (google: GoogleButton | null, host = ''): string | null =>
+  google?.addresses.some((address) => new URL(address).host === host.toLowerCase()) ? google.clientId : null;
 
 /** Up to `count` different items, in a random order. */
 function takeRandom<Item>(items: readonly Item[], count: number, randomInt: RandomInt): Item[] {

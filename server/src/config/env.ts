@@ -59,6 +59,25 @@ const attributeWeights = z
     return z.NEVER;
   });
 
+// Accounts are off unless it says exactly "on", so a typing mistake can't turn them on.
+const accounts = z.string().optional().transform((text) => text === 'on');
+
+const googleClientId = z
+  .string()
+  .regex(/^[\w-]+\.apps\.googleusercontent\.com$/, 'must look like 1234-abcd.apps.googleusercontent.com')
+  .optional();
+
+// Such as "http://localhost:5173, https://game.example.com".
+const googleAddresses = z
+  .string()
+  .default('')
+  .transform((text) => text.split(',').map((part) => part.trim().replace(/\/$/, '').toLowerCase()).filter(Boolean))
+  .refine((list) => list.every(isPageAddress), 'must be addresses separated by commas, such as http://localhost:5173, https://game.example.com');
+
+function isPageAddress(text: string): boolean {
+  return /^https?:\/\//.test(text) && URL.canParse(text) && new URL(text).origin === text;
+}
+
 // Each setting is read only by the code that needs it. The server can then run
 // without a Cloudinary account, because only the character import uses it.
 export const readMongoUri = () => read('MONGODB_URI', mongoUri);
@@ -66,6 +85,13 @@ export const readCloudinaryUrl = () => read('CLOUDINARY_URL', cloudinaryUrl);
 export const readHost = () => read('HOST', host);
 export const readPort = () => read('PORT', port);
 export const readStatusLine = () => read('STATUS_LINE', statusLine) === 'on';
+export const readAccounts = () => read('ACCOUNTS', accounts);
+/** Null without a client ID. The page then has no Google button. */
+export function readGoogle(): { clientId: string; addresses: string[] } | null {
+  const clientId = read('GOOGLE_CLIENT_ID', googleClientId);
+  const addresses = read('GOOGLE_ADDRESSES', googleAddresses);
+  return clientId === undefined ? null : { clientId, addresses };
+}
 /** Returns null if the setting is not there. Private: never log it. */
 export const readAttributeWeights = () => read('ATTRIBUTE_WEIGHTS', attributeWeights);
 /** Returns null if the setting is not there. */

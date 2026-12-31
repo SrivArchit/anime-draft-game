@@ -13,9 +13,15 @@ const emptySchema = z.strictObject({});
 /** Accepts " k7mpq2 " as "K7MPQ2". */
 const typedRoomCodeSchema = z.string().trim().toUpperCase().pipe(roomCodeSchema);
 
-export const createRoomSchema = z.strictObject({ username: usernameSchema });
+/**
+ * With accounts on, a signed-in player enters with the account's name, whatever the message
+ * says. A page that shows no account, or a player who wants none, asks to be a guest.
+ */
+const asGuestSchema = z.literal(true).optional();
 
-export const joinRoomSchema = z.strictObject({ roomCode: typedRoomCodeSchema, username: usernameSchema });
+export const createRoomSchema = z.strictObject({ username: usernameSchema, asGuest: asGuestSchema });
+
+export const joinRoomSchema = z.strictObject({ roomCode: typedRoomCodeSchema, username: usernameSchema, asGuest: asGuestSchema });
 
 export const updateLobbySettingsSchema = z
   .strictObject({

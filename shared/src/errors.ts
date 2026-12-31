@@ -14,6 +14,11 @@ export const errorCodeSchema = z.enum([
   'GAME_ALREADY_STARTED',
   'ROOM_FULL',
   'USERNAME_TAKEN',
+  // Only for signed-in players: a second seat in one room, a sign-in that has ended, and
+  // a database that can't be reached
+  'ACCOUNT_IN_ROOM',
+  'SIGNED_OUT',
+  'ACCOUNT_NOT_CHECKED',
   // The host's lobby
   'NOT_HOST',
   'INVALID_SETTINGS',

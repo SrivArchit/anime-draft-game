@@ -24,7 +24,8 @@
     "characters:import": "node server/scripts/import-characters.ts",
     "characters:sample": "node server/scripts/import-characters.ts --file characters.sample.csv --no-upload",
     "characters:restore": "node server/scripts/import-characters.ts --restore",
-    "flags": "node server/scripts/flags.ts"
+    "flags": "node server/scripts/flags.ts",
+    "accounts:recovery": "node server/scripts/recoveryCode.ts"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

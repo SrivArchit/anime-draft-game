@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import { GoogleUnreachableError } from '../../src/accounts/googleCheck.ts';
+import { accountTest, nameOf, signUp, strongPassword } from './accountTest.ts';
+
+accountTest('the first time with Google asks for a username, and never joins an account by itself', async ({ browser, data }) => {
+  await signUp(browser(), 'Rin');
+  const mine = browser();
+  assert.equal((await mine.post('google', { credential: 'good:111' })).code, 'NEEDS_USERNAME');
+  assert.equal((await mine.post('google', { credential: 'good:111', username: 'rin' })).code, 'NAME_TAKEN');
+  const { reply } = await mine.post('google', { credential: 'good:111', username: 'Kabir' });
+  assert.ok(reply.ok);
+  assert.deepEqual(reply.data, { account: { username: 'Kabir', picture: null, hasPassword: false, hasGoogle: true }, recoveryCode: null });
+  // Next time it is enough, and another name with it changes nothing.
+  assert.equal(nameOf(await browser().post('google', { credential: 'good:111', username: 'Someone' })), 'Kabir');
+  assert.equal((await browser().post('google', { credential: 'bad' })).code, 'WRONG_GOOGLE');
+  const kabir = data().accounts.find(({ username }) => username === 'Kabir');
+  assert.deepEqual(Object.keys(kabir ?? {}).sort(), ['_id', 'createdAt', 'googleId', 'password', 'pictureId', 'recoveryHash', 'username', 'usernameKey']);
+});
+
+accountTest('Google is joined and taken away only from the profile, and never the last way in', async ({ browser }) => {
+  const mine = browser();
+  assert.equal((await mine.post('connect-google', { credential: 'good:111' })).code, 'NOT_SIGNED_IN');
+  await signUp(mine, 'Rin');
+  const other = browser();
+  await other.post('google', { credential: 'good:222', username: 'Kabir' });
+  assert.equal((await mine.post('connect-google', { credential: 'good:222' })).code, 'GOOGLE_TAKEN');
+  assert.ok((await mine.post('connect-google', { credential: 'good:111' })).reply.ok);
+  assert.equal(nameOf(await browser().post('google', { credential: 'good:111' })), 'Rin');
+  assert.ok((await mine.post('disconnect-google')).reply.ok);
+  assert.equal((await browser().post('google', { credential: 'good:111' })).code, 'NEEDS_USERNAME');
+
+  assert.equal((await other.post('disconnect-google')).code, 'LAST_WAY');
+  const added = await other.post('password', { current: null, password: strongPassword });
+  assert.ok(added.reply.ok && added.reply.data.recoveryCode, 'the first password comes with a recovery code');
+  assert.ok((await other.post('disconnect-google')).reply.ok);
+  assert.equal(nameOf(await browser().post('sign-in', { username: 'Kabir', password: strongPassword })), 'Kabir');
+});
+
+accountTest('a new password needs the old one and signs out the other devices', async ({ browser }) => {
+  const [mine, phone] = [browser(), browser()];
+  await signUp(mine, 'Rin');
+  await phone.post('sign-in', { username: 'Rin', password: strongPassword });
+  assert.equal((await mine.post('password', { current: null, password: 'a whole new one' })).code, 'WRONG_PASSWORD');
+  assert.equal((await mine.post('password', { current: 'not the old one', password: 'a whole new one' })).code, 'WRONG_PASSWORD');
+  assert.equal((await mine.post('password', { current: strongPassword, password: 'password1' })).code, 'WEAK_PASSWORD');
+  assert.ok((await mine.post('password', { current: strongPassword, password: 'a whole new one' })).reply.ok);
+  assert.equal(nameOf(await mine.get('/api/account')), 'Rin');
+  assert.equal(nameOf(await phone.get('/api/account')), null);
+});
+
+accountTest('sign out everywhere means every device', async ({ browser, data }) => {
+  const [mine, phone] = [browser(), browser()];
+  await signUp(mine, 'Rin');
+  await phone.post('sign-in', { username: 'Rin', password: strongPassword });
+  await phone.post('sign-out-everywhere');
+  assert.equal(nameOf(await mine.get('/api/account')), null);
+  assert.equal(data().signIns.length, 0);
+});
+
+accountTest('a picture is one of the game’s characters, and nothing else', async ({ browser }) => {
+  const mine = browser();
+  await signUp(mine, 'Rin');
+  const { text } = await mine.get('/api/account/pictures');
+  const { pictures } = (JSON.parse(text) as { data: { pictures: object[] } }).data;
+  assert.equal(pictures.length, 24);
+  assert.deepEqual(Object.keys(pictures[0]!), ['characterId', 'name', 'anime', 'imageUrl']);
+  const { reply } = await mine.post('picture', { characterId: 'naruto-3' });
+  assert.ok(reply.ok);
+  assert.equal(reply.data.account?.picture?.name, 'Naruto 3');
+  for (const characterId of ['naruto-99', '__proto__', 'https://evil.example/x.png']) assert.equal((await mine.post('picture', { characterId })).code, 'UNKNOWN_PICTURE');
+  assert.equal((await mine.post('picture', { imageUrl: 'https://evil.example/x.png' })).code, 'INVALID_REQUEST');
+  assert.ok((await mine.post('picture', { characterId: null })).reply.ok);
+});
+
+accountTest('deleting needs proof, and removes everything', async ({ browser, data }) => {
+  const mine = browser();
+  await signUp(mine, 'Rin');
+  const kept = browser();
+  await kept.post('google', { credential: 'good:222', username: 'Kabir' });
+  assert.equal((await mine.post('delete', {})).code, 'INVALID_REQUEST');
+  assert.equal((await mine.post('delete', { password: 'not the password' })).code, 'WRONG_PASSWORD');
+  assert.equal((await mine.post('delete', { credential: 'good:222' })).code, 'WRONG_GOOGLE', 'someone else’s Google account');
+  assert.equal((await browser().post('delete', { password: strongPassword })).code, 'NOT_SIGNED_IN');
+  assert.equal(data().accounts.length, 2);
+  const { cookie } = mine;
+  assert.ok((await mine.post('delete', { password: strongPassword })).reply.ok);
+  assert.deepEqual(data().accounts.map(({ username }) => username), ['Kabir']);
+  assert.equal(data().signIns.length, 1);
+  const thief = browser();
+  thief.cookie = cookie;
+  assert.equal(nameOf(await thief.get('/api/account')), null);
+  assert.ok((await kept.post('delete', { credential: 'good:222' })).reply.ok);
+  assert.deepEqual(data(), { accounts: [], signIns: [] });
+  await signUp(browser(), 'Rin'); // the name is free again
+});
+
+accountTest('when Google can’t be reached, the player is told to try again', async ({ browser, logs }) => {
+  assert.equal((await browser().post('google', { credential: 'good:111' })).code, 'TRY_AGAIN');
+  assert.deepEqual(logs, []);
+}, { google: async () => Promise.reject(new GoogleUnreachableError('offline')) });

@@ -3,9 +3,13 @@
 import { createServer, type Server as HttpServer } from 'node:http';
 import type { AddressInfo, BlockList } from 'node:net';
 import { setTimeout as wait } from 'node:timers/promises';
+import { createAccountService } from './accounts/accountService.ts';
 import { SetupError } from './config/env.ts';
-import { startup, type Attribute, type Limits } from './config/game.ts';
-import { createApp } from './http/app.ts';
+import { startup, type AccountLimits, type Attribute, type Limits } from './config/game.ts';
+import type { Passwords } from './accounts/passwords.ts';
+import type { CheckGoogle } from './accounts/googleCheck.ts';
+import { createApp, type GoogleButton } from './http/app.ts';
+import type { AccountStore } from './persistence/accountStore.ts';
 import type { CharacterCatalogue } from './persistence/characterCatalogue.ts';
 import type { FlagStore } from './persistence/flagStore.ts';
 import { describeError } from './persistence/savedMatch.ts';
@@ -24,6 +28,17 @@ export type Database = {
   store: MatchStore;
   /** "This feels wrong" about a pick. Kept apart from the matches. */
   flags: FlagStore;
+  /** Used only when accounts are on. */
+  accounts: AccountStore;
+};
+
+/** Only when .env says ACCOUNTS=on. */
+export type AccountOptions = {
+  /** Null without a Google client ID. */
+  google: (GoogleButton & { check: CheckGoogle }) | null;
+  // Only tests pass these.
+  limits?: AccountLimits;
+  passwords?: Passwords;
 };
 
 type Options = {
@@ -35,6 +50,8 @@ type Options = {
   attributes?: Attribute[];
   /** The proxies whose word about a player's address counts. Null means none. */
   trustedProxies: BlockList | null;
+  /** Null or missing: off, and then nothing in the game shows that there could be any. */
+  accounts?: AccountOptions | null;
   /** One line a minute about connections, delays, saves and memory. Only npm run dev:phone asks for it. */
   hasStatusLine?: boolean;
   // Only tests pass these two.
@@ -42,15 +59,24 @@ type Options = {
   limits?: Limits;
 };
 
-export async function startServer({ host, port, database, attributes, trustedProxies, hasStatusLine = false, retryMs = startup.retryMs, limits }: Options) {
+export async function startServer({ host, port, database, attributes, trustedProxies, accounts = null, hasStatusLine = false, retryMs = startup.retryMs, limits }: Options) {
   // The port stays closed until the matches are loaded. Until then pages can't
   // connect, so they keep trying. If they could, the server would not know their
   // room, and the session_ended it sends would make them delete their session.
   const { catalogue, savedRooms } = await loadUntilReady(database, retryMs);
 
-  const httpServer = createServer(createApp({ catalogue, isDatabaseConnected: database.isConnected }));
+  const { isConnected } = database;
+  const service =
+    accounts &&
+    createAccountService({
+      ...{ store: database.accounts, catalogue, isDatabaseConnected: isConnected, checkGoogle: accounts.google?.check ?? null, limits: accounts.limits, passwords: accounts.passwords },
+      // Called only once a request arrives, and by then the rooms below exist.
+      rooms: { isAccountSeated: (id) => rooms.isAccountSeated(id), forgetAccount: (id) => rooms.forgetAccount(id) },
+    });
+  const onPage = service && accounts && { service, trustedProxies, google: accounts.google };
+  const httpServer = createServer(createApp({ catalogue, isDatabaseConnected: isConnected, accounts: onPage }));
   const saver = createMatchSaver({ store: database.store, now: Date.now, schedule: scheduleWithTimeout });
-  const { io, rooms } = createSocketServer(httpServer, { catalogue, saver, flags: database.flags, attributes, trustedProxies, limits });
+  const { io, rooms } = createSocketServer(httpServer, { catalogue, saver, flags: database.flags, accounts: service, attributes, trustedProxies, limits });
   rooms.restore(savedRooms);
   await listen(httpServer, port, host);
   const stopStatusLine = hasStatusLine ? startStatusLine({ io, saver }) : () => {};

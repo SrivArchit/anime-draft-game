@@ -150,6 +150,42 @@ export const limits = {
 
 export type Limits = Record<keyof typeof limits, Limit>;
 
+/**
+ * Accounts. Like the limits above, these count in memory only. They are loose for each
+ * address, because a hostel shares one, and wrong tries count for an account from one
+ * address, so that nobody can lock a friend out by typing wrong passwords.
+ */
+export const accountLimits = {
+  /** Every request to /api/account, right or wrong. */
+  requestsPerAddress: { max: 300, perMs: 60_000 },
+  signUpsPerAddress: { max: 20, perMs: 60 * 60_000 },
+  /** Wrong passwords and recovery codes. A right one doesn't count. */
+  wrongPerAccountAndAddress: { max: 10, perMs: 15 * 60_000 },
+  wrongPerAddress: { max: 60, perMs: 15 * 60_000 },
+  /** Much higher: only against many addresses that guess together. */
+  wrongPerAccount: { max: 200, perMs: 60 * 60_000 },
+} satisfies Record<string, Limit>;
+
+export type AccountLimits = Record<keyof typeof accountLimits, Limit>;
+
+export const accountSettings = {
+  /** How long a player stays signed in after their last visit. */
+  signInMs: 30 * 24 * 60 * 60_000,
+  /** A visit makes it longer at most once a day, so not every visit writes to the database. */
+  extendAfterMs: 24 * 60 * 60_000,
+  /**
+   * Password checks: OWASP's scrypt setting for 32 MB. One takes about half a second of one
+   * processor core, so two run at once and a few more wait. When the line is full, the answer
+   * is "Try again in a moment", so a flood of sign-ins can't slow down running matches.
+   */
+  scrypt: { N: 2 ** 15, r: 8, p: 3 },
+  passwordsAtOnce: 2,
+  passwordsWaiting: 10,
+  /** How long a request waits for the database, and a signed-in player who enters a room. */
+  databaseLimitMs: 8_000,
+  enterLimitMs: 4_000,
+};
+
 export const saving = {
   /** A save that takes longer counts as failed, so it can't block the saves after it. */
   timeLimitMs: 5_000,

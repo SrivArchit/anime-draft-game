@@ -84,6 +84,8 @@ const savedMatchFields = z.strictObject({
         seat: wholeNumber,
         status: z.enum(['active', 'forfeited']),
         tokenHash: text,
+        // PRIVATE. Null for a guest, and for everyone in matches saved before there were accounts.
+        accountId: text.nullable().default(null),
         forfeitedAt: z.date().nullable(),
         team: teamSchema.nullable().default(null),
       }),
@@ -260,6 +262,9 @@ export function describeError(error: unknown): string {
   return nameAndCode(error);
 }
 
+/** What a match shows for a player who has deleted their account. */
+export const deletedName = 'Deleted player';
+
 /** MongoDB deletes the match at this time. */
 export const findExpiry = (endedAt: number): Date => new Date(endedAt + keepForMs);
 
@@ -294,8 +299,8 @@ export function buildSavedMatch(room: Room, now: number): SavedMatch {
     players: match.players.map(({ playerId, seat, status, forfeitedAt, team }) => {
       const player = room.players[seat];
       if (player?.playerId !== playerId) throw new SavedMatchError('The room and the match disagree about a seat.');
-      const { username, tokenHash } = player;
-      return { playerId, username, seat, status, tokenHash, forfeitedAt: toDate(forfeitedAt), team };
+      const { username, tokenHash, accountId } = player;
+      return { playerId, username, seat, status, tokenHash, accountId, forfeitedAt: toDate(forfeitedAt), team };
     }),
     turn: match.turn && {
       turnId: match.turn.turnId,
@@ -500,7 +505,7 @@ export function restoreRoom(record: SavedMatch, catalogue: CharacterCatalogue): 
     version: record.version,
     hostId: record.hostId,
     settings: record.settings,
-    players: record.players.map(({ playerId, username, tokenHash, team }) => ({ playerId, username, tokenHash, graceEndsAt: null, team, wantsToSwitch: false })),
+    players: record.players.map(({ playerId, username, tokenHash, accountId, team }) => ({ playerId, username, tokenHash, accountId, graceEndsAt: null, team, wantsToSwitch: false })),
     match,
     matchNumber: record.matchNumber,
     gameId: record._id,

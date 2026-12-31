@@ -3,6 +3,9 @@ import { randomInt as cryptoRandomInt } from 'node:crypto';
 import type { Server as HttpServer } from 'node:http';
 import type { BlockList } from 'node:net';
 import { Server } from 'socket.io';
+import type { AccountService } from '../accounts/accountService.ts';
+import { readCookie } from '../accounts/cookie.ts';
+import { mayConnect } from '../accounts/ownPage.ts';
 import { attributes as configuredAttributes, limits as configuredLimits, roomTimes, type Attribute, type Limits } from '../config/game.ts';
 import type { RandomInt } from '../domain/match.ts';
 import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
@@ -22,6 +25,8 @@ type SocketServerOptions = {
   catalogue: CharacterCatalogue;
   saver: MatchSaver;
   flags: FlagStore;
+  /** Null while accounts are off. */
+  accounts?: AccountService | null;
   /** Null means that no proxy is trusted. */
   trustedProxies: BlockList | null;
   // Tests replace these. The real server uses the defaults.
@@ -54,6 +59,7 @@ export function createSocketServer(
     catalogue,
     saver,
     flags,
+    accounts = null,
     trustedProxies,
     attributes = configuredAttributes,
     now = Date.now,
@@ -73,6 +79,9 @@ export function createSocketServer(
     maxHttpBufferSize: 10_000,
     // Socket.IO would also hand out its own script for browsers. The page brings its own.
     serveClient: false,
+    // The browser sends the cookie whichever page asks, so only our own page may connect.
+    // Without accounts there is no cookie, and nothing to protect.
+    ...(accounts ? { allowRequest: (request, answer) => answer(null, mayConnect(request.headers)) } : {}),
   });
 
   const viewRoom = (room: Room) => buildState(room, attributes, now());
@@ -180,6 +189,9 @@ export function createSocketServer(
       allowNewRoom: () => newRooms.allow(address),
       allowJoin: () => joins.allow(address),
       flags,
+      accounts,
+      // Read once: a page connects again after signing in or out.
+      signInToken: accounts ? (readCookie(headers)?.token ?? null) : null,
       now,
     });
   });
@@ -189,6 +201,7 @@ export function createSocketServer(
     rooms.closeExpiredRooms();
     newRooms.removeEnded();
     joins.removeEnded();
+    accounts?.cleanUp();
   }
 
   const cleaning = setInterval(cleanUp, roomTimes.checkEveryMs);
