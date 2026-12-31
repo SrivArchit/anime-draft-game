@@ -1,0 +1,155 @@
+// Accounts against real MongoDB on Atlas: unique names and Google IDs, a recovery code that
+// works once, and a deletion that leaves nothing. Uses a new throwaway database on the same
+// cluster, never the game's own, and deletes it afterwards. Not part of npm test, because it
+// needs the network:
+//
+//   npm run test:atlas -w server
+
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import mongoose from 'mongoose';
+import { createAccountService } from '../src/accounts/accountService.ts';
+import { readMongoUri } from '../src/config/env.ts';
+import { attributes } from '../src/config/game.ts';
+import { createAccountIndexes, createMongoAccountStore, type SavedAccount } from '../src/persistence/accountStore.ts';
+import { buildCatalogue } from '../src/persistence/characterCatalogue.ts';
+import { createGameIndexes } from '../src/persistence/matchStore.ts';
+import { deletedName } from '../src/persistence/savedMatch.ts';
+
+// "a" for accounts. Atlas allows 38 letters.
+const throwaway = `anime-draft-throwaway-a${Date.now()}`;
+
+/** The database the game uses: the name in MONGODB_URI, or MongoDB's default. */
+const gameDatabase = () => new URL(readMongoUri().replace(/^mongodb(\+srv)?:/, 'http:')).pathname.slice(1) || 'test';
+
+/** Every write and the final delete go through this, so nothing can touch the game's database. */
+function assertThrowaway(): void {
+  assert.equal(mongoose.connection.name, throwaway);
+  assert.notEqual(mongoose.connection.name, gameDatabase());
+}
+
+const store = createMongoAccountStore();
+const password = { hash: 'made-up-hash', salt: 'made-up-salt', N: 1, r: 1, p: 1 } as unknown as NonNullable<SavedAccount['password']>;
+const account = (name: string, changes: Partial<SavedAccount> = {}): SavedAccount => ({
+  _id: `id-of-${name}`,
+  username: name,
+  usernameKey: name.toLowerCase(),
+  password,
+  recoveryHash: `code-of-${name}`,
+  pictureId: null,
+  createdAt: new Date(),
+  ...changes,
+});
+const collection = (name: string) => {
+  assertThrowaway();
+  return mongoose.connection.collection<{ _id: string } & Record<string, unknown>>(name);
+};
+
+before(async () => {
+  await mongoose.connect(readMongoUri(), { dbName: throwaway, serverSelectionTimeoutMS: 15_000 });
+  assertThrowaway();
+  // The same indexes as the game's database, and twice, as after every restart.
+  for (let start = 0; start < 2; start += 1) await createAccountIndexes();
+  await createGameIndexes();
+});
+
+after(async () => {
+  try {
+    if (mongoose.connection.readyState === mongoose.ConnectionStates.connected) {
+      assertThrowaway();
+      await mongoose.connection.dropDatabase();
+      const { databases } = await mongoose.connection.db!.admin().listDatabases({ nameOnly: true });
+      assert.ok(!databases.some(({ name }) => name === throwaway), 'the throwaway database is gone');
+      console.log(`Deleted the throwaway database ${throwaway}.`);
+    }
+  } finally {
+    await mongoose.disconnect();
+  }
+});
+
+test('two people who want one name at the same moment: only one gets it', async () => {
+  assertThrowaway();
+  const results = await Promise.all([1, 2, 3].map((n) => store.create(account('Rin', { _id: `rin-${n}` }))));
+  assert.deepEqual(results.sort(), ['NAME_TAKEN', 'NAME_TAKEN', 'created']);
+  // Accounts without Google never get in each other's way.
+  assert.equal(await store.create(account('Kai')), 'created');
+  const both = await Promise.all(['Sanji', 'Zoro'].map((name) => store.create(account(name, { googleId: 'google-1' }))));
+  assert.deepEqual(both.sort(), ['GOOGLE_TAKEN', 'created']);
+  assert.equal(await store.connectGoogle('id-of-Kai', 'google-1'), false);
+  assert.equal(await store.connectGoogle('id-of-Kai', 'google-2'), true);
+  assert.equal((await store.findByGoogle('google-2'))?.username, 'Kai');
+});
+
+test('a recovery code works once, also when it is used twice at the same moment', async () => {
+  assertThrowaway();
+  assert.equal(await store.create(account('Mei')), 'created');
+  const uses = await Promise.all(['a', 'b'].map((n) => store.recover('id-of-Mei', 'code-of-Mei', password, `next-${n}`)));
+  assert.deepEqual(uses.sort(), [false, true]);
+  assert.match((await store.findByKey('mei'))?.recoveryHash ?? '', /^next-[ab]$/);
+});
+
+test('the first password is set once, and Google stays while it is the only way in', async () => {
+  assertThrowaway();
+  assert.equal(await store.create(account('Robin', { password: null, recoveryHash: null, googleId: 'google-3' })), 'created');
+  assert.equal(await store.disconnectGoogle('id-of-Robin'), false);
+  const added = await Promise.all(['a', 'b'].map((n) => store.addPassword('id-of-Robin', password, `code-${n}`)));
+  assert.deepEqual(added.sort(), [false, true]);
+  assert.equal(await store.disconnectGoogle('id-of-Robin'), true);
+  assert.equal('googleId' in (await store.find('id-of-Robin'))!, false);
+  // The ID is free again.
+  assert.equal(await store.connectGoogle('id-of-Mei', 'google-3'), true);
+});
+
+test('MongoDB deletes a sign-in by itself when it ends', async () => {
+  const indexes = await collection('signIns').indexes();
+  assert.equal(indexes.find(({ key }) => 'endsAt' in key)?.expireAfterSeconds, 0);
+});
+
+/** Made up, so that nobody waits for real players. The service itself is the real one. */
+const catalogue = buildCatalogue(
+  Array.from({ length: 3 }, (_, index) => ({
+    ...{ slug: `test-${index}`, name: `Test ${index}`, title: '', anime: 'Naruto', imageUrl: 'https://example.com/a.png', ratingVersion: 1 },
+    ratings: Object.fromEntries(attributes.map(({ key }) => [key, 50])),
+  })),
+);
+
+test('an account from sign-up to deletion, with nothing readable in the database and nothing left at the end', async () => {
+  assertThrowaway();
+  const service = createAccountService({
+    ...{ store, catalogue, isDatabaseConnected: () => true, checkGoogle: null },
+    rooms: { isAccountSeated: () => false, forgetAccount: () => {} },
+  });
+  const from = '198.51.100.7';
+  const made = await service.signUp(from, { username: 'Brook', password: 'seven purple kites' });
+  assert.ok(made.ok && made.token && made.recoveryCode);
+  assert.deepEqual(await service.signUp(from, { username: 'BROOK', password: 'seven purple kites' }), { ok: false, code: 'NAME_TAKEN' });
+  const again = await service.signIn(from, { username: 'brook', password: 'seven purple kites' });
+  assert.ok(again.ok && again.token);
+  const seen = await service.read(from, again.token);
+  assert.equal(seen.ok && seen.account?.username, 'Brook');
+
+  const saved = JSON.stringify([await collection('accounts').find().toArray(), await collection('signIns').find().toArray()]);
+  for (const secret of ['seven purple kites', made.token, again.token, made.recoveryCode]) assert.ok(!saved.includes(secret), 'only hashes are saved');
+
+  const changed = await service.recover(from, { username: 'Brook', code: made.recoveryCode, password: 'nine quiet lanterns' });
+  assert.ok(changed.ok && changed.token);
+  const old = await service.read(from, again.token);
+  assert.equal(old.ok && old.account, null, 'the new password signed out the other device');
+
+  // Two saved matches: in one of them, the other player has an account too.
+  const { _id: id } = (await store.findByKey('brook'))!;
+  const player = (username: string, accountId: string | null) => ({ username, accountId, seat: 0 });
+  await collection('games').insertMany([
+    { _id: 'match-1', roomCode: 'AAAAAA', status: 'finished', players: [player('Brook', id), player('Guest', null)] },
+    { _id: 'match-2', roomCode: 'BBBBBB', status: 'finished', players: [player('Kai', 'id-of-Kai'), player('Brook', id)] },
+  ]);
+  const gone = await service.deleteAccount(from, changed.token, { password: 'nine quiet lanterns' });
+  assert.deepEqual(gone, { ok: true, account: null, token: null });
+  const names = (await collection('games').find().sort({ _id: 1 }).toArray()).map(({ players }) => (players as ReturnType<typeof player>[]).map(({ username, accountId }) => [username, accountId]));
+  assert.deepEqual(names, [
+    [[deletedName, null], ['Guest', null]],
+    [['Kai', 'id-of-Kai'], [deletedName, null]],
+  ]);
+  const left = JSON.stringify([await collection('accounts').find().toArray(), await collection('signIns').find().toArray(), await collection('games').find().toArray()]);
+  for (const text of ['Brook', 'brook', id]) assert.ok(!left.includes(text), 'something of the player is left');
+});
