@@ -1,8 +1,9 @@
 import type { Tower, TowerFight, TowerRun } from '@anime-draft/shared';
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { closePage, useAccount } from '../account/useAccount.ts';
 import { ActionButton } from '../components/ActionButton.tsx';
 import { ArrivingCard } from '../components/ArrivingCard.tsx';
+import { loadCardPictures, useWaitForPictures } from '../components/cardPictures.ts';
 import type { Character } from '../components/CharacterCard.tsx';
 import { CharacterPicture } from '../components/CharacterPicture.tsx';
 import { FightStage } from '../components/FightStage.tsx';
@@ -184,6 +185,8 @@ function Choose({ tower, run }: { tower: Tower; run: TowerRun }) {
   const [prizeKey, setPrizeKey] = useState<string | null>(null);
   const opponent = chosen === null ? null : opponents[chosen];
   const prize = attributes.find(({ key }) => key === prizeKey)?.name;
+  // A round is short, so its pictures must be there before the fight. A boss is chosen from the start.
+  useEffect(() => loadCardPictures([...(opponent ?? []), ...run.build.map(({ character }) => character)]), [chosen]);
   const isReady = opponent && (isTop || prize);
   const win = isTop ? 'Win, and the Tower is yours.' : `Win, and you get their ${prize} if it’s better than yours.`;
   const hint = isReady ? win : opponent ? 'Tap the attribute that you want as your prize.' : prize ? 'Choose an opponent.' : 'Choose an opponent, and tap the prize you want.';
@@ -220,7 +223,7 @@ function Choose({ tower, run }: { tower: Tower; run: TowerRun }) {
 /** The Clash's own stage, with both characters for 0.8 seconds and the result for 0.8 more. */
 function Fight({ tower, run, fight }: { tower: Tower; run: TowerRun; fight: TowerFight }) {
   const { endFight } = useTower();
-  const { index, isLook } = useFightClock(fight, tower.lookMs, tower.resultMs, endFight);
+  const { index, isLook } = useFightClock(fight, tower.lookMs, tower.resultMs, useWaitForPictures(fight.rounds), endFight);
   const round = fight.rounds[index]!;
   useFightSounds(round, isLook);
   const done = fight.rounds.slice(0, isLook ? index : index + 1);
@@ -306,8 +309,8 @@ function Outcome({ tower, run }: { tower: Tower; run: TowerRun }) {
           </p>
           {hasPrize && (
             <div data-prize className="m-0 mt-2 flex items-center gap-2.5 text-[14px] leading-tight font-bold tablet:text-[17px] short:mt-1 short:text-[13px]">
-              <span data-prize-face className={`size-12 shrink-0 border-2 tablet:size-16 short:size-10 ${isTaken ? 'border-highlight' : 'border-line opacity-60'}`}>
-                <CharacterPicture character={prizeRound.other} shape="face" />
+              <span data-prize-face className="size-12 shrink-0 border-2 border-highlight tablet:size-16 short:size-10">
+                <CharacterPicture character={isTaken ? prizeRound.other : prizeRound.own} shape="face" />
               </span>
               <span className="line-clamp-3">{describePrize(lastFight, attributes)}</span>
             </div>

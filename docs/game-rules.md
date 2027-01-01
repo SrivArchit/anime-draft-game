@@ -778,7 +778,7 @@ All characters stand in a list by their weighted score, the weakest first. Each 
 5. **Floor 10** has no prize. Whoever wins there has beaten the Tower.
 6. **Lost or given up:** the run is over. The page shows the floors cleared, the last fight round by round, the final build and the record.
 
-The server works out the whole fight at once and sends it in one answer. The page shows each round for 0.8 seconds and its result for 0.8 more, with Skip. After a reload it shows how the fight ended.
+The server works out the whole fight at once and sends it in one answer. The page shows each round for 0.8 seconds and its result for 0.8 more, with Skip. Before the first round it waits for that round's two pictures, but at most 1 second. After a reload it shows how the fight ended.
 
 ### Runs
 

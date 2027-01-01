@@ -37,14 +37,16 @@ export function useOpenTower(): void {
 
 /**
  * Which round of a fight the page shows: first both characters, then who got the point. The
- * server has decided the whole fight, so this is only a clock for showing it.
+ * server has decided the whole fight, so this is only a clock for showing it. It stands still
+ * while the page waits for the first pictures.
  */
-export function useFightClock(fight: TowerFight, lookMs: number, resultMs: number, onEnd: () => void) {
+export function useFightClock(fight: TowerFight, lookMs: number, resultMs: number, isWaiting: boolean, onEnd: () => void) {
   const [beat, setBeat] = useState(0);
   const isLook = beat % 2 === 0;
   useEffect(() => {
+    if (isWaiting) return;
     const timer = setTimeout(() => (beat + 1 === fight.rounds.length * 2 ? onEnd() : setBeat(beat + 1)), isLook ? lookMs : resultMs);
     return () => clearTimeout(timer);
-  }, [beat]);
+  }, [beat, isWaiting]);
   return { index: Math.floor(beat / 2), isLook };
 }
