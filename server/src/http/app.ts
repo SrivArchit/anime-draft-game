@@ -21,15 +21,19 @@ import type { CharacterCatalogue } from '../persistence/characterCatalogue.ts';
 import { findAddress } from '../sockets/clientAddress.ts';
 import { addressLimitMessage } from '../sockets/outgoing.ts';
 import type { AddressLimiter } from '../sockets/rateLimiter.ts';
+import type { TowerService } from '../tower/towerService.ts';
 import { createAccountRouter } from './accounts.ts';
 import { createDailyRouter } from './daily.ts';
 import { createPageRouter } from './page.ts';
+import { createTowerRouter } from './tower.ts';
 
 type AppOptions = {
   catalogue: CharacterCatalogue;
   isDatabaseConnected: () => boolean;
   /** Null while accounts are off. Then nothing here says that there could be any. */
   accounts?: AccountsOnPage | null;
+  /** The Tower is there with and without accounts. Only tests leave it out. */
+  tower?: { service: TowerService; trustedProxies: BlockList | null } | null;
   /** The folder with the built page. Without one, or while it is empty, the server has only /api. */
   pageFolder?: string | null;
   /** The site's own address, for the picture of a shared link. */
@@ -54,7 +58,7 @@ export type GoogleButton = { clientId: string; addresses: string[] };
 /** More than the landing page or the lobby shows at once, so that they have others to change to. */
 const showcaseSize = 12;
 
-export function createApp({ catalogue, isDatabaseConnected, accounts = null, pageFolder = null, siteAddress = null, requests = null, randomInt = cryptoRandomInt }: AppOptions) {
+export function createApp({ catalogue, isDatabaseConnected, accounts = null, tower = null, pageFolder = null, siteAddress = null, requests = null, randomInt = cryptoRandomInt }: AppOptions) {
   const app = express();
   app.disable('x-powered-by');
 
@@ -146,6 +150,7 @@ export function createApp({ catalogue, isDatabaseConnected, accounts = null, pag
     app.use('/api/account', createAccountRouter({ accounts: service, trustedProxies }));
     app.use('/api/daily', createDailyRouter({ daily, trustedProxies }));
   }
+  if (tower) app.use('/api/tower', createTowerRouter({ tower: tower.service, trustedProxies: tower.trustedProxies }));
 
   app.use('/api', (_request, response) => {
     response.status(404).json({ error: { code: 'NOT_FOUND', message: 'There is no such endpoint.' } });

@@ -172,7 +172,7 @@ test('nobody gets XP twice when an update comes just after the results', timeLim
   writeAccounts(folder, {
     accounts: names.map((username) => ({ _id: `id-${username}`, username, usernameKey: username.toLowerCase(), password: null, recoveryHash: null, pictureId: null, createdAt: time })),
     signIns: names.map((username, index) => ({ _id: hashToken(tokens[index] ?? ''), accountId: `id-${username}`, startedAt: time, endsAt: new Date(time.getTime() + 60 * 60_000) })),
-    ...{ xpEvents: [], dailies: [], questionStats: [] },
+    ...{ xpEvents: [], dailies: [], questionStats: [], towerRuns: [] },
   });
   // The old server gives the XP, but the match still says that it is due when the new one loads it.
   const old = await start(0, { ...on, hasAccounts: true, settleDelayMs: 60_000 });

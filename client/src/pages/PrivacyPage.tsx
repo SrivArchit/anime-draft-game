@@ -25,14 +25,15 @@ export function PrivacyPage() {
 
           <Part title="When you play">
             <li>Each match is saved with your name in it, your picks, your vote and the result, so that it can go on after the server restarts. It is deleted 30 days after it ends.</li>
+            <li>A climb in the Tower is saved without your name, so that you can go on after a reload. It is deleted {isOn ? '1 day after a guest’s last move, or 7 days after the last move of a player with an account' : '1 day after your last move'}.</li>
             <li>If you say “This feels wrong” about a pick, that is kept to improve the game, without your name.</li>
             <li>To stop abuse, the server counts requests for each network address (IP). It does so only in its memory, and never saves or logs an address.</li>
-            <li>Your browser remembers your seat until you close the tab, and your sound and emoji settings until you clear them.</li>
+            <li>Your browser remembers your seat until you close the tab, and your sound and emoji settings until you clear them. As a guest in the Tower, it also keeps a random key to your climb and your best floor.</li>
           </Part>
 
           {isOn && (
             <Part title="If you make an account">
-              <li>Until you delete the account, the game keeps your username, picture and title, your XP, titles, matches and wins, and the day you signed up.</li>
+              <li>Until you delete the account, the game keeps your username, picture and title, your XP, titles, matches, wins and record in the Tower, and the day you signed up.</li>
               <li>Your password and recovery code are saved only in a scrambled form (a hash). The game can check them, but nobody can read them.</li>
               {googleClientId && <li>If you use Google, the game keeps only an ID from it. Google also sends your name, email address and photo when you sign in, but the game doesn’t save them.</li>}
               <li>For 30 days it keeps which matches gave you XP, and your daily questions with your answers, so that nothing counts twice. After that only totals are left, which don’t say who answered.</li>
@@ -49,7 +50,7 @@ export function PrivacyPage() {
 
           {isOn && (
             <Part title="Delete your account">
-              <li>Sign in, open your profile and choose “Delete my account”. It removes your account, your XP and your daily questions at once, and signs you out everywhere.</li>
+              <li>Sign in, open your profile and choose “Delete my account”. It removes your account, your XP, your daily questions and your climb in the Tower at once, and signs you out everywhere.</li>
               <li>Your old matches then say “Deleted player”. A random number that stood for your account can stay in other players’ XP records for up to 30 days, but it leads to nobody.</li>
             </Part>
           )}

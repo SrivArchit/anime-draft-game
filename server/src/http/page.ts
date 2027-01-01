@@ -11,7 +11,7 @@ import { extname, join, relative } from 'node:path';
 import { isThisComputer } from '../accounts/ownPage.ts';
 
 /** The page's own addresses. They all get index.html, and its code then shows the right page. */
-const pages = [/^\/$/, /^\/room\/[A-Za-z0-9]{6}\/?$/, /^\/(profile|daily|privacy)$/];
+const pages = [/^\/$/, /^\/room\/[A-Za-z0-9]{6}\/?$/, /^\/(profile|daily|tower|privacy)$/];
 
 const yearInSeconds = 365 * 24 * 60 * 60;
 const google = 'https://accounts.google.com/gsi';

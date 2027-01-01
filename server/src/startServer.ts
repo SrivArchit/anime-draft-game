@@ -5,7 +5,7 @@ import type { AddressInfo, BlockList } from 'node:net';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createAccountService, type AccountService } from './accounts/accountService.ts';
 import { SetupError } from './config/env.ts';
-import { limits as configuredLimits, startup, type AccountLimits, type Attribute, type Limits } from './config/game.ts';
+import { attributes as equalAttributes, limits as configuredLimits, startup, towerSettings, type AccountLimits, type Attribute, type Limits } from './config/game.ts';
 import { createHandover, type Handover, type HandoverTimes } from './handover.ts';
 import { createDailyService } from './daily/dailyService.ts';
 import type { Passwords } from './accounts/passwords.ts';
@@ -17,6 +17,7 @@ import type { DailyStore } from './persistence/dailyStore.ts';
 import type { HolderStore } from './persistence/holderStore.ts';
 import type { FlagStore } from './persistence/flagStore.ts';
 import { describeError, type SavedMatch } from './persistence/savedMatch.ts';
+import type { TowerStore } from './persistence/towerStore.ts';
 import type { XpStore } from './persistence/xpStore.ts';
 import { loadRooms } from './rooms/loadRooms.ts';
 import { createMatchSaver, type MatchStore } from './rooms/matchSaver.ts';
@@ -24,6 +25,7 @@ import type { Room } from './rooms/room.ts';
 import { createAddressLimiter } from './sockets/rateLimiter.ts';
 import { createSocketServer, scheduleWithTimeout } from './sockets/socketServer.ts';
 import { startStatusLine } from './statusLine.ts';
+import { createTowerService } from './tower/towerService.ts';
 import { addBadges, loadDueMatches } from './xp/loadXp.ts';
 import { createXpService } from './xp/xpService.ts';
 
@@ -36,6 +38,8 @@ export type Database = {
   store: MatchStore;
   /** "This feels wrong" about a pick. Kept apart from the matches. */
   flags: FlagStore;
+  /** One run for each player, guests too. */
+  tower: TowerStore;
   /** These three are used only when accounts are on. */
   accounts: AccountStore;
   xp: XpStore;
@@ -117,9 +121,16 @@ export async function startServer({ host, port, database, attributes, trustedPro
       ...{ store: database.daily, accounts: service, catalogue, isDatabaseConnected: isConnected, schedule: scheduleWithTimeout },
       updateBadge: (id, badge) => rooms.updateBadge(id, badge),
     });
+  // Unlike the two above, it goes on while the next server has the rooms: each move is one step
+  // in the database, whichever server makes it, and it never touches a match.
+  const tower = createTowerService({
+    ...{ store: database.tower, accounts: service, catalogue, attributes: attributes ?? equalAttributes, isDatabaseConnected: database.isConnected, schedule: scheduleWithTimeout },
+    updateBadge: (id, badge) => void (ending === null && rooms.updateBadge(id, badge)),
+    limits: { requestsPerAddress: towerSettings.requestsPerAddress, runsPerAddress: limits.matchesPerAddress },
+  });
   const onPage = service && daily && accounts && { service, daily, trustedProxies, google: accounts.google };
   const limiter = createAddressLimiter(limits.requestsPerAddress, Date.now);
-  const httpServer = createServer(createApp({ catalogue, isDatabaseConnected: database.isConnected, accounts: onPage, pageFolder, siteAddress, requests: { limiter, trustedProxies } }));
+  const httpServer = createServer(createApp({ catalogue, isDatabaseConnected: database.isConnected, accounts: onPage, tower: { service: tower, trustedProxies }, pageFolder, siteAddress, requests: { limiter, trustedProxies } }));
   const saver = createMatchSaver({ store: handover ? handover.guard(database.store) : database.store, now: Date.now, schedule: scheduleWithTimeout });
   const { io, rooms, stopPlaying } = createSocketServer(httpServer, { catalogue, saver, flags: database.flags, accounts: service, xp, attributes, trustedProxies, requests: limiter, limits });
   rooms.restore(savedRooms);

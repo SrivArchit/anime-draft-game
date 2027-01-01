@@ -18,7 +18,7 @@ import type { AccountStore } from '../../src/persistence/accountStore.ts';
 import type { XpStore } from '../../src/persistence/xpStore.ts';
 import { deletedName } from '../../src/persistence/savedMatch.ts';
 import { makeFileDatabase, readMatches } from '../restart/fileDatabase.ts';
-import { readAccounts } from '../restart/fileAccounts.ts';
+import { changeRuns, readAccounts } from '../restart/fileAccounts.ts';
 import type { Reply } from '../sockets/socketTest.ts';
 
 export const strongPassword = 'seven purple kites';
@@ -40,6 +40,7 @@ export type AccountWorld = {
   /** `address` is the page's own, as in the address bar. */
   browser: (address?: string) => Browser;
   data: () => ReturnType<typeof readAccounts>;
+  changeRuns: (change: Parameters<typeof changeRuns>[1]) => void;
   matches: () => ReturnType<typeof readMatches>;
   /** What the next uses of these stores do instead. */
   store: AccountStore;
@@ -49,7 +50,7 @@ export type AccountWorld = {
   restart: () => Promise<void>;
 };
 
-type Options = { accounts?: boolean; limits?: Partial<AccountLimits>; passwords?: Passwords; google?: CheckGoogle; trustedProxy?: string; /** For a test that plays faster than people do. */ isQuick?: boolean };
+type Options = { accounts?: boolean; limits?: Partial<AccountLimits>; passwords?: Passwords; google?: CheckGoogle; trustedProxy?: string; /** For a test that plays faster than people do. */ isQuick?: boolean; /** The Tower needs 55. */ characterCount?: number };
 
 /** The real rules with a weaker setting, so that a test takes milliseconds. passwords.test.ts tests the real one. */
 export const quickPasswords = () => createPasswords({ ...accountSettings, scrypt: { N: 2 ** 10, r: 8, p: 1 }, passwordsWaiting: 200 });
@@ -64,7 +65,7 @@ export function accountTest(name: string, run: (world: AccountWorld) => Promise<
       t.mock.method(console, kind, (...parts: unknown[]) => void logs.push(parts.map(String).join(' ')));
     }
     const folder = mkdtempSync(join(tmpdir(), 'anime-draft-accounts-'));
-    const files = makeFileDatabase(folder);
+    const files = makeFileDatabase(folder, { characterCount: options.characterCount });
     const store = { ...files.accounts };
     const xpStore = { ...files.xp };
     const state = { isConnected: true };
@@ -158,6 +159,7 @@ export function accountTest(name: string, run: (world: AccountWorld) => Promise<
       await run({
         ...{ port, browser, store, xpStore, logs, database: state },
         data: () => readAccounts(folder),
+        changeRuns: (change) => changeRuns(folder, change),
         matches: () => readMatches(folder),
         restart: async () => {
           await server.shutDown();
@@ -183,6 +185,7 @@ function checkNothingPrivate({ answers, players, logs, secrets, codes, data: { a
   const names = [
     ...['usernameKey', 'googleId', 'recoveryHash', 'accountId', 'pictureId', 'salt', 'hash', 'ratings', 'isHidden', 'endsAt'],
     ...['titleCounts', 'opponentIds', 'xpDue', 'isXpDue', 'xpNews', 'broke', 'day', 'expiresAt', 'badge'],
+    ...['drawn', 'weight', 'paidDay', 'paidFloor'],
     ...['answerId', 'kind', 'openedAt', 'closedAt', 'questionStats'],
   ];
   const texts = [...answers, ...players.flatMap(({ messages }) => messages.map((message) => JSON.stringify(message)))];

@@ -8,11 +8,13 @@ import type { AccountStore, SavedAccount, SavedSignIn } from '../../src/persiste
 import type { SavedDaily } from '../../src/daily/daily.ts';
 import type { QuestionStats } from '../../src/daily/stats.ts';
 import type { DailyStore, SavedStats } from '../../src/persistence/dailyStore.ts';
+import type { TowerStore } from '../../src/persistence/towerStore.ts';
 import type { XpStore } from '../../src/persistence/xpStore.ts';
+import { accountKey, progressWithTower, type SavedRun } from '../../src/tower/tower.ts';
 import { progressOf, type XpEvent } from '../../src/xp/awards.ts';
 
-export type AccountData = { accounts: SavedAccount[]; signIns: SavedSignIn[]; xpEvents: XpEvent[]; dailies: SavedDaily[]; questionStats: SavedStats[] };
-const nothing = (): AccountData => ({ accounts: [], signIns: [], xpEvents: [], dailies: [], questionStats: [] });
+export type AccountData = { accounts: SavedAccount[]; signIns: SavedSignIn[]; xpEvents: XpEvent[]; dailies: SavedDaily[]; questionStats: SavedStats[]; towerRuns: SavedRun[] };
+const nothing = (): AccountData => ({ accounts: [], signIns: [], xpEvents: [], dailies: [], questionStats: [], towerRuns: [] });
 
 /** `removeFromGames` does what the real store does in the games collection. */
 export function makeAccountStore(read: () => AccountData, write: (data: AccountData) => void, removeFromGames: (accountId: string) => void): AccountStore {
@@ -71,9 +73,10 @@ export function makeAccountStore(read: () => AccountData, write: (data: AccountD
     },
     async remove(id) {
       removeFromGames(id);
-      const { accounts, signIns, xpEvents, dailies, questionStats } = read();
+      const { accounts, signIns, xpEvents, dailies, questionStats, towerRuns } = read();
       write({
         questionStats,
+        towerRuns: towerRuns.filter(({ _id }) => _id !== accountKey(id)),
         dailies: dailies.filter(({ accountId }) => accountId !== id),
         accounts: accounts.filter(({ _id }) => _id !== id),
         signIns: signIns.filter(({ accountId }) => accountId !== id),
@@ -153,6 +156,28 @@ export function makeDailyStore(read: () => AccountData, write: (data: AccountDat
   };
 }
 
+/** As above: no await inside, so each is one step. Guests need no account. */
+export function makeTowerStore(read: () => AccountData, write: (data: AccountData) => void): TowerStore {
+  return {
+    find: async (key) => structuredClone(read().towerRuns.find(({ _id }) => _id === key) ?? null),
+    async change({ key, accountId }, decide) {
+      const data = read();
+      const account = data.accounts.find(({ _id }) => _id === accountId) ?? null;
+      if (accountId !== null && !account) return null;
+      const run = data.towerRuns.find(({ _id }) => _id === key) ?? null;
+      const next = decide(structuredClone(run), account && progressWithTower(structuredClone(account)));
+      if (!next) return structuredClone({ run, account });
+      const changed = account && { ...account, ...structuredClone(next.progress) };
+      write({
+        ...data,
+        accounts: data.accounts.map((other) => (other === account ? changed! : other)),
+        towerRuns: [...data.towerRuns.filter((other) => other !== run), structuredClone(next.run)],
+      });
+      return structuredClone({ run: next.run, account: changed });
+    },
+  };
+}
+
 /** In memory, and what is in it, to look at. */
 export function makeMemoryAccounts(removeFromGames: (accountId: string) => void = () => {}) {
   let data = nothing();
@@ -160,14 +185,14 @@ export function makeMemoryAccounts(removeFromGames: (accountId: string) => void 
   const read = () => data;
   const settled: string[] = [];
   const xp = makeXpStore(read, write, { findDue: async () => [], settle: async (gameId) => void settled.push(gameId) });
-  return { store: makeAccountStore(read, write, removeFromGames), xp, daily: makeDailyStore(read, write), read, settled };
+  return { store: makeAccountStore(read, write, removeFromGames), xp, daily: makeDailyStore(read, write), tower: makeTowerStore(read, write), read, settled };
 }
 
 const fileOf = (folder: string) => join(folder, 'accounts.data');
 
 /** What is in the file, also from another process. */
 export const readAccounts = (folder: string): AccountData =>
-  existsSync(fileOf(folder)) ? (deserialize(readFileSync(fileOf(folder))) as AccountData) : nothing();
+  existsSync(fileOf(folder)) ? { ...nothing(), ...(deserialize(readFileSync(fileOf(folder))) as AccountData) } : nothing();
 
 export function writeAccounts(folder: string, data: AccountData): void {
   mkdirSync(folder, { recursive: true });
@@ -190,9 +215,15 @@ export function changeDailies(folder: string, change: (daily: SavedDaily) => Sav
   writeAccounts(folder, { ...data, dailies: data.dailies.map(change) });
 }
 
+/** For a test that wants to win or lose a fight, or that can't wait a day. */
+export function changeRuns(folder: string, change: (run: SavedRun) => SavedRun): void {
+  const data = readAccounts(folder);
+  writeAccounts(folder, { ...data, towerRuns: data.towerRuns.map(change) });
+}
+
 /** Survives when the server process is killed. */
-export function makeFileAccounts(folder: string, removeFromGames: (accountId: string) => void, games: Pick<XpStore, 'findDue' | 'settle'>): { accounts: AccountStore; xp: XpStore; daily: DailyStore } {
+export function makeFileAccounts(folder: string, removeFromGames: (accountId: string) => void, games: Pick<XpStore, 'findDue' | 'settle'>): { accounts: AccountStore; xp: XpStore; daily: DailyStore; tower: TowerStore } {
   const write = (data: AccountData) => writeAccounts(folder, data);
   const read = () => readAccounts(folder);
-  return { accounts: makeAccountStore(read, write, removeFromGames), xp: makeXpStore(read, write, games), daily: makeDailyStore(read, write) };
+  return { accounts: makeAccountStore(read, write, removeFromGames), xp: makeXpStore(read, write, games), daily: makeDailyStore(read, write), tower: makeTowerStore(read, write) };
 }

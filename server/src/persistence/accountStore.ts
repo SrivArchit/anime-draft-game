@@ -6,9 +6,11 @@
 import type { TitleKey } from '@anime-draft/shared';
 import mongoose from 'mongoose';
 import type { SavedPassword } from '../accounts/passwords.ts';
+import type { TowerRecord } from '../tower/tower.ts';
 import type { Progress } from '../xp/awards.ts';
 import { removeDailies } from './dailyStore.ts';
 import { deletedName, type SavedMatch } from './savedMatch.ts';
+import { removeRun } from './towerStore.ts';
 import { removeXpEvents } from './xpStore.ts';
 
 /** With its XP, titles and record, which are missing until its first finished match. */
@@ -28,6 +30,8 @@ export type SavedAccount = Partial<Progress> & {
   pictureId: string | null;
   /** The title that shows by the name. Null or missing: none. */
   title?: TitleKey | null;
+  /** Missing until the first run in the Tower. */
+  tower?: TowerRecord;
   createdAt: Date;
 };
 
@@ -65,7 +69,7 @@ export type AccountStore = {
   connectGoogle: (accountId: string, passwordHash: string, googleId: string) => Promise<ConnectResult>;
   /** False if there is no password, because then Google is the only way in. */
   disconnectGoogle: (accountId: string) => Promise<boolean>;
-  /** The account, its sign-ins, its XP, its daily questions, and its name in saved matches. */
+  /** The account, its sign-ins, its XP, its daily questions, its run in the Tower, and its name in saved matches. */
   remove: (accountId: string) => Promise<void>;
 
   findSignIn: (tokenHash: string) => Promise<SavedSignIn | null>;
@@ -156,11 +160,13 @@ export function createMongoAccountStore(): AccountStore {
       await findGames().updateMany({ 'players.accountId': accountId }, { $set: changes }, { arrayFilters: [{ 'owner.accountId': accountId }] });
       await removeXpEvents(accountId);
       await removeDailies(accountId);
+      await removeRun(accountId);
       await findAccounts().deleteOne({ _id: accountId });
       await findSignIns().deleteMany({ accountId });
-      // Again, in case a match was giving it XP, or another tab got its questions, in this very moment.
+      // Again, in case a match was giving it XP, or another tab got its questions or started a run, in this very moment.
       await removeXpEvents(accountId);
       await removeDailies(accountId);
+      await removeRun(accountId);
     },
 
     findSignIn: (tokenHash) => findSignIns().findOne({ _id: tokenHash }),

@@ -188,7 +188,7 @@ accountTest('deleting needs proof, and removes everything', async ({ browser, da
   thief.cookie = cookie;
   assert.equal(nameOf(await thief.get('/api/account')), null);
   assert.ok((await kept.post('delete', { credential: 'good:222' })).reply.ok);
-  assert.deepEqual(data(), { accounts: [], signIns: [], xpEvents: [], dailies: [], questionStats: [] });
+  assert.deepEqual(data(), { accounts: [], signIns: [], xpEvents: [], dailies: [], questionStats: [], towerRuns: [] });
   await signUp(browser(), 'Rin'); // the name is free again
 });
 

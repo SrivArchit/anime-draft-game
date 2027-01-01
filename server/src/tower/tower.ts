@@ -8,7 +8,7 @@
 import type { StartFight, TitleKey, Tower, TowerRun } from '@anime-draft/shared';
 import { towerSettings } from '../config/game.ts';
 import type { RandomInt } from '../domain/match.ts';
-import { countFeats, type Progress } from '../xp/awards.ts';
+import { countFeats, progressOf, type Progress } from '../xp/awards.ts';
 import { describeLevel } from '../xp/levels.ts';
 import { isKnownTitle } from '../xp/news.ts';
 import type { DrawnRun, TowerCharacter } from './draw.ts';
@@ -30,9 +30,14 @@ export type RunState = {
   newTitles: TitleKey[];
 };
 
+/** Whose run it is. `accountId` is null for a guest, whose key has the hash of their token. */
+export type RunOwner = { key: string; accountId: string | null };
+export const accountKey = (accountId: string): string => `account:${accountId}`;
+export const guestKey = (tokenHash: string): string => `guest:${tokenHash}`;
+
 /** PRIVATE. One player has one, so a new run takes the place of the old one. */
 export type SavedRun = {
-  /** Whose it is: an account, or the hash of a guest's token. */
+  /** The key of its owner. */
   _id: string;
   runId: string;
   /** Counts the moves. */
@@ -58,6 +63,9 @@ export type TowerRecord = {
 export type TowerProgress = Progress & { tower: TowerRecord };
 
 export const noRecord: TowerRecord = { bestFloor: 0, runs: 0, paidDay: null, paidFloor: 0 };
+
+/** Reads an account's own. */
+export const progressWithTower = ({ tower = noRecord, ...account }: Partial<TowerProgress>): TowerProgress => ({ ...progressOf(account), tower });
 
 export function makeRun({ ownerKey, runId, day, drawn }: { ownerKey: string; runId: string; day: string; drawn: DrawnRun }, expiresAt: Date): SavedRun {
   const state: RunState = { phase: 'draft', build: [], floor: 1, floorsCleared: 0, lastFight: null, end: null, xp: 0, newTitles: [] };

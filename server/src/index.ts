@@ -11,6 +11,7 @@ import { createDailyIndexes, createMongoDailyStore } from './persistence/dailySt
 import { createFlagIndexes, createMongoFlagStore } from './persistence/flagStore.ts';
 import { createMongoHolderStore } from './persistence/holderStore.ts';
 import { createGameIndexes, createMongoMatchStore } from './persistence/matchStore.ts';
+import { createMongoTowerStore, createTowerIndexes } from './persistence/towerStore.ts';
 import { createMongoXpStore, createXpIndexes } from './persistence/xpStore.ts';
 import { startServer, type Database } from './startServer.ts';
 
@@ -55,6 +56,7 @@ async function start() {
       await connectDatabase(mongoUri);
       await createGameIndexes();
       await createFlagIndexes();
+      await createTowerIndexes();
       if (hasAccounts) {
         await createAccountIndexes();
         await createXpIndexes();
@@ -66,6 +68,7 @@ async function start() {
     loadCatalogue,
     store: createMongoMatchStore(),
     flags: createMongoFlagStore(),
+    tower: createMongoTowerStore(),
     accounts: createMongoAccountStore(),
     xp: createMongoXpStore(),
     daily: createMongoDailyStore(),

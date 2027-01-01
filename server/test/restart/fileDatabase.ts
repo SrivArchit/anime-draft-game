@@ -25,24 +25,27 @@ export type Faults = {
   handover?: HandoverTimes;
   /** Accounts that a test wrote into the folder itself. */
   hasAccounts?: boolean;
+  /** More characters than the 24 below. A run in the Tower needs 55. */
+  characterCount?: number;
   /** Saying that everyone in a match has their XP takes this long. */
   settleDelayMs?: number;
 };
 
 // Written out, because importing buildCatalogue would load Mongoose in every test process.
-export const catalogue: CharacterCatalogue = {
-  categories: [{ key: 'naruto', name: 'Naruto', characterCount: 24 }],
-  characters: Array.from({ length: 24 }, (_, index) => ({
+export const makeCatalogue = (characterCount: number): CharacterCatalogue => ({
+  categories: [{ key: 'naruto', name: 'Naruto', characterCount }],
+  characters: Array.from({ length: characterCount }, (_, index) => ({
     slug: `naruto-${index}`,
     name: `Naruto ${index}`,
     title: 'The Tester',
     anime: 'Naruto',
     categoryKey: 'naruto',
     imageUrl: 'https://example.com/a.png',
-    ratings: Object.fromEntries(attributes.map(({ key }, column) => [key, 30 + index * 2 + column])),
+    ratings: Object.fromEntries(attributes.map(({ key }, column) => [key, 30 + ((index * 2) % 48) + column])),
     ratingVersion: 1,
   })),
-};
+});
+export const catalogue = makeCatalogue(24);
 
 const readMatch = (file: string) => deserialize(readFileSync(file)) as SavedMatch;
 
@@ -96,7 +99,7 @@ export function makeFileDatabase(folder: string, faults: Faults = {}): Database 
     disconnect: async () => {},
     isConnected: () => true,
     holder: makeFileHolder(folder, faults.handover),
-    loadCatalogue: async () => catalogue,
+    loadCatalogue: async () => (faults.characterCount ? makeCatalogue(faults.characterCount) : catalogue),
     store: {
       async load(finishedAfter) {
         await wait(loadDelayMs);

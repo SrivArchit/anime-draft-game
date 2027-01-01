@@ -8,7 +8,7 @@
     "dev:phone": "node --env-file=phone.env src/index.ts",
     "start": "node src/index.ts",
     "test": "node --test \"test/**/*.test.ts\"",
-    "test:atlas": "node --test test-atlas/changeIds.atlas.ts test-atlas/rematchGames.atlas.ts test-atlas/accounts.atlas.ts test-atlas/holder.atlas.ts",
+    "test:atlas": "node --test test-atlas/changeIds.atlas.ts test-atlas/rematchGames.atlas.ts test-atlas/accounts.atlas.ts test-atlas/holder.atlas.ts test-atlas/tower.atlas.ts",
     "typecheck": "tsc -p ."
   },
   "dependencies": {
