@@ -277,6 +277,9 @@ async function connectGoogle(page: Page, password = strongPassword): Promise<voi
 test('Google asks for a username the first time, and is joined and taken away in the profile', limit, async () => {
   const page = await openWithGoogle('good:sanji');
   await button(page, 'Sign in').click();
+  await button(page, 'Continue with Google').waitFor();
+  // Google's frame is light. With our page's dark scheme, the browser paints a white box behind it.
+  assert.equal(await inWindow(page).locator('[data-google]').evaluate((holder) => getComputedStyle(holder).colorScheme), 'light');
   await press(page, 'Continue with Google');
   await heading(page, 'Choose a username').waitFor();
   await press(page, 'Close');

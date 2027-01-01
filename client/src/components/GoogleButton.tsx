@@ -28,7 +28,8 @@ export function GoogleButton({ onCredential }: { onCredential: (credential: stri
   return (
     <div className="min-h-11">
       {hasFailed && <p className="text-[15px] text-text-2">Google’s button didn’t load. Check your connection, then open this again.</p>}
-      <div ref={holder} data-google className="flex justify-center" />
+      {/* Google's frame is light. Inside our dark page, the browser would paint a white background behind it. */}
+      <div ref={holder} data-google className="flex justify-center scheme-light" />
     </div>
   );
 }
