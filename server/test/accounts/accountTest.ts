@@ -200,11 +200,12 @@ function checkNothingPrivate({ answers, players, logs, secrets, codes, data: { a
 }
 
 /** What an account that hasn't finished a match yet shows on its profile. */
-export const nothingYet: Pick<Account, 'level' | 'title' | 'titles' | 'record'> = {
+export const nothingYet: Pick<Account, 'level' | 'title' | 'titles' | 'record' | 'tower'> = {
   level: { level: 1, rank: 'rookie', xp: 0, from: 0, to: 50 },
   title: null,
   titles: [],
   record: (['normal', 'team-duel', 'mega-draft', 'bid-war'] as const).map((mode) => ({ mode, matches: 0, wins: 0 })),
+  tower: { bestFloor: 0, runs: 0 },
 };
 
 /** Makes an account and stays signed in. */

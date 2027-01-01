@@ -15,6 +15,7 @@ const rin: Account = {
   title: null,
   titles: [],
   record: [{ mode: 'normal', matches: 1, wins: 0 }],
+  tower: { bestFloor: 0, runs: 0 },
 };
 /** What the server calls its ranks and titles. */
 const named: Pick<NonNullable<PublicConfig['accounts']>, 'ranks' | 'titles' | 'daily'> = {

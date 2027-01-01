@@ -34,6 +34,9 @@ export function HowToPlay() {
             </li>
           ))}
         </ol>
+        <p className="mt-4 leading-snug text-text-2">
+          Nobody online? “Climb the Tower” is for you alone: build a fighter from random cards, and see how many floors you can clear.
+        </p>
         <div className="mt-6 grid">
           <ActionButton type="button" onClick={close}>
             Got it

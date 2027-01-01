@@ -58,7 +58,8 @@ accountTest('a climb from the first card to Final Boss on the profile, also over
   }
   const { reply } = await browser.get('/api/account');
   assert.ok(reply.ok);
-  assert.deepEqual([reply.data.account?.level.xp, reply.data.account?.titles], [70, ['final-boss']]);
+  const { level, titles, tower } = reply.data.account!;
+  assert.deepEqual([level.xp, titles, tower], [70, ['final-boss'], { bestFloor: 10, runs: 1 }]);
   assert.equal((await browser.post('title', { title: 'final-boss' })).status, 200);
 
   assert.equal((await browser.post('delete', { password: strongPassword })).status, 200);

@@ -107,6 +107,8 @@ export const accountSchema = z.strictObject({
   titles: z.array(titleKeySchema),
   /** Every finished match, also against guests, for each mode in the lobby's order. */
   record: z.array(z.strictObject({ mode: modeKeySchema, matches: z.number().int().min(0), wins: z.number().int().min(0) })),
+  /** Floors cleared in the best climb of the Tower, and how many climbs there were. */
+  tower: z.strictObject({ bestFloor: z.number().int().min(0), runs: z.number().int().min(0) }),
 });
 
 const failedAccountReplySchema = z.strictObject({

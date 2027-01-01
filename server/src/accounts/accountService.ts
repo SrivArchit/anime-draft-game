@@ -13,7 +13,7 @@ import { hashToken, makeToken, tokenMatches } from '../rooms/identity.ts';
 import type { Badge } from '../rooms/room.ts';
 import { createAddressLimiter } from '../sockets/rateLimiter.ts';
 import { modes } from '../domain/modes/index.ts';
-import { progressOf } from '../xp/awards.ts';
+import { progressWithTower } from '../tower/tower.ts';
 import { describeLevel } from '../xp/levels.ts';
 import { badgeOf, isKnownTitle } from '../xp/news.ts';
 import { GoogleUnreachableError, type CheckGoogle } from './googleCheck.ts';
@@ -146,7 +146,7 @@ export function createAccountService(options: AccountServiceOptions) {
   /** Copies the fields that the player may see. Never send the account itself. */
   function view(account: SavedAccount): Account {
     const { username, pictureId, password, googleId } = account;
-    const { xp, titles, record } = progressOf(account);
+    const { xp, titles, record, tower } = progressWithTower(account);
     const character = catalogue.characters.find(({ slug, isHidden }) => slug === pictureId && !isHidden);
     const picture = character ? { characterId: character.slug, name: character.name, anime: character.anime, imageUrl: character.imageUrl } : null;
     return {
@@ -155,6 +155,7 @@ export function createAccountService(options: AccountServiceOptions) {
       title: badgeOf(account).title,
       titles: titles.filter(isKnownTitle),
       record: modes.map(({ key }) => ({ mode: key, matches: record[key]?.matches ?? 0, wins: record[key]?.wins ?? 0 })),
+      tower: { bestFloor: tower.bestFloor, runs: tower.runs },
     };
   }
 

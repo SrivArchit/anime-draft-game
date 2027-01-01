@@ -24,13 +24,13 @@ export function LevelPart({ level }: { level: Account['level'] }) {
         <LevelBar level={level} />
       </div>
       <p className="text-[14px] leading-snug text-text-2">
-        {inWords(level.to - level.xp)} more XP to level {level.level + 1}. Play signed-in opponents or the daily questions.
+        {inWords(level.to - level.xp)} more XP to level {level.level + 1}. Play signed-in opponents, the daily questions or the Tower.
       </p>
     </section>
   );
 }
 
-const row = 'm-0 block w-full rounded-none border-0 border-t border-line px-2.5 py-1 text-left leading-tight';
+const row = 'm-0 block w-full rounded-none border-0 border-t border-line px-2.5 py-1 text-left leading-tight desktop:py-[3px]';
 
 /** Every title, also those that the player doesn't have yet. A click on one of theirs shows it by their name, and another click takes it away. */
 export function TitlesPart({ title, titles }: Pick<Account, 'title' | 'titles'>) {
@@ -39,13 +39,15 @@ export function TitlesPart({ title, titles }: Pick<Account, 'title' | 'titles'>)
   const { problem, run } = useAccountAction();
   const all = config?.accounts?.titles ?? [];
   if (all.length === 0) return null;
-  const hint = title ? 'One shows by your name. Choose it again to hide it.' : titles.length > 0 ? 'Choose one to show it by your name.' : 'Earn one, and you can show it by your name.';
+  const hint = title ? 'Choose yours again to hide it.' : titles.length > 0 ? 'Choose one to show it by your name.' : 'Earn one to show it by your name.';
   return (
     <section aria-labelledby="titles-title" className="mt-6 desktop:mt-4">
-      <h2 id="titles-title" className={heading}>
-        Titles
-      </h2>
-      <p className="mt-1 mb-2 text-[14px] text-text-2">{hint}</p>
+      <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3">
+        <h2 id="titles-title" className={heading}>
+          Titles
+        </h2>
+        <p className="text-[14px] text-text-2">{hint}</p>
+      </div>
       <div className="text-[14px] text-highlight not-empty:mb-2">
         <Problem text={problem} />
       </div>
@@ -88,8 +90,12 @@ export function TitlesPart({ title, titles }: Pick<Account, 'title' | 'titles'>)
   );
 }
 
-/** Matches and wins for each mode. Only the player sees them, so matches against guests count too. */
-export function RecordPart({ record }: { record: Account['record'] }) {
+/** "Floor 7 in 12 climbs". The best climb is what counts, so it comes first. */
+const describeTower = ({ bestFloor, runs }: Account['tower']): string =>
+  runs === 0 ? 'Not climbed yet' : `${bestFloor === 0 ? 'No floor' : `Floor ${inWords(bestFloor)}`} in ${runs === 1 ? '1 climb' : `${inWords(runs)} climbs`}`;
+
+/** Matches and wins for each mode, and the best climb of the Tower. Only the player sees them, so matches against guests count too. */
+export function RecordPart({ record, tower }: Pick<Account, 'record' | 'tower'>) {
   const { config } = useRoom();
   if (!config) return null;
   return (
@@ -121,6 +127,14 @@ export function RecordPart({ record }: { record: Account['record'] }) {
               <td className="p-0 text-right">{inWords(wins)}</td>
             </tr>
           ))}
+          <tr data-record="tower" className="border-t border-line">
+            <th scope="row" className="px-0 py-1 font-bold">
+              The Tower
+            </th>
+            <td colSpan={2} className="p-0 text-right">
+              {describeTower(tower)}
+            </td>
+          </tr>
         </tbody>
       </table>
       <p className="border-t border-line pt-1.5 text-[14px] text-text-2">Matches against guests count here too.</p>

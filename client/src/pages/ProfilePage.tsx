@@ -30,7 +30,7 @@ export function ProfilePage({ account }: { account: Account }) {
   const { problem, run } = useAccountAction();
   const [open, setOpen] = useState<'picture' | 'password' | 'new-code' | 'google' | 'delete' | null>(null);
   const [news, setNews] = useState('');
-  const { username, picture, hasPassword, hasGoogle, level, title, titles, record } = account;
+  const { username, picture, hasPassword, hasGoogle, level, title, titles, record, tower } = account;
 
   // The XP of a match can come after its player has left the room.
   useEffect(() => void refresh(), [refresh]);
@@ -69,7 +69,7 @@ export function ProfilePage({ account }: { account: Account }) {
           <div className={sideBySide}>
             <TitlesPart title={title} titles={titles} />
             <div>
-              <RecordPart record={record} />
+              <RecordPart record={record} tower={tower} />
               <h2 className="mt-6 mb-2 text-[20px] desktop:mt-5">Ways to sign in</h2>
               <ul>
                 <Way name="Password" state={hasPassword ? 'Set' : 'Not set'}>

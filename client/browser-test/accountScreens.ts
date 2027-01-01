@@ -72,6 +72,7 @@ export const signedIn: Account = {
     { mode: 'mega-draft', matches: 3, wins: 1 },
     { mode: 'bid-war', matches: 0, wins: 0 },
   ],
+  tower: { bestFloor: 7, runs: 12 },
 };
 /** Everything earned, with the largest numbers that fit a long time of playing. */
 const veteran: Account = {
@@ -80,6 +81,7 @@ const veteran: Account = {
   title: 'broke-billionaire',
   titles: titles.map(({ key }) => key),
   record: signedIn.record.map(({ mode }) => ({ mode, matches: 1_234, wins: 1_018 })),
+  tower: { bestFloor: 10, runs: 1_234 },
 };
 /** The widest name that can happen, on an account without a picture or a finished match. */
 const longName: Account = {
@@ -88,6 +90,7 @@ const longName: Account = {
   title: null,
   titles: [],
   record: signedIn.record.map(({ mode }) => ({ mode, matches: 0, wins: 0 })),
+  tower: { bestFloor: 0, runs: 0 },
 };
 const recoveryCode = 'WWMQQ8ABWMXYZ9CD';
 

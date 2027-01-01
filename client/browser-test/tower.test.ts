@@ -8,7 +8,7 @@ import { attributes, towerSettings } from '../../server/src/config/game.ts';
 import { changeRuns, readAccounts } from '../../server/test/restart/fileAccounts.ts';
 import { rate } from '../../server/test/tower/towerTest.ts';
 import { button, heading, phoneHost, readFlights, sees, startChrome, startGameServer, startPage, until, watchFlights } from './browser.ts';
-import { playsAs, signUp } from './signingIn.ts';
+import { openProfile, playsAs, signUp } from './signingIn.ts';
 
 const game = await startGameServer({ hasAccounts: true });
 const gamePort = await game.start();
@@ -212,9 +212,10 @@ test('two tabs of one account share the climb, and a move from the older one cha
   await first.reload();
   await heading(first, 'You reached floor 2').waitFor();
 
-  // A guest in the same browser has a climb of their own.
-  await first.goto(home);
+  await button(first, 'To start').click();
   await playsAs(first, 'Archit');
+  await openProfile(first, 'Archit');
+  await sees(first.locator('[data-record=tower]'), 'Floor 1 in 1 climb');
 });
 
 test('while the server wakes up, the page says so, and the move goes through by itself', limit, async () => {
