@@ -23,7 +23,7 @@ const contentSecurityPolicy = [
   `style-src 'self' 'unsafe-inline' ${google}/style`,
   `frame-src ${google}/`,
   `connect-src 'self' ${google}/`,
-  "img-src 'self' https:",
+  "img-src 'self' https: data:", // Google's button draws its logo from a data: address
   "font-src 'self' data:", // the build puts the smallest fonts into the style sheet
   "object-src 'none'",
   "base-uri 'none'",

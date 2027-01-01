@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { readDatabaseName } from './config/databaseName.ts';
+import { readDatabaseName, requireDatabaseName } from './config/databaseName.ts';
 import { readAccounts, readAttributeWeights, readGoogle, readHandover, readHost, readMongoUri, readPort, readSiteAddress, readStatusLine, readTrustedProxies, SetupError } from './config/env.ts';
 import { assertValidAttributes, attributes as configured, withWeights } from './config/game.ts';
 import { errorText } from './errorText.ts';
@@ -38,11 +38,12 @@ async function start() {
   const host = readHost();
   const port = readPort();
   const mongoUri = readMongoUri();
+  const hasHandover = readHandover();
+  if (hasHandover) requireDatabaseName(mongoUri);
   console.log(`Database: ${readDatabaseName(mongoUri)}.`);
   const trustedProxies = readTrustedProxies();
   const hasStatusLine = readStatusLine();
   const siteAddress = readSiteAddress();
-  const hasHandover = readHandover();
   const hasAccounts = readAccounts();
   const google = hasAccounts ? readGoogle() : null;
   // Google's library is loaded only by a server that uses it.

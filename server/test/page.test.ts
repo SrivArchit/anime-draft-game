@@ -104,7 +104,7 @@ test('the page comes with its security headers, also a missing one', async (t) =
     assert.equal(policy['frame-src'], 'https://accounts.google.com/gsi/');
     assert.equal(policy['connect-src'], "'self' https://accounts.google.com/gsi/");
     assert.equal(policy['frame-ancestors'], "'none'");
-    assert.equal(policy['img-src'], "'self' https:");
+    assert.equal(policy['img-src'], "'self' https: data:", 'without data:, Google’s button has a white square for a logo');
     assert.equal(headers['cross-origin-opener-policy'], 'same-origin-allow-popups');
     assert.equal(headers['referrer-policy'], 'strict-origin-when-cross-origin');
     assert.equal(headers['x-content-type-options'], 'nosniff');
