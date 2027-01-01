@@ -67,9 +67,9 @@ The server holds every live match in memory and makes every decision. The page o
 
 | Tests | Number | What they do |
 | --- | --- | --- |
-| `npm test` | 830 | Check the rules, the server and the page's logic, and play 12,000 random matches with late, repeated and wrong requests |
-| `npm run test:browser` | 130 | Play the game in real Chrome, with several players at once, and measure the pages from a small phone to a large screen |
-| `npm run test:atlas -w server` | 22 | Try what needs a real MongoDB Atlas database, such as two people taking one name at the same moment |
+| `npm test` | 874 | Check the rules, the server and the page's logic, and play 12,000 random matches with late, repeated and wrong requests |
+| `npm run test:browser` | 139 | Play the game in real Chrome, with several players at once, and measure the pages from a small phone to a large screen |
+| `npm run test:atlas -w server` | 26 | Try what needs a real MongoDB Atlas database, such as two people taking one name at the same moment |
 
 Some tests look for leaks. They play the same match twice with different ratings, and every message before the results must be the same.
 

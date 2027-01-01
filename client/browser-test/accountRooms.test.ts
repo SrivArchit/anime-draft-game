@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, afterEach, test } from 'node:test';
 import type { BrowserContext, Page, Request } from 'playwright-core';
+import { titles } from '../../server/src/config/game.ts';
 import { changeAccount } from '../../server/test/restart/fileAccounts.ts';
 import { button, checkNoPrivateKeys, heading, phoneHost, readMessages, recordMessages, sees, startChrome, startGameServer, startPage, until, voteForOwnTeams } from './browser.ts';
 import { pick } from './playing.ts';
@@ -135,7 +136,7 @@ test('two signed-in players both get XP, and a rank and title show in the next r
   await sees(me, `${own[0]!.level!.xp} XP`);
   await sees(me.locator('[data-record=normal]').getByRole('cell').first(), /^1$/);
   await me.locator('li[data-title]').first().waitFor();
-  assert.equal(await me.locator('li[data-title]').count(), 8);
+  assert.equal(await me.locator('li[data-title]').count(), titles.length);
   assert.equal(await me.locator('li[data-title] button').count(), titlesOf.Vivi!.length);
 });
 
