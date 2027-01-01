@@ -257,8 +257,8 @@ export const ranks: { key: RankKey; name: string; from: number }[] = [
 ];
 
 /**
- * In the order of the profile. `times`: how many matches it takes, or days for the last one.
- * The feats are in xp/titles.ts, and the last one is in daily/daily.ts.
+ * In the order of the profile. `times`: how many matches it takes, days for Big Brain, or
+ * runs for Final Boss. The feats are in xp/titles.ts, and those two in daily/ and tower/.
  */
 export const titles: { key: TitleKey; name: string; how: string; times: number }[] = [
   { key: 'unlucky-genius', name: 'Unlucky Genius', how: 'Win with very unlucky cards.', times: 1 },
@@ -269,6 +269,7 @@ export const titles: { key: TitleKey; name: string; how: string; times: number }
   { key: 'by-a-hair', name: 'By a Hair', how: 'Win by less than 1 point. Not in a Clash.', times: 1 },
   { key: 'so-close', name: 'So Close', how: 'Lose 3 times by less than 1 point. Not in a Clash.', times: 3 },
   { key: 'big-brain', name: 'Big Brain', how: 'Get all 5 daily questions right on 5 days.', times: 5 },
+  { key: 'final-boss', name: 'Final Boss', how: 'Clear all 10 floors of the Tower.', times: 1 },
 ];
 
 /**
@@ -294,6 +295,40 @@ export const dailySettings = {
   /** How long the server keeps a day's questions. */
   keepMs: 30 * 24 * 60 * 60_000,
 } as const;
+
+/**
+ * The Tower, for one player. All characters stand in a list by their weighted score, the
+ * weakest first, and each floor draws its opponents from one part of it, in percent. A boss
+ * waits alone. An opponent of several characters fights with the best of them in every
+ * attribute. These numbers were tried with the real ratings. The rules are in tower/.
+ */
+export const towerSettings = {
+  floors: [
+    { from: 5, to: 35, fighters: 1, isBoss: false },
+    { from: 25, to: 55, fighters: 1, isBoss: false },
+    { from: 45, to: 75, fighters: 1, isBoss: false },
+    { from: 72, to: 92, fighters: 1, isBoss: true },
+    { from: 35, to: 65, fighters: 2, isBoss: false },
+    { from: 50, to: 80, fighters: 2, isBoss: false },
+    { from: 72, to: 95, fighters: 2, isBoss: true },
+    { from: 50, to: 80, fighters: 3, isBoss: false },
+    { from: 60, to: 90, fighters: 3, isBoss: false },
+    { from: 85, to: 100, fighters: 3, isBoss: true },
+  ],
+  /** How many opponents the player can choose from on a floor without a boss. */
+  choices: 3,
+  /** For a cleared floor, and on top of it for the last one. Only the best run of a day counts. */
+  xpPerFloor: 5,
+  xpForTop: 20,
+  /** Each round of a fight shows both characters, then the result. Shorter than in a match's Clash. */
+  lookMs: 800,
+  resultMs: 800,
+  /** How long the server keeps a run after its last move. */
+  keepGuestMs: 24 * 60 * 60_000,
+  keepAccountMs: 7 * 24 * 60 * 60_000,
+  /** Every request to /api/tower, right or wrong. New runs have the limit of matches, with a count of their own. */
+  requestsPerAddress: { max: 300, perMs: 60_000 },
+};
 
 /** How many questions there are in a day. */
 export const dailyCount: number = dailySettings.kinds.reduce((sum, { count }) => sum + count, 0);

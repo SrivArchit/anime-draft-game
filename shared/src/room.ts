@@ -75,7 +75,7 @@ const roomSettingsSchema = z.strictObject({
   animeCategories: z.array(keySchema),
 });
 
-const publicAttributeSchema = z.strictObject({
+export const publicAttributeSchema = z.strictObject({
   key: keySchema,
   name: z.string(),
   description: z.string(),
@@ -110,7 +110,7 @@ const publicPlayerSchema = z
     path: ['wantsToSwitch'],
   });
 
-const publicCharacterSchema = z.strictObject({
+export const publicCharacterSchema = z.strictObject({
   characterId: keySchema,
   name: z.string(),
   /** Empty if the character has none. */

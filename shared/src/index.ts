@@ -9,3 +9,4 @@ export * from './room.ts';
 export * from './events.ts';
 export * from './account.ts';
 export * from './daily.ts';
+export * from './tower.ts';
