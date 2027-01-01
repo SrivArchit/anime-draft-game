@@ -249,15 +249,16 @@ const source = fileURLToPath(new URL('../src/', import.meta.url));
 const filesIn = (folder: string) =>
   readdirSync(source + folder).map((name) => ({ name, text: readFileSync(`${source}${folder}/${name}`, 'utf8') }));
 
-test('pages, components and the sky use only useAccount.ts from the account folder, and useDaily.ts from the one for the daily questions', () => {
+test('pages, components and the sky use only useAccount.ts, useDaily.ts and useTower.ts from those three folders', () => {
   for (const { name, text } of [...filesIn('pages'), ...filesIn('components'), ...filesIn('scene')]) {
     for (const [, file = ''] of text.matchAll(/from '[^']*\/account\/([^']+)'/g)) assert.equal(file, 'useAccount.ts', name);
     for (const [, file = ''] of text.matchAll(/from '[^']*\/daily\/([^']+)'/g)) assert.equal(file, 'useDaily.ts', name);
+    for (const [, file = ''] of text.matchAll(/from '[^']*\/tower\/([^']+)'/g)) assert.equal(file, 'useTower.ts', name);
   }
 });
 
-test('the account folder and the daily one have no HTML and no styles, and never log anything', () => {
-  for (const { name, text } of [...filesIn('account'), ...filesIn('daily')]) {
+test('the folders for the account, the daily questions and the Tower have no HTML and no styles, and never log anything', () => {
+  for (const { name, text } of [...filesIn('account'), ...filesIn('daily'), ...filesIn('tower')]) {
     assert.ok(name.endsWith('.ts'), name);
     assert.doesNotMatch(text, /className|\.css|\/components\/|\/pages\/|console\./, name);
   }

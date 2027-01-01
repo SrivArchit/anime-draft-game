@@ -31,8 +31,10 @@ Each mode can be won in three ways:
 
 After a match, "Luck or skill?" says whether the cards or the placing decided it, and everyone can play again in the same room. A room code is enough to play. With an account, players also get:
 
-- **XP, ranks and titles** for matches against other signed-in players. They never change the game.
+- **XP, ranks and titles** for matches against other signed-in players, and for floors of the Tower. They never change the game.
 - **Five daily questions**, such as "Who has more Speed?", with 15 seconds for each.
+
+**Nobody online?** The Tower is for one player, also as a guest. You build a fighter from ten random cards and climb ten floors. On each floor you choose an opponent and a prize, and the attributes fight one by one. Win, and a better character from your opponent joins your build. From floor 5 the opponents are fusions of several characters.
 
 The full rules are in [docs/game-rules.md](docs/game-rules.md), and the look is in [DESIGN.md](DESIGN.md).
 
@@ -252,10 +254,11 @@ Columns: `Id`, `Anime Name`, `Name`, `Title`, `Strength`, `Speed`, `Durability`,
 | `shared/` | Definitions that the server and the page must agree on |
 | `server/src/config/` | Settings, and the one list of attributes |
 | `server/src/persistence/` | MongoDB connection, character model and loading |
-| `server/src/http/` | `/api/health`, `/api/config`, `/api/showcase`, `/api/account`, `/api/daily` and the built page |
+| `server/src/http/` | `/api/health`, `/api/config`, `/api/showcase`, `/api/account`, `/api/daily`, `/api/tower` and the built page |
 | `server/src/accounts/` | Accounts: passwords, the cookie, Google and who may ask |
 | `server/src/xp/` | XP, levels, ranks and titles |
 | `server/src/daily/` | The daily questions |
+| `server/src/tower/` | The Tower |
 | `server/src/domain/` | Game rules |
 | `server/src/rooms/` | Live matches and their timers |
 | `server/src/sockets/` | Socket.IO setup |

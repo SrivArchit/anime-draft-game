@@ -1,6 +1,6 @@
 # Anime Attribute Draft: game rules and technical design
 
-Last updated 31 December 2026.
+Last updated 1 January 2027.
 
 The game runs on one Node.js server that holds every live match in memory, decides every rule, and saves each match to MongoDB after every turn. Clients send requests and draw what the server sends back.
 
@@ -82,8 +82,8 @@ The game rules are plain functions with no sockets, database or clock inside the
 
 ### Frontend
 
-- **Routes:** `/` for landing, create and join, `/profile` for a signed-in player's own account, `/daily` for their daily questions, and `/room/:code` for everything else. The room page shows the lobby, draft or results based on `status`.
-- **State:** one room store in `client/src/room/` holds the latest `room_state`, the session and the connection status. No Redux is needed. Pages and components use only `useRoom.ts` from that folder, so their look can change without touching the connection. `client/src/account/` holds who is signed in the same way, and they use only `useAccount.ts` from it. So does `client/src/daily/` with the daily questions and `useDaily.ts`. A test checks all three.
+- **Routes:** `/` for landing, create and join, `/profile` for a signed-in player's own account, `/daily` for their daily questions, `/tower` for a climb alone, and `/room/:code` for everything else. The room page shows the lobby, draft or results based on `status`.
+- **State:** one room store in `client/src/room/` holds the latest `room_state`, the session and the connection status. No Redux is needed. Pages and components use only `useRoom.ts` from that folder, so their look can change without touching the connection. `client/src/account/` holds who is signed in the same way, and they use only `useAccount.ts` from it. So do `client/src/daily/` with the daily questions and `useDaily.ts`, and `client/src/tower/` with the climb and `useTower.ts`. A test checks all four.
 - **Addresses:** the store's data decides which page shows, not the address. An invite link only fills in the room code. A tab that is already in a room stays there, and the page offers to leave it for the other one.
 - **Rules:** none. The server sends the list of available attributes, so the client never works it out.
 - **Countdown:** starts from the `remainingMs` in each update and is only a display. When it shows 0, the pick buttons stay active until the next `room_state` arrives, because the server still accepts picks during the hidden 1.5-second buffer.
@@ -539,7 +539,7 @@ A host like Render starts the new server while the old one still runs, and stops
 1. The new server connects, loads the characters and then asks for the rooms, twice a second. Its port is still closed.
 2. The holder says every 2 seconds that it is still here, and sees the question then. It stops its rooms, closes the connections, refuses new ones, saves every match and lets go. The connections end as if the network was gone, so the pages keep trying by themselves.
 3. The new server gets the rooms, loads the matches as after a [restart](#server-restart) and opens its port. Everyone has the usual 60 seconds to return.
-4. The old server goes on answering pages, because the host restarts one that doesn't. It takes no player, and changes no account and no daily question. If no new server is open for 3 minutes, it ends itself, and the host starts it again.
+4. The old server goes on answering pages, because the host restarts one that doesn't. It takes no player, and changes no account and no daily question. It still takes a move in [the Tower](#the-tower), because the database lets each one count only once. If no new server is open for 3 minutes, it ends itself, and the host starts it again.
 
 - **A crash:** a holder that has said nothing for 8 seconds loses the rooms to the next server that asks. After a clean stop nobody has to wait.
 - **A server that was only frozen:** when it wakes up, it finds that another one has the rooms. It ends its matches and writes nothing more. Before a save, it asks the database first if its last word was more than 3 seconds ago.
@@ -649,11 +649,11 @@ An account has a username with a password, or Google, or both. The two are joine
 
 ### Deleting an account
 
-It needs the password or Google again, and the player can't be in a room. It removes the account with its XP and titles, every sign-in, what each match gave the player, their daily questions, and the name and account ID in saved matches, which then say "Deleted player". Matches that others are still looking at change at once. The last way to sign in can't be taken away on its own.
+It needs the password or Google again, and the player can't be in a room. It removes the account with its XP and titles, every sign-in, what each match gave the player, their daily questions, their climb in the Tower, and the name and account ID in saved matches, which then say "Deleted player". Matches that others are still looking at change at once. The last way to sign in can't be taken away on its own.
 
 ## XP, ranks and titles
 
-Signed-in players collect XP, in matches and with the [daily questions](#daily-questions). It changes nothing in the game, and nobody's chances of winning. Guests get none and hear nothing about it. The rules are in `server/src/xp/`, and their numbers in `xpSettings` in `server/src/config/game.ts`.
+Signed-in players collect XP, in matches, with the [daily questions](#daily-questions) and in [the Tower](#the-tower). It changes nothing in the game, and nobody's chances of winning. Guests get none and hear nothing about it. The rules are in `server/src/xp/`, and their numbers in `xpSettings` in `server/src/config/game.ts`.
 
 ### XP
 
@@ -686,6 +686,7 @@ Level L starts at 25 × L × (L − 1) XP: level 2 at 50, level 5 at 500, level 
 | By a Hair | Win by less than 1 point. Not in a Clash, where rounds decide, and not in a draw |
 | So Close | Lose 3 matches by less than 1 point each. Not in a Clash |
 | Big Brain | Get all 5 daily questions right on 5 days, not necessarily in a row |
+| Final Boss | Clear all 10 floors of [the Tower](#the-tower) |
 
 - A title from a match needs what XP needs: a signed-in opponent, half of the slots filled, and not idle. It also counts after the tenth match of the day.
 - Teammates share a build, so they share its titles.
@@ -707,7 +708,7 @@ The profile counts matches and wins for each mode. Every finished match counts, 
 
 Two titles need "Luck or skill?". If that isn't ready when the results open, the XP waits up to 1 second for it.
 
-The daily questions add their XP in another way: see [How it stays right](#how-it-stays-right).
+The daily questions add their XP in another way: see [How it stays right](#how-it-stays-right). So does [the Tower](#xp-and-the-record).
 
 ## Daily questions
 
@@ -744,10 +745,70 @@ After an answer, the player can say that it should be the other way round, and t
 - **No message before an answer depends on the right one.** A test plays the same day twice with the right answers swapped, and compares every message. An answer for a character who isn't in the open question is refused. For a question that isn't open yet, any answer gets the same reply, so nobody can find out who comes next.
 - **If the database can't be reached,** the page says "That didn’t work right now. Try again." The time of an open question runs on.
 
+## The Tower
+
+A climb for one player, for when no friends are online. It is at `/tower`, for guests too, and also with accounts off. It uses no room, no socket and no timer: the page sends plain requests, and the server decides everything. The rules are in `server/src/tower/`, and their numbers in `towerSettings` in `server/src/config/game.ts`.
+
+### The draft
+
+- **One random card for each attribute,** one at a time, from every character in the game, as in a match with all anime. The player puts each into a free attribute. There is no time limit and no swap.
+- **The next boss is on show all the time,** from the first card on.
+- **No character comes twice in a run,** not as a card, an opponent or a boss.
+
+### The floors
+
+All characters stand in a list by their weighted score, the weakest first. Each floor draws its opponents from one part of it. The numbers were tried with the real ratings.
+
+| Floor | 1 | 2 | 3 | 4 boss | 5 | 6 | 7 boss | 8 | 9 | 10 boss |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| From-to, in % | 5-35 | 25-55 | 45-75 | 72-92 | 35-65 | 50-80 | 72-95 | 50-80 | 60-90 | 85-100 |
+| Characters per opponent | 1 | 1 | 1 | 1 | 2 | 2 | 2 | 3 | 3 | 3 |
+
+- **Three opponents** wait on a floor, and the player chooses one. A boss waits alone.
+- **A fusion** of two or three characters, such as "Goku × Light Yagami", fights with its best character in every attribute.
+- **Too few unused characters in a part:** it grows by one character at both ends until there are enough.
+- **Too few for a whole run:** with 10 attributes a run needs 55 characters. With fewer, the page says so.
+
+### A fight
+
+1. The player chooses an opponent and a prize: one attribute of that opponent.
+2. One round for each attribute, in an order that keeps the fight open as long as it can, as in a Clash. The higher rating gets the point, and equal ratings give none. The labels are those of a [Clash](#clash).
+3. More points win. With equal points the higher weighted score wins, and if that is equal too, the player.
+4. **Won:** the opponent's character for the prize takes the place of the player's own, if its rating is higher. If not, or if both are equal, the player keeps their own, and the page says which.
+5. **Floor 10** has no prize. Whoever wins there has beaten the Tower.
+6. **Lost or given up:** the run is over. The page shows the floors cleared, the last fight round by round, the final build and the record.
+
+The server works out the whole fight at once and sends it in one answer. The page shows each round for 0.8 seconds and its result for 0.8 more, with Skip. After a reload it shows how the fight ended.
+
+### Runs
+
+- **Everything is drawn at the start** and saved with the ratings and weights of that moment. So a reload never brings other opponents, and an import can't change a run halfway.
+- **One open run** for each account, on every device, and for each guest's browser. A new one starts only when the last is over.
+- **A guest** has a random key that the browser made and keeps. The server saves only its hash. The guest's record, the best floor and the number of climbs, is only in the browser.
+- **Signing in** shows the account's run. The guest's stays as it was and is there again after signing out. A run started as a guest never counts for an account.
+- **How long:** a guest's run is deleted 1 day after the last move, and an account's after 7 days.
+
+### XP and the record
+
+Only for accounts.
+
+- **5 XP for every cleared floor,** and 20 more for floor 10.
+- **Only the best run of a day counts:** a later one gives XP only for the floors above it, so a day gives 70 at most. A run belongs to the day in India on which it started.
+- **The XP comes right after a won fight,** in one database transaction with it.
+- **The profile** shows the best floor and how many runs there were. A run counts as soon as it starts.
+
+### How it stays right
+
+- **Every move names its run and its step,** and a start names the run it replaces. If that isn't the newest, nothing changes, and the answer shows how things stand. So a second tab, a repeated request or an update of the site never starts, places, fights or pays twice.
+- **The write checks the step again.** If another request was faster, the rules look at the newest run once more.
+- **Before a fight, nothing that the page gets depends on a rating,** except which part of the list an opponent comes from. Of the later floors, only the next boss leaves the server. A test plays the same run twice, with each character's ratings mixed among the attributes, and compares every message until the first fight.
+- **After a fight** the page gets who won each round, the label and which character of a fusion fought. Never a rating, a total or how close the totals were.
+- **A server that sleeps:** if a request gets no proper answer, the page repeats it for up to 90 seconds and says that the server is waking up. If our own server answers that the database is away, the page says so and doesn't repeat it.
+
 
 ## Database schema
 
-Eight collections: `characters`, `games`, `flags`, `accounts`, `signIns`, `xpEvents`, `dailies` and `questionStats`. The last five are used only while accounts are on. Fields marked PRIVATE never leave the server.
+Nine collections: `characters`, `games`, `flags`, `towerRuns`, `accounts`, `signIns`, `xpEvents`, `dailies` and `questionStats`. The last five are used only while accounts are on. Fields marked PRIVATE never leave the server.
 
 ### characters
 
@@ -1051,7 +1112,12 @@ One player's account. The player sees the username, the picture, which ways to s
   record: { normal: { matches: 21, wins: 9 } },   // only the modes played
   titles: ["no-mercy", "by-a-hair"], // those earned, the first one first
   titleCounts: { "so-close": 2 },    // PRIVATE, how often the player did what a title asks for
-  title: "by-a-hair"                 // the one that shows, or null
+  title: "by-a-hair",                // the one that shows, or null
+  tower: {                           // missing until the first climb
+    bestFloor: 7, runs: 12,
+    paidDay: "2027-01-05",           // PRIVATE, the day of the last run that gave XP
+    paidFloor: 6                     // PRIVATE, the highest floor paid for on that day
+  }
 }
 ```
 
@@ -1124,6 +1190,33 @@ How often players see a character differently from the sheet. All of it is PRIVA
 }
 ```
 
+### towerRuns
+
+One climb in [the Tower](#the-tower), the newest of each player. All of it is PRIVATE: it has ratings, weights and everyone who waits on the later floors. The player gets only what `describeTower` copies.
+
+```js
+{
+  _id: "account:a_5tYk2mQx1Zb8fKaP", // or "guest:" and the SHA-256 hash of the guest's key
+  runId: "q7Zk2mQx1Zb8fKaP",         // random
+  step: 12,                          // counts the moves
+  day: "2027-01-05",                 // the day in India on which it started
+  drawn: {                           // never changes during a run
+    attributes: [{ key, name, description, weight }],
+    cards: [{ characterId, name, title, anime, imageUrl, ratings }],   // one for each attribute
+    floors: [[[{ …a character }]]]   // for each floor its opponents, and for each of them its characters
+  },
+  state: {
+    phase: "choose",                 // draft | choose | over
+    build: [{ attributeKey, characterId }],
+    floor: 3, floorsCleared: 2,
+    lastFight: { …the rounds, the points and the prize },   // or null
+    end: null,                       // beaten | lost | given-up
+    xp: 10, newTitles: []            // what it gave so far. Already in the account
+  },
+  expiresAt: Date                    // 1 day after a guest's last move, 7 after an account's. MongoDB deletes it then
+}
+```
+
 ### roomHolder
 
 One small document, only with [`HANDOVER=on`](#an-update-at-the-host). It says which server holds the rooms, and nothing about a match or a player.
@@ -1155,6 +1248,7 @@ One small document, only with [`HANDOVER=on`](#an-update-at-the-host). It says w
 | `xpEvents` | `expiresAt`, TTL | Deletes old events automatically |
 | `dailies` | `accountId` | Finds an account's days, to delete them with it |
 | `dailies` | `expiresAt`, TTL | Deletes old days automatically |
+| `towerRuns` | `expiresAt`, TTL | Deletes runs that nobody goes on with |
 
 There is no index on `anime`, because all characters are read once at startup.
 
@@ -1392,6 +1486,7 @@ Only to the player it is about, and only while accounts are on. The server sends
 | `GET /api/showcase` | 12 random characters for the cards on the landing page and in the lobby: ID, name, anime and picture. No titles, ratings or weights, and never a character marked Hidden in the sheet. With fewer characters in the game, it returns them all. `?categories=naruto,bleach` keeps only those anime, as ticked in the lobby. A list that can't be read, or names no anime, returns no characters. It never uses a match's deck: the lobby's cards say nothing about which characters a match will deal. |
 | `GET /api/health` | Server status, for the host's health check |
 | `/api/account`, `/api/daily` | Only while accounts are on: see below |
+| `/api/tower` | For everyone: see [Requests about the Tower](#requests-about-the-tower) |
 
 "All Anime" is a shortcut in the interface that selects every category. The server only ever sees a list of categories.
 
@@ -1455,6 +1550,44 @@ daily: {
 | 429 | `TOO_MANY_TRIES` |
 | 503 | `TRY_AGAIN`, `NO_QUESTIONS` |
 
+### Requests about the Tower
+
+Also over HTTP, for guests too and also while accounts are off. Every one gets the same answer: `{ ok: true, data: { tower } }` or `{ ok: false, error: { code, message } }`. A guest's key comes in the header `x-tower-token`, never in an address. Without that header, the cookie says who it is.
+
+| Request | Sends | Does |
+| --- | --- | --- |
+| `GET /api/tower` | Nothing | Shows the run as it stands |
+| `POST …/start` | `replaces`: the run on the page, or null | Starts a run, if the saved one is that one and over, or if there is none. Otherwise nothing changes |
+| `POST …/place` | `runId`, `step`, `attributeKey` | Puts the card there |
+| `POST …/fight` | `runId`, `step`, `opponent` from 0, `prizeKey` or null on floor 10 | Fights, and pays for a cleared floor |
+| `POST …/give-up` | `runId`, `step` | Ends the run |
+
+A move with an old `runId` or `step` changes nothing and gets the newest state. Every change must come from our own page. A signed-in player also needs https, because their cookie would cross the network. A guest doesn't, so the Tower works in the same Wi-Fi.
+
+```js
+tower: {
+  run: {                             // or null
+    runId, step, phase, attributes, build,
+    card,                            // the one to place now, or null
+    floor, floorsCleared,
+    opponents: [[character]],        // those of this floor. Empty in the draft and after the run
+    nextBoss: { floor, characters },
+    lastFight: { floor, opponent, isWon, points, decidedBy, rounds, prizeKey, prize },
+    end, xp, newTitles
+  },
+  floors: [{ isBoss, fighters }], lookMs, resultMs,
+  account: { bestFloor, runs, level }   // null for a guest
+}
+```
+
+| Status | Codes |
+| --- | --- |
+| 400 | `INVALID_REQUEST` |
+| 401 | `NOT_SIGNED_IN` |
+| 403 | `WRONG_PAGE`, `NOT_SECURE` |
+| 429 | `TOO_MANY_RUNS`, `TOO_MANY_TRIES` |
+| 503 | `TRY_AGAIN`, `TOO_FEW_CHARACTERS` |
+
 ### Where the 19 suggested events went
 
 | Suggested events | In this contract |
@@ -1472,6 +1605,7 @@ daily: {
 - **Connections, per address:** 100 open at the same time and 200 new ones a minute. A refused page keeps trying by itself.
 - **Plain requests, per address:** 300 a minute to `/api/config`, `/api/showcase` and `/api/health` together.
 - **Started matches, per address:** 200 an hour, with rematches. A saved match is about 11 KB and the free database has 512 MB, so a script that plays rematch after rematch can't fill it in a day. A start that the rules refuse doesn't count. The message is "Too many matches were started from your network. Try again in an hour."
+- **The Tower, per address:** 300 requests a minute, and 200 new runs an hour, counted apart from the matches.
 - **Accounts, per address:** 300 requests a minute, together with those about the daily questions, 20 sign-ups an hour, and 60 wrong tries in 15 minutes.
 - **Accounts, wrong tries for one account:** 10 in 15 minutes from one address, so typing wrong passwords can't lock out a friend. From all addresses together 200 an hour, against many that guess at once. A right try doesn't count here.
 - **Accounts, right passwords for one account:** 20 in 10 minutes from all addresses together, wherever the password is asked for: signing in, a new password, a new recovery code and deleting. After that nothing is checked, so the answer is the same for a right and a wrong one. Recovery codes have the same limit but a count of their own, so whoever knows the password can't stop the owner from setting a new one.
@@ -1589,6 +1723,8 @@ Final scores still leak a little, even with hidden weights. With a 15-character 
 
 The daily questions say a little too: "right" or "wrong" tells which of two characters has the higher rating in one attribute, but not by how much. That is 5 pairs a day for each account, and the server chooses them.
 
+The Tower says more. A won or lost round tells which of two characters is better in an attribute and roughly by how much, as a Clash does, and a floor tells roughly where its opponents stand in the list. With 200 new runs an hour from one address, someone patient could put the characters in an order, but would never see a number.
+
 Analyze Game in Version 2.0 should be a separate endpoint with its own view function. It should only answer for finished matches, and only to their players.
 
 ## Risks
@@ -1651,7 +1787,7 @@ Showing:
 - The live site probably needs `HOST=0.0.0.0`. By default, the server takes connections only from its own computer.
 - Set `TRUSTED_PROXY` to the host's proxies. Without it, all players share one limit.
 - Check whether the host sends addresses with a port, such as `203.0.113.5:8080`. The server can't read those, so it logs a warning and those players share one limit.
-- **One server for everything:** after `npm run build`, the game server also serves the page from `client/dist`, so there is one address and no second host. `/`, `/room/CODE`, `/profile`, `/daily` and `/privacy` get `index.html`, and every other address that isn't a file of the build is a 404. The files are listed once at the start, and a request is only looked up in that list, so nothing outside the folder can be reached. Without a build, the server has only `/api`, and `npm run dev` works as always.
+- **One server for everything:** after `npm run build`, the game server also serves the page from `client/dist`, so there is one address and no second host. `/`, `/room/CODE`, `/profile`, `/daily`, `/tower` and `/privacy` get `index.html`, and every other address that isn't a file of the build is a 404. The files are listed once at the start, and a request is only looked up in that list, so nothing outside the folder can be reached. Without a build, the server has only `/api`, and `npm run dev` works as always.
 - **The privacy page,** `/privacy`, says in plain words what is saved, why, for how long and who is involved. Every sentence has to be true of the code, so a change to what is saved changes `client/src/pages/PrivacyPage.tsx` too.
 - **Start it with** `node server/src/index.ts`, not through npm. npm keeps the stop signal (SIGTERM) for itself, so the server would be cut off without saving its matches. `npm start` is only for trying it at home.
 - **What browsers keep:** never `index.html`, because after an update it names other files. For a year everything with a fingerprint in its address: the scripts, the styles, the fonts and the sounds.
@@ -1667,6 +1803,7 @@ Showing:
 Written down only. Nothing is built or prepared for these.
 
 - Daily leaderboard, for the [daily questions](#daily-questions)
+- For [the Tower](#the-tower): a leaderboard, a choice of anime, "Luck or skill?" and "This feels wrong"
 - A share picture of the results
 
 ## Folders and settings
@@ -1685,9 +1822,10 @@ anime-draft/
     accounts/               signing in, passwords, the cookie, Google
     xp/                     XP, levels, ranks and titles
     daily/                  the daily questions
+    tower/                  the Tower: what is drawn, a fight, and its XP
     sockets/                event handlers, identity, rate limits
     persistence/            loading and saving in MongoDB
-    http/                   /api/config, /api/showcase, /api/health, /api/account, /api/daily and the built page
+    http/                   /api/config, /api/showcase, /api/health, /api/account, /api/daily, /api/tower and the built page
   server/scripts/           character import, recovery codes, and the lists of what feels wrong
   server/data/              characters.csv (ignored by git) and a small sample
   client/src/
@@ -1696,6 +1834,7 @@ anime-draft/
     room/                   socket connection and room store
     account/                who is signed in
     daily/                  what the page knows of the daily questions
+    tower/                  the climb in the Tower, and what a guest's browser keeps of it
     reactions/              whether other players' emoji show
     scene/                  the sky, moon and sea behind the pages
     sound/                  which sound plays when

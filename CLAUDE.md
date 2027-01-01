@@ -4,6 +4,7 @@ A real-time multiplayer game for 2 to 4 players, who build a character from sing
 
 - **Four modes:** Normal, where each turn deals one random character and the active player takes one attribute from it, Team duel (2 against 2), Mega draft (30 open cards) and Bid war (secret bids for the first pick). The last two are 1 against 1 or 2 against 2.
 - **Three ways to win,** in every mode: the highest weighted score, a Clash (attribute against attribute, most rounds won) or the lowest score.
+- **Alone:** the Tower, ten floors of opponents for one player, for guests too.
 - **With accounts on:** XP, ranks, titles and five daily questions.
 
 Read `docs/game-rules.md` before changing game behaviour. It holds the approved rules, the database schema and the event contract. If the code and the design disagree, ask me which is right.
@@ -58,6 +59,7 @@ Run `npm test` and `npm run typecheck` before saying something is finished.
 - `server/src/accounts/` holds the rules for signing in, and knows nothing about HTTP: that is `server/src/http/accounts.ts`. `client/src/account/` holds who is signed in, and pages and components import only `useAccount.ts` from it.
 - `server/src/xp/` holds the rules for XP, ranks and titles, and gives each match's XP once. XP never changes the game.
 - `server/src/daily/` holds the rules for the daily questions, and `server/src/http/daily.ts` their requests. `client/src/daily/` holds what the page knows of them, and pages and components import only `useDaily.ts` from it.
+- `server/src/tower/` holds the rules for the Tower, and `server/src/http/tower.ts` their requests. It uses no room, no socket and no timer, and works with accounts off too. `client/src/tower/` holds the climb and the guest's key, and pages and components import only `useTower.ts` from it.
 - Accounts are on only with `ACCOUNTS=on` in `.env`. With them off, no message, page or cookie may differ from before.
 - Attributes and lobby options live only in `server/src/config/game.ts`. Its weights are equal placeholders: the repository is public, so the real ones come only from `ATTRIBUTE_WEIGHTS` in `.env`.
 
@@ -82,8 +84,9 @@ Run `npm test` and `npm run typecheck` before saying something is finished.
 - **A socket that closes starts a forfeit countdown only if it is still that player's current socket.** Otherwise a second tab forfeits someone who is online.
 - **Never log what a player typed about an account**: no password, recovery code, cookie, token, hash or Google ID, and no error text that quotes a request. Google's library quotes the whole token in its errors, and Node quotes a broken message.
 - **With accounts on, only our own page may act for a player.** Every change to an account and every connection to the game must pass the check in `server/src/accounts/ownPage.ts`.
-- **XP is only added in two places**, each in one transaction with what it is for, so nothing counts twice: `xpService.ts` for a match, with its `xpEvents` entry, and `dailyService.ts` for a daily question, with its answer. Only the player sees their XP and level: `room_state` has the rank and the title, never the account ID.
+- **XP is only added in three places**, each in one transaction with what it is for, so nothing counts twice: `xpService.ts` for a match, with its `xpEvents` entry, `dailyService.ts` for a daily question, with its answer, and `towerService.ts` for a cleared floor of the Tower, with the won fight. Only the player sees their XP and level: `room_state` has the rank and the title, never the account ID.
 - **The right answer to a daily question never leaves the server before the player has answered**, and nothing they get before that may depend on it. Only `describeDaily` says what they may see.
+- **Before a fight in the Tower, nothing that the page gets may depend on a rating**, except which part of the list an opponent comes from. Only `describeTower` says what the player may see. Every move names its run and its step, so a second tab or a repeated request never counts twice.
 - **The privacy page tells the truth.** Whoever changes what is saved, for how long, or which service is used changes `client/src/pages/PrivacyPage.tsx` in the same commit.
 - **Scores use whole numbers only**, so draws are exact.
 - **The repository is public.** No secret, real rating or real weight may ever be committed, not even in a test or an example.
