@@ -27,7 +27,7 @@ Accounts, XP and daily questions follow `docs/accounts-plan.md`. All three parts
 
 Everything in `docs/game-rules.md` is built, tested and merged into `main`, except what it lists under "Future scope". There is no phase in progress.
 
-The game is ready for a public host (Render, free plan), but not on one yet. `README.md` has the steps under "Put it online", and I do them myself: never change anything at the host or in the site's database without being asked. I keep the checklist for what can only be tried there outside this repository, so ask me for it, and never put in a public file what isn't protected yet.
+The game runs on a public host (Render, free plan). A push to `main` doesn't update the site: that happens only when I ask for it. `README.md` has the steps under "Put it online". Never change anything at the host or in the site's database without being asked. I keep the checklist for the site outside this repository, so ask me for it, and never put in a public file what isn't protected yet.
 
 ## Commands
 
