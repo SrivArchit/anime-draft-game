@@ -103,6 +103,7 @@ const screens: TowerScreen[] = [
   { name: 'tower-choose-three', run: choose(normal, 9), steps: chosen },
   { name: 'tower-choose-three-long-names', run: choose(longest, 8), steps: chosen },
   { name: 'tower-choose-boss', run: choose(normal, 4) },
+  { name: 'tower-choose-boss-long-names', run: { ...choose(longest, 4), opponents: [[{ ...long(30), name: 'Bartholomews Hoover (Colossal Titan)' }]] } },
   { name: 'tower-choose-boss-three', run: choose(normal, 10) },
   { name: 'tower-give-up', run: choose(normal, 2), steps: async (page) => (await button(page, 'Give up').click(), await heading(page, 'Give up this climb?').waitFor()) },
   { name: 'tower-fight-look', run: choose(normal, 3), then: { ...cleared(normal, 3), step: 13 }, steps: fight },

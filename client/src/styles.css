@@ -61,6 +61,10 @@
    variant, so its classes win over those of tablet. */
 @custom-variant short (@media (width >= 620px) and (width < 1024px) and (height < 500px));
 
+/* Where a wide picture would be too low: every phone, and a window as low as one held sideways or
+   a little higher. Like short, its classes win over those of tablet. */
+@custom-variant beside (@media (width < 620px) or ((width < 1024px) and (height < 720px)));
+
 /* A phone so low that the start page's cards would touch the buttons above them. */
 @custom-variant low (@media (width < 620px) and (height < 700px));
 

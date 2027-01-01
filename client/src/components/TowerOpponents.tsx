@@ -21,11 +21,47 @@ function Faces({ fighters }: { fighters: Fighters }) {
   );
 }
 
+/**
+ * A boss who is one character. On a tablet and a laptop the picture is as large as the box allows.
+ * On a phone that box is so wide that it would cut the face. So there the whole 3:4 picture is as
+ * high as the card, with the text beside it, and the holes are over the text.
+ */
+function Boss({ character: { title, anime, ...character } }: { character: Fighters[number] }) {
+  const name = shortName(character.name);
+  const hasLongWord = name.split(/[\s-]/).some((word) => word.length > 10); // it must fit in one line beside the picture
+  return (
+    <article
+      data-opponent
+      aria-label={`The boss: ${[character.name, title, anime].filter(Boolean).join(', ')}`}
+      className={`${card} max-w-[420px] border-highlight desktop:max-w-[540px] beside:h-auto beside:max-w-[460px] beside:flex-row beside:self-center beside:bg-transparent beside:p-0 beside:[mask:none]`}
+    >
+      <div data-boss-picture className="min-h-0 flex-1 border border-line-2 beside:aspect-[3/4] beside:h-[min(100cqh-3px,min(100cqw,460px)*0.75)] beside:flex-none beside:border-0">
+        <CharacterPicture character={character} shape="card" />
+      </div>
+      <div aria-hidden className="mt-1.5 min-w-0 leading-[1.25] desktop:mt-2 beside:mt-0 beside:flex beside:flex-1 beside:flex-col beside:justify-center beside:bg-card beside:px-3 beside:pt-5 beside:pb-2 beside:punched">
+        <strong className={`line-clamp-2 font-display text-[20px] leading-[1.1] font-normal desktop:text-[24px] beside:line-clamp-3 ${hasLongWord ? 'beside:text-[14px]' : 'beside:text-[17px]'}`}>{name}</strong>
+        {title !== '' && <span className="mt-0.5 line-clamp-1 text-[14px] desktop:text-[15px] beside:mt-2 beside:line-clamp-3">{title}</span>}
+        <span className="line-clamp-1 text-[14px] text-text-2 beside:mt-1 beside:line-clamp-3">{anime}</span>
+      </div>
+    </article>
+  );
+}
+
+const card = 'punched m-0 flex h-full min-w-0 flex-1 flex-col rounded-none border-[1.5px] bg-card px-1.5 pt-5 pb-1.5 text-left text-text desktop:px-2.5 desktop:pt-[26px] desktop:pb-2.5';
+
 type TowerOpponentsProps = { opponents: Fighters[]; chosen: number | null; onChoose: (index: number) => void };
 
 /** Who waits on this floor: three to choose from, or one boss. A fusion shows all its faces. */
 export function TowerOpponents({ opponents, chosen, onChoose }: TowerOpponentsProps) {
   const isBoss = opponents.length === 1;
+  const [boss, ...others] = isBoss ? opponents[0]! : [];
+  if (boss && others.length === 0) {
+    return (
+      <section aria-label="The boss" className="flex h-full min-h-0 justify-center [container-type:size]">
+        <Boss character={boss} />
+      </section>
+    );
+  }
   return (
     <section aria-label={isBoss ? 'The boss' : 'Choose an opponent'} className="flex h-full min-h-0 justify-center gap-2 tablet:gap-3 desktop:gap-4">
       {opponents.map((fighters, index) => {
@@ -43,14 +79,13 @@ export function TowerOpponents({ opponents, chosen, onChoose }: TowerOpponentsPr
             </span>
           </>
         );
-        const look = `punched m-0 flex h-full min-w-0 flex-1 flex-col rounded-none border-[1.5px] bg-card px-1.5 pt-5 pb-1.5 text-left text-text desktop:px-2.5 desktop:pt-[26px] desktop:pb-2.5`;
         const label = fighters.map(({ name, anime }) => `${name}, ${anime}`).join(' and ');
         return isBoss ? (
-          <article key={index} data-opponent aria-label={`The boss: ${label}`} className={`${look} max-w-[420px] border-highlight short:max-w-[460px] desktop:max-w-[540px]`}>
+          <article key={index} data-opponent aria-label={`The boss: ${label}`} className={`${card} max-w-[420px] border-highlight short:max-w-[460px] desktop:max-w-[540px]`}>
             {inside}
           </article>
         ) : (
-          <button key={index} type="button" data-opponent aria-label={label} aria-pressed={isChosen} onClick={() => onChoose(index)} className={`${look} cursor-pointer hover:border-highlight ${isChosen ? 'border-highlight' : 'border-purple'}`}>
+          <button key={index} type="button" data-opponent aria-label={label} aria-pressed={isChosen} onClick={() => onChoose(index)} className={`${card} cursor-pointer hover:border-highlight ${isChosen ? 'border-highlight' : 'border-purple'}`}>
             {inside}
             <span aria-hidden className={`mt-1 block py-0.5 text-center text-[13px] leading-tight font-bold short:hidden desktop:mt-2 desktop:py-1.5 desktop:text-[16px] ${isChosen ? 'bg-highlight text-bg' : 'bg-mute text-text'}`}>
               {isChosen ? 'Chosen' : 'Choose'}
