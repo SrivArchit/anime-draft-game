@@ -20,6 +20,7 @@ import { accountScreens, makeAccountsConfig, refuseRoom, serveAccounts } from '.
 import { dailyMustFit, dailyScreens } from './dailyScreens.ts';
 import { phoneHost, startChrome, startPage, turnOffWebgl } from './browser.ts';
 import { makeConfig, makeScreens, makeShowcase, otherCode, roomCode, type Screen } from './madeUpRooms.ts';
+import { makeTowerScreens, towerScreens } from './towerScreens.ts';
 import { xpScreens } from './xpScreens.ts';
 
 const wanted = (process.argv[2] ?? '').split(',');
@@ -143,9 +144,9 @@ const overflowDown = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollHeight - document.documentElement.clientHeight);
 /** These pages must fit the window from 390 x 664 up, without scrolling. A Mega draft, a Bid war and the Clash fit every size here. */
 const mustFit = (full: string, { width, height }: { width: number; height: number }, name = full.replace(/^reactions-/, '')) =>
-  name.startsWith('mega') || name.startsWith('bid') || name.startsWith('clash') || ((name.startsWith('results') || name.startsWith('vote') || dailyMustFit(name)) && width >= 390 && height >= 664);
+  name.startsWith('tower') || name.startsWith('mega') || name.startsWith('bid') || name.startsWith('clash') || ((name.startsWith('results') || name.startsWith('vote') || dailyMustFit(name)) && width >= 390 && height >= 664);
 /** A Mega draft, a Bid war and the Clash must also fit a phone held sideways, and the smallest phone. */
-const moreSizes = (full: string, name = full.replace(/^reactions-/, '')) => ((name.includes('mega') || name.startsWith('bid') || name.startsWith('clash')) && !onlyWidth ? [{ width: 667, height: 325 }, { width: 360, height: 640 }] : []);
+const moreSizes = (full: string, name = full.replace(/^reactions-/, '')) => ((name.startsWith('tower') || name.startsWith('landing') || name.includes('mega') || name.startsWith('bid') || name.startsWith('clash')) && !onlyWidth ? [{ width: 667, height: 325 }, { width: 360, height: 640 }] : []);
 
 await rm(folder, { recursive: true, force: true });
 await mkdir(folder, { recursive: true });
@@ -154,8 +155,8 @@ let pictures = 0;
 for (const count of [10, 9, 8]) {
   const window = await openWindow({ hasSound: true }); // so the sound button looks as it first does
   await prepare(window, count);
-  for (const screen of [...makeScreens(count), ...(count === 10 ? [...accountScreens, ...dailyScreens, ...xpScreens] : [])]) {
-    if (!wanted.some((word) => screen.name.includes(word)) || (count < 10 && !screen.everyCount)) continue;
+  for (const screen of [...makeScreens(count), ...(count === 10 ? [...accountScreens, ...dailyScreens, ...xpScreens, ...towerScreens] : makeTowerScreens(count))]) {
+    if (!wanted.some((word) => screen.name.includes(word)) || (count < 10 && !screen.everyCount && !screen.name.startsWith('tower'))) continue;
     if (screen.onlySky && !wanted.some((word) => word.startsWith('sky'))) continue; // the other pictures show the sky too
     const name = screen.everyCount ? `${screen.name}-${count}` : screen.name;
     for (const size of onlyWidth ? sizes : [...sizes, ...moreSizes(name), smallest]) {

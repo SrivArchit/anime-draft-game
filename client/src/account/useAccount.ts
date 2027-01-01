@@ -18,5 +18,5 @@ export function useAccount() {
   return { ...view, ...accounts.actions };
 }
 
-/** Which page beside the game the address bar says: /profile, /daily or /privacy. */
+/** Which page beside the game the address bar says: /profile, /daily, /tower or /privacy. */
 export const useSidePage = (): SidePage | null => useSyncExternalStore(subscribeToPath, readSidePage);

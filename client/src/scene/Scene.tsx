@@ -5,8 +5,9 @@ import { useDaily } from '../daily/useDaily.ts';
 import { useRoom } from '../room/useRoom.ts';
 import { isLastLook } from '../components/rounds.ts';
 import { CssMoon } from './CssMoon.tsx';
-import { fullMoon, moonFor, type Moon, type Place } from './moon.ts';
+import { fullMoon, moonFor, towerGrowth, type Moon, type Place } from './moon.ts';
 import type { SkyView } from './sky.ts';
+import { useTower } from '../tower/useTower.ts';
 import { useDrawing } from './useDrawing.ts';
 import { useIsStill } from './useMedia.ts';
 import { useSpot } from './useSpot.ts';
@@ -16,8 +17,11 @@ export function Scene({ state }: { state: RoomState | null }) {
   const { ended, stateAt, isConnected, config } = useRoom();
   const { account } = useAccount();
   const sidePage = useSidePage();
-  const isSidePage = sidePage === 'privacy' || (sidePage !== null && account !== null);
+  const isSidePage = sidePage === 'privacy' || sidePage === 'tower' || (sidePage !== null && account !== null);
   const { daily, receivedAt } = useDaily();
+  const { tower, isFighting } = useTower();
+  /** The climb on the page. Without one, the Tower's page stands like the other side pages. */
+  const climb = !state && sidePage === 'tower' ? (tower?.run ?? null) : null;
   const isStill = useIsStill();
   const lastMoon = useRef<Moon>(fullMoon);
 
@@ -26,9 +30,11 @@ export function Scene({ state }: { state: RoomState | null }) {
   const room = ended && !isLeftOut ? null : state;
   // A lost connection or an ended session: the room is only how it was.
   const isGrey = !isLeftOut && (ended !== null || (state !== null && !isConnected));
-  const spot = useSpot(findPlace());
+  const place = useSpot(findPlace());
+  const spot = climb && tower ? { ...place, radius: place.radius * towerGrowth(climb.floor, tower.floors.length) } : place;
 
   function findPlace(): Place {
+    if (climb) return isFighting ? 'results' : 'tower'; // a fight looks like a match's Clash
     if (!room) return isSidePage ? 'lobby' : 'landing'; // the pages beside the game stand like the lobby
     if (room.status === 'lobby') return 'lobby';
     if (room.status !== 'in_progress') return 'results';

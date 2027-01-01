@@ -54,8 +54,8 @@ function Arc({ cards, keepElement }: ArcProps) {
   return (
     <div
       aria-hidden
-      className="pointer-events-none absolute inset-x-0 top-0 [--width:min(19vw,17svh)] short:[--width:74px] desktop:[--width:min(13vw,17svh)]"
-      style={{ height: `${horizon * 100}svh` }}
+      className="pointer-events-none absolute inset-x-0 top-0 [--width:min(19vw,17svh)] low:[--width:17.8vw] short:[--width:74px] desktop:[--width:min(13vw,var(--sky)*0.345)]"
+      style={{ height: 'var(--sky)', '--sky': `${horizon * 100}svh` } as CSSProperties}
     >
       {cards.map(({ character, attribute, isLoaded }, place) => {
         const places = place - last;
@@ -68,9 +68,9 @@ function Arc({ cards, keepElement }: ArcProps) {
           <div key={place} data-card className="@container absolute w-(--width) perspective-[600px]" style={style}>
             <div
               ref={keepElement?.(place)}
-              className="punched flex flex-col items-center gap-1 border border-line-2 bg-card p-[5px] pt-[15px] text-center leading-[1.15] max-tablet:[--hole-gap:17px] max-tablet:[--hole-top:5px] max-tablet:[--hole:7px] tablet:gap-1.5 tablet:p-1.5 tablet:pt-[21px] short:gap-1 short:px-[3px] short:pt-[15px] short:pb-[3px] short:[--hole-gap:17px] short:[--hole-top:5px] short:[--hole:7px]"
+              className="punched flex flex-col items-center gap-1 border border-line-2 bg-card p-[5px] pt-[15px] text-center leading-[1.15] max-tablet:[--hole-gap:17px] max-tablet:[--hole-top:5px] max-tablet:[--hole:7px] tablet:gap-1.5 tablet:p-1.5 tablet:pt-[21px] short:gap-1 short:px-[3px] short:pt-[15px] short:pb-[3px] short:[--hole-gap:17px] short:[--hole-top:5px] short:[--hole:7px] low:gap-0.5 low:px-[3px] low:pt-3 low:pb-0.5"
             >
-              <div className="aspect-square w-full short:aspect-[4/3]">
+              <div className="aspect-square w-full low:aspect-[4/3] short:aspect-[4/3]">
                 {character ? (
                   <CharacterPicture character={character} shape="face" isLoaded={isLoaded} />
                 ) : (
@@ -79,9 +79,9 @@ function Arc({ cards, keepElement }: ArcProps) {
                   </div>
                 )}
               </div>
-              {/* Two lines of space for every name, so that all cards are equally tall. */}
+              {/* Two lines of space for every name, so that all cards are equally tall. A low window has no room for them. */}
               {character && (
-                <div className="grid h-[2.3em] w-full place-items-center text-[clamp(13px,calc(var(--width)*0.115),16px)] font-bold max-tablet:hidden short:hidden">
+                <div className="grid h-[2.3em] w-full place-items-center text-[clamp(13px,calc(var(--width)*0.115),16px)] font-bold max-tablet:hidden short:hidden [@media(max-height:660px)]:hidden">
                   <span className="line-clamp-2">{character.name}</span>
                 </div>
               )}

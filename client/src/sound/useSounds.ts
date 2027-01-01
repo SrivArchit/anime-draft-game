@@ -1,9 +1,10 @@
-import type { Daily, RoomState } from '@anime-draft/shared';
+import type { Daily, RoomState, TowerRound } from '@anime-draft/shared';
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useDaily } from '../daily/useDaily.ts';
 import { useSecondsFrom, useSecondsLeft } from '../room/useRoom.ts';
 import { applySettings, duckMusic, lengthOf, play, setMusicLevel, startLoading } from './soundEngine.ts';
-import { eventsIn, leaversSince, musicLevelFor, tickEvent } from './soundEvents.ts';
+import { eventsIn, leaversSince, matchLevel, musicLevelFor, tickEvent } from './soundEvents.ts';
+import type { useTower } from '../tower/useTower.ts';
 import { openPlayedList, readSettings, saveSettings, type SoundSettings } from './soundSettings.ts';
 
 // --- The player's choices, shared by the engine and the sound button -----------------
@@ -108,4 +109,48 @@ export function useDailySounds({ open, closed }: Daily): void {
     if (newest && closed.length > heard.current) play(newest.isRight ? 'pick' : newest.chosenId === null ? 'time-up' : 'friend-pick');
     heard.current = closed.length;
   }, [closed.length]);
+}
+
+/**
+ * The Tower sounds like a match. A climb starts, a card arrives and is placed, and each floor's
+ * opponents appear. Nothing sounds for what was there before, such as after a reload. The
+ * rounds of a fight have useFightSounds.
+ */
+export function useTowerSounds({ tower, isFighting, hasMovedOn }: ReturnType<typeof useTower>): void {
+  const run = tower?.run ?? null;
+  const isClimbing = run !== null && (run.phase !== 'over' || isFighting);
+  useEffect(() => {
+    if (!isClimbing) return;
+    setMusicLevel(matchLevel);
+    return () => setMusicLevel(musicLevelFor(null));
+  }, [isClimbing]);
+
+  const before = useRef({ tower, isFighting, hasMovedOn });
+  useEffect(() => {
+    const last = before.current;
+    before.current = { tower, isFighting, hasMovedOn };
+    if (!run || !last.tower) return; // the page has just opened
+    const isSame = last.tower.run?.runId === run.runId;
+    if (!isSame && run.step === 0) play('match-start');
+    if (isSame && run.build.length > last.tower.run!.build.length) play('pick');
+    const hasNewCard = run.card !== null && run.card.characterId !== last.tower.run?.card?.characterId;
+    const hasOpponents = run.phase === 'choose' && hasMovedOn && !isFighting;
+    const hadOpponents = last.tower.run?.phase === 'choose' && last.hasMovedOn && !last.isFighting;
+    if (hasNewCard || (hasOpponents && !hadOpponents)) play('card-reveal');
+    // A fight is over, after its last round or a Skip.
+    if (!last.isFighting || isFighting) return;
+    if (run.phase !== 'over') return play(run.lastFight?.prize === 'taken' ? 'pick' : 'your-turn');
+    const ending = run.end === 'beaten' ? 'win' : 'lose';
+    play(ending);
+    duckMusic(lengthOf(ending) + 0.3);
+  }, [run, isFighting, hasMovedOn]);
+}
+
+/** Each round sounds as in a match's Clash: the cards, then the point, and a Neg diff on top. */
+export function useFightSounds(round: TowerRound, isLook: boolean): void {
+  useEffect(() => {
+    if (isLook) return play('card-reveal');
+    if (round.wonBy !== null) play(round.wonBy === 'you' ? 'pick' : 'friend-pick');
+    if (round.label === 'neg') play('time-up');
+  }, [round, isLook]);
 }

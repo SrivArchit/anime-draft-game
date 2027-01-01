@@ -1,7 +1,7 @@
 import type { RoomState } from '@anime-draft/shared';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useIsStill } from '../scene/useMedia.ts';
-import { CharacterCard } from './CharacterCard.tsx';
+import { CharacterCard, type Character } from './CharacterCard.tsx';
 import { CharacterPicture } from './CharacterPicture.tsx';
 import { buildKey } from './teams.ts';
 
@@ -54,7 +54,7 @@ export function Flights({ state, isFromOpenCards = false }: FlightsProps) {
 }
 
 type FlightProps = {
-  pick: Pick;
+  pick: { character: Character };
   landing: string;
   /** Its face flies, not the whole card. */
   isFromOpenCards: boolean;

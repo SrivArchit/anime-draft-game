@@ -27,7 +27,7 @@ after(() => io.close());
 const home = `http://localhost:${await startPage((http.address() as AddressInfo).port)}`;
 const { openWindow, problems } = await startChrome();
 const limit = { timeout: 60_000 };
-const sizes = [[1528, 732], [1280, 800], [768, 1024], [390, 844], [390, 664], [360, 740]] as const;
+const sizes = [[1528, 732], [1280, 800], [768, 1024], [390, 844], [390, 664], [360, 740], [360, 640]] as const;
 
 afterEach(() => assert.deepEqual(problems.splice(0), [], 'the browser console has errors'));
 
@@ -96,6 +96,28 @@ for (const [layout, path] of [['without', '/'], ['with', `/room/${roomCode}`]] a
     await page.context().close();
   });
 }
+
+test('"Climb the Tower" is on the start page for everyone, but not in an invitation', limit, async () => {
+  const page = await openPage();
+  for (const [width, height] of [[360, 640], [768, 1024], [1280, 800]] as const) {
+    await resize(page, width, height);
+    const isPhone = width < 620;
+    // On a phone the field itself says what it is for. A screen reader hears the same everywhere.
+    const label = page.getByText('Have a room code?');
+    assert.equal(await label.evaluate((element) => getComputedStyle(element.closest('.max-tablet\\:sr-only')!).clipPath === 'inset(50%)'), isPhone);
+    const code = page.getByRole('textbox', { name: 'Room code' });
+    assert.equal(await code.getAttribute('placeholder'), 'Room code');
+    assert.equal(await code.evaluate((field) => getComputedStyle(field, '::placeholder').color !== 'rgba(0, 0, 0, 0)'), isPhone);
+    const [join, climb] = [(await button(page, 'Join room').boundingBox())!, (await button(page, 'Climb the Tower').boundingBox())!];
+    assert.ok(climb.y > join.y && climb.height === 48 && Math.abs(climb.x - join.x) < 1 && Math.abs(climb.width - join.width) < 1, `the same column at ${width} x ${height}`);
+  }
+  await button(page, 'Climb the Tower').click();
+  await page.getByRole('heading', { level: 1, name: 'The Tower' }).waitFor();
+  await page.context().close();
+  const invited = await openPage({ path: `/room/${roomCode}` });
+  assert.equal(await button(invited, 'Climb the Tower').count(), 0);
+  await invited.context().close();
+});
 
 test('each card shows a character and an attribute, and no text is cut off', limit, async () => {
   const page = await openPage({ isStill: true });

@@ -5,12 +5,14 @@ import {
   accountReplySchema,
   dailyReplySchema,
   picturesReplySchema,
+  towerReplySchema,
   type Account,
   type AccountErrorCode,
   type AccountPicture,
   type Daily,
   type ErrorCode,
   type PublicConfig,
+  type Tower,
 } from '@anime-draft/shared';
 import type { BrowserContext, Page } from 'playwright-core';
 import { dailyCount, dailySettings, ranks, titles } from '../../server/src/config/game.ts';
@@ -28,6 +30,8 @@ export type AccountsOnScreen = {
   refusesRoom?: ErrorCode;
   /** The daily questions when the page asks for them, and after whatever a step sends. Without one of them, that request fails. */
   daily?: { now?: Daily; then?: Daily };
+  /** The same for the Tower. */
+  tower?: { now?: Tower; then?: Tower };
   path?: string;
   /** The page has a plain http address, as on the same Wi-Fi. */
   isOnWifi?: boolean;
@@ -103,6 +107,8 @@ export async function serveAccounts(window: BrowserContext, read: () => Accounts
   await window.route('**/api/account/**', (route) => respond(route));
   await window.route('**/api/daily**', (route) => respondDaily(route));
   await window.route('**/api/daily/**', (route) => respondDaily(route));
+  await window.route('**/api/tower**', (route) => respondTower(route));
+  await window.route('**/api/tower/**', (route) => respondTower(route));
 
   type Route = Parameters<Parameters<BrowserContext['route']>[1]>[0];
   async function respondDaily(route: Route): Promise<void> {
@@ -111,6 +117,14 @@ export async function serveAccounts(window: BrowserContext, read: () => Accounts
     if (daily) return route.fulfill({ json: dailyReplySchema.parse({ ok: true, data: { daily } }) });
     const error = { code: 'TRY_AGAIN', message: 'That didn’t work right now. Try again.' };
     return route.fulfill({ status: 503, json: dailyReplySchema.parse({ ok: false, error }) });
+  }
+
+  async function respondTower(route: Route): Promise<void> {
+    const { now, then } = read()?.tower ?? {};
+    const tower = route.request().method() === 'GET' ? now : then;
+    if (tower) return route.fulfill({ json: towerReplySchema.parse({ ok: true, data: { tower } }) });
+    const error = { code: 'TRY_AGAIN', message: 'That didn’t work right now. Try again.' };
+    return route.fulfill({ status: 503, json: towerReplySchema.parse({ ok: false, error }) });
   }
 
   async function respond(route: Route): Promise<void> {

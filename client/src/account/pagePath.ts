@@ -1,10 +1,9 @@
 // The addresses of the pages beside the game: /profile and /daily, which only a signed-in player
-// has, and /privacy, which is for everyone. They open
-// from the start page as a step in the browser's history, so a phone's Back button closes them
-// instead of leaving the game.
+// has, and /tower and /privacy, which are for everyone. They open from the start page as a step
+// in the browser's history, so a phone's Back button closes them instead of leaving the game.
 
-export type SidePage = 'profile' | 'daily' | 'privacy';
-const pages: SidePage[] = ['profile', 'daily', 'privacy'];
+export type SidePage = 'profile' | 'daily' | 'tower' | 'privacy';
+const pages: SidePage[] = ['profile', 'daily', 'tower', 'privacy'];
 const listeners = new Set<() => void>();
 
 function tell(): void {

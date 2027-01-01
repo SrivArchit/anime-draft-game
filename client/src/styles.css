@@ -61,6 +61,9 @@
    variant, so its classes win over those of tablet. */
 @custom-variant short (@media (width >= 620px) and (width < 1024px) and (height < 500px));
 
+/* A phone so low that the start page's cards would touch the buttons above them. */
+@custom-variant low (@media (width < 620px) and (height < 700px));
+
 /* A tablet held upright. A lower one has no room for a Bid war's cards above its bids. */
 @custom-variant tall (@media (width >= 620px) and (width < 1024px) and (height >= 800px));
 

@@ -134,7 +134,10 @@ export function tickEvent(state: RoomState | null, myId: string, seconds: number
   return { key: `match-${state.matchNumber}:tick:${turn.turnId}:${seconds}`, sound: 'timer-tick' };
 }
 
+/** How loud the theme is during a match. */
+export const matchLevel = 0.28;
+
 /** How loud the theme is on each page, before the player's own Music volume. The vote and the Clash are still part of the match. */
 export function musicLevelFor(state: RoomState | null): number {
-  return state?.status === 'in_progress' || state?.status === 'voting' || state?.status === 'clash' ? 0.28 : 0.4;
+  return state?.status === 'in_progress' || state?.status === 'voting' || state?.status === 'clash' ? matchLevel : 0.4;
 }

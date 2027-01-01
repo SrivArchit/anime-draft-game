@@ -160,7 +160,7 @@ export function StartPage() {
               </div>
             </>
           ) : (
-            <Field id={codeField} label="Have a room code?" isDivider problem={codeProblem} value={typedCode} onChange={setTypedCode} autoComplete="off" autoCapitalize="characters" spellCheck={false}>
+            <Field id={codeField} label="Have a room code?" isDivider placeholder="Room code" problem={codeProblem} value={typedCode} onChange={setTypedCode} autoComplete="off" autoCapitalize="characters" spellCheck={false}>
               <ActionButton type="submit" outlined disabled={!isConnected}>
                 Join room
               </ActionButton>
@@ -169,6 +169,15 @@ export function StartPage() {
           <div className="text-highlight not-empty:mt-3 *:scroll-mb-3">
             <Problem text={otherProblem} />
           </div>
+          {/* Someone with an invite has a friend who waits. */}
+          {!inviteCode && (
+            <div className={`mt-3 ${withButton}`}>
+              <span className="self-center leading-tight text-text-2">Nobody online?</span>
+              <ActionButton type="button" outlined onClick={() => openPage('tower')}>
+                <span className="-mx-2.5 block text-[15px] whitespace-nowrap tablet:text-[16px]">Climb the Tower</span>
+              </ActionButton>
+            </div>
+          )}
         </form>
         <div className="mt-1 flex justify-center gap-x-[min(32px,6vw)] tablet:mt-2">
           <HowToPlay />
@@ -189,7 +198,7 @@ export function StartPage() {
 type FieldProps = Omit<ComponentProps<'input'>, 'onChange'> & {
   id: string;
   label: string;
-  /** Draws the label as a divider between this field and the one above it. */
+  /** Draws the label as a divider between this field and the one above it. A phone has no room for it, so there the placeholder says what to type. */
   isDivider?: boolean;
   problem: string | null;
   onChange: (value: string) => void;
@@ -197,20 +206,32 @@ type FieldProps = Omit<ComponentProps<'input'>, 'onChange'> & {
   children: ReactNode;
 };
 
+/** Something with its button, side by side. Every row of the form has the same two widths. */
+const withButton = 'grid grid-cols-[minmax(0,1fr)_128px] gap-x-3 tablet:grid-cols-[minmax(0,1fr)_150px]';
+
 /** A field with its button, side by side. `...input` is everything else, for the <input>. */
 function Field({ id, label, isDivider = false, problem, onChange, children, ...input }: FieldProps) {
   const text = <label htmlFor={id}>{label}</label>;
   return (
     <>
-      {isDivider ? <Divider>{text}</Divider> : <div className="mb-2 text-[15px] text-text-2">{text}</div>}
-      <div className="grid grid-cols-[minmax(0,1fr)_128px] gap-x-3 tablet:grid-cols-[minmax(0,1fr)_150px]">
+      {isDivider ? (
+        <>
+          <div className="max-tablet:sr-only">
+            <Divider>{text}</Divider>
+          </div>
+          <div aria-hidden className="h-3 tablet:hidden" />
+        </>
+      ) : (
+        <div className="mb-2 text-[15px] text-text-2">{text}</div>
+      )}
+      <div className={withButton}>
         <input
           {...input}
           id={id}
           onChange={(event) => onChange(event.target.value)}
           aria-invalid={problem !== null}
           aria-describedby={`${id}-problem`}
-          className="m-0 h-12 w-full min-w-0 bg-bg-2 text-[18px] font-bold aria-invalid:border-highlight"
+          className="m-0 h-12 w-full min-w-0 bg-bg-2 text-[18px] font-bold placeholder:text-[16px] placeholder:font-medium placeholder:text-text-2 aria-invalid:border-highlight tablet:placeholder:text-transparent"
         />
         {children}
       </div>
@@ -235,7 +256,7 @@ function SignedInAs({ account, problem, onPlayAsGuest, children }: SignedInAsPro
   return (
     <>
       <div className="mb-2 text-[15px] text-text-2">Playing as</div>
-      <div className="grid grid-cols-[minmax(0,1fr)_128px] gap-x-3 tablet:grid-cols-[minmax(0,1fr)_150px]">
+      <div className={withButton}>
         <div className="flex h-12 items-center gap-3">
           <span className="size-12 shrink-0">
             <PlayerPicture account={account} />

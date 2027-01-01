@@ -19,6 +19,7 @@ import { ResultsPage } from './pages/ResultsPage.tsx';
 import { ReturningPage } from './pages/ReturningPage.tsx';
 import { SessionEndedPage } from './pages/SessionEndedPage.tsx';
 import { StartPage } from './pages/StartPage.tsx';
+import { TowerPage } from './pages/TowerPage.tsx';
 import { VotePage } from './pages/VotePage.tsx';
 import { useRoom } from './room/useRoom.ts';
 import { Scene } from './scene/Scene.tsx';
@@ -75,14 +76,15 @@ function CurrentPage({ state, hasJustEnded }: ReturnType<typeof useShownRoom>) {
   return <ResultsPage state={state} results={state.results} myId={session.playerId} xpUpdate={xpUpdate} hasJustEnded={hasJustEnded} />;
 }
 
-/** The profile is at /profile and the daily questions at /daily, and only while someone is signed in. Everyone may read /privacy. */
+/** The profile is at /profile and the daily questions at /daily, and only while someone is signed in. The Tower and /privacy are for everyone. */
 function StartOrSidePage() {
   const { isOn, isChecked, account } = useAccount();
   const page = useSidePage();
   // Signed out, here or on another device, or a guest who typed the address.
-  const isForNobody = page !== null && page !== 'privacy' && isOn && isChecked && account === null;
+  const isForNobody = page !== null && page !== 'privacy' && page !== 'tower' && isOn && isChecked && account === null;
   useEffect(() => void (isForNobody && closePage('/')), [isForNobody]);
   if (page === 'privacy') return <PrivacyPage />;
+  if (page === 'tower') return <TowerPage />;
   if (!page || !account) return <StartPage />;
   return page === 'profile' ? <ProfilePage account={account} /> : <DailyPage />;
 }
