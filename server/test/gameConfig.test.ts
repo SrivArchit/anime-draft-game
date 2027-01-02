@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readAttributeWeights, SetupError } from '../src/config/env.ts';
+import { readAttributeWeights, readSecretTitle, SetupError } from '../src/config/env.ts';
 import { assertValidAttributes, attributes, timing, withWeights } from '../src/config/game.ts';
 
 test("a turn's hidden extra time is 1.5 seconds", () => {
@@ -39,6 +39,25 @@ test('decimal weights are rejected', () => {
 test('the public file holds only equal placeholder weights, never the real ones', () => {
   // The message must not say which weight differs, because a test's output can be public too.
   assert.ok(new Set(attributes.map(({ weight }) => weight)).size === 1, 'Real weights belong in ATTRIBUTE_WEIGHTS in .env, never in config/game.ts');
+});
+
+test('the secret title’s name comes from SECRET_TITLE, and no message repeats it', () => {
+  const before = process.env.SECRET_TITLE;
+  const readWith = (name: string): string | null => {
+    process.env.SECRET_TITLE = name;
+    return readSecretTitle();
+  };
+  try {
+    delete process.env.SECRET_TITLE;
+    assert.equal(readSecretTitle(), null);
+    assert.deepEqual([readWith(''), readWith('  '), readWith(' The Test Crown ')], [null, null, 'The Test Crown']);
+    for (const wrong of ['x'.repeat(31), 'final boss']) {
+      assert.throws(() => readWith(wrong), (error) => error instanceof SetupError && error.message.startsWith('SECRET_TITLE must ') && !error.message.includes(wrong));
+    }
+  } finally {
+    if (before === undefined) delete process.env.SECRET_TITLE;
+    else process.env.SECRET_TITLE = before;
+  }
 });
 
 test('the weights come from ATTRIBUTE_WEIGHTS, and stay equal without it', () => {

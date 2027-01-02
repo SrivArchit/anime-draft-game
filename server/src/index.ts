@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { readDatabaseName, requireDatabaseName } from './config/databaseName.ts';
-import { readAccounts, readAttributeWeights, readGoogle, readHandover, readHost, readMongoUri, readPort, readSiteAddress, readStatusLine, readTrustedProxies, SetupError } from './config/env.ts';
+import { readAccounts, readAttributeWeights, readGoogle, readHandover, readHost, readMongoUri, readPort, readSecretTitle, readSiteAddress, readStatusLine, readTrustedProxies, SetupError } from './config/env.ts';
 import { assertValidAttributes, attributes as configured, withWeights } from './config/game.ts';
 import { errorText } from './errorText.ts';
 import { createAccountIndexes, createMongoAccountStore } from './persistence/accountStore.ts';
@@ -45,6 +45,7 @@ async function start() {
   const trustedProxies = readTrustedProxies();
   const hasStatusLine = readStatusLine();
   const siteAddress = readSiteAddress();
+  const secretTitle = readSecretTitle();
   const hasAccounts = readAccounts();
   const google = hasAccounts ? readGoogle() : null;
   // Google's library is loaded only by a server that uses it.
@@ -75,7 +76,7 @@ async function start() {
     holder: createMongoHolderStore(),
   };
 
-  const server = await startServer({ host, port, database: mongo, attributes, trustedProxies, accounts, hasStatusLine, pageFolder, siteAddress, handover: hasHandover ? { end: () => process.exit(1) } : null });
+  const server = await startServer({ host, port, database: mongo, attributes, trustedProxies, accounts, secretTitle, hasStatusLine, pageFolder, siteAddress, handover: hasHandover ? { end: () => process.exit(1) } : null });
   if (server.characterCount === 0) {
     console.warn('There are no characters yet. Run "npm run characters:sample" to load the sample.');
   }

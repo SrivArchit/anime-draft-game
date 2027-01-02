@@ -254,6 +254,27 @@ test('XP: 5 for a floor, 20 more for the top, and only the best run of a day cou
   assert.deepEqual([next, afterNext.tower], [5, { bestFloor: 10, runs: 6, paidDay: '2027-01-06', paidFloor: 1 }]);
 });
 
+test('the secret title: only for the last floor above the normal ones, only once, and only if it has a name', () => {
+  const end = (floors: number, end: 'beaten' | 'lost' = 'beaten'): SavedRun => {
+    const run = cleared(floors);
+    return { ...run, state: { ...run.state, phase: 'over', end, floor: floors } };
+  };
+  const titlesAfter = (run: SavedRun, hasName: boolean, before = noProgress) => payFloor(run, before, hasName);
+  assert.deepEqual(titlesAfter(end(13), true).run.state.newTitles, ['secret']);
+  assert.deepEqual(titlesAfter(end(13), true).progress.titles, ['secret']);
+  assert.deepEqual(titlesAfter(end(13), true, { ...noProgress, titles: ['secret'] }).run.state.newTitles, []);
+  assert.deepEqual(titlesAfter(end(13), false).progress.titles, []);
+  assert.deepEqual(titlesAfter(cleared(12), true).progress.titles, [], 'not for any other floor');
+  assert.deepEqual(titlesAfter(end(10), true).progress.titles, ['final-boss'], 'not in a climb that ends on floor 10');
+
+  const won = titlesAfter(end(13), true);
+  const shown = towerSchema.parse(describeTower(won.run, won.progress, 'The Test Crown')).run!;
+  assert.deepEqual([shown.newTitles, shown.secretTitle], [['secret'], 'The Test Crown']);
+  const hidden = towerSchema.parse(describeTower(won.run, won.progress, null)).run!;
+  assert.deepEqual([hidden.newTitles, 'secretTitle' in hidden], [[], false], 'without a name it isn’t shown');
+  assert.ok(!('secretTitle' in describeTower(end(12, 'lost'), noProgress, 'The Test Crown').run!));
+});
+
 test('before the first fight, no message depends on a rating', () => {
   const drawn = drawnRun(seededRandom(6), unevenAttributes);
   const random = seededRandom(7);

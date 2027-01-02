@@ -30,7 +30,7 @@ export function ProfilePage({ account }: { account: Account }) {
   const { problem, run } = useAccountAction();
   const [open, setOpen] = useState<'picture' | 'password' | 'new-code' | 'google' | 'delete' | null>(null);
   const [news, setNews] = useState('');
-  const { username, picture, hasPassword, hasGoogle, level, title, titles, record, tower } = account;
+  const { username, picture, hasPassword, hasGoogle, level, title, titles, secretTitle, record, tower } = account;
 
   // The XP of a match can come after its player has left the room.
   useEffect(() => void refresh(), [refresh]);
@@ -53,7 +53,7 @@ export function ProfilePage({ account }: { account: Account }) {
                 <PageHeading className="m-0 text-[clamp(20px,6.4vw,34px)] leading-[1.15] [overflow-wrap:anywhere] @min-[680px]:text-[26px]">{username}</PageHeading>
                 {/* As the others see it by the name, in the lobby and on the results. */}
                 <p data-badge className="mt-1 leading-tight empty:hidden">
-                  {describeBadge(config, { rank: level.rank, title })}
+                  {describeBadge(config, { rank: level.rank, title, secretTitle })}
                 </p>
                 <div className="mt-1">
                   <LinkButton type="button" onClick={() => setOpen('picture')}>
@@ -67,7 +67,7 @@ export function ProfilePage({ account }: { account: Account }) {
           </div>
 
           <div className={sideBySide}>
-            <TitlesPart title={title} titles={titles} />
+            <TitlesPart title={title} titles={titles} secretTitle={secretTitle} />
             <div>
               <RecordPart record={record} tower={tower} />
               <h2 className="mt-6 mb-2 text-[20px] desktop:mt-5">Ways to sign in</h2>

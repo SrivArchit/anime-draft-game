@@ -290,9 +290,9 @@ function Outcome({ tower, run }: { tower: Tower; run: TowerRun }) {
   const { isOn } = useAccount();
   const { start, goOn, record, isWaking } = useTower();
   const { problem, run: act } = useAction<string>();
-  const { lastFight, end, floor, floorsCleared, attributes, newTitles } = run;
+  const { lastFight, end, floor, floorsCleared, attributes, newTitles, secretTitle } = run;
   const isOver = run.phase === 'over';
-  const news = titleNews(config, newTitles);
+  const news = titleNews(config, newTitles, secretTitle);
   const heading = end === 'beaten' ? 'You beat the Tower' : isOver ? `You reached floor ${floor}` : `Floor ${floorsCleared} cleared`;
   const prizeRound = lastFight?.rounds.find(({ attributeKey }) => attributeKey === lastFight.prizeKey);
   const hasPrize = !isOver && lastFight?.prize != null && prizeRound !== undefined;

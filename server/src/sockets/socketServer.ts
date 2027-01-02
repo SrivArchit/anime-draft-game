@@ -30,6 +30,8 @@ type SocketServerOptions = {
   xp?: RoomServiceOptions['xp'];
   /** Null means that no proxy is trusted. */
   trustedProxies: BlockList | null;
+  /** The name of the title for beating the last floor of the Tower. PRIVATE, until a player shows it in a room. */
+  secretTitle?: string | null;
   /** The count of plain requests, which http/app.ts makes. Here it is only cleaned up. */
   requests?: AddressLimiter | null;
   // Tests replace these. The real server uses the defaults.
@@ -65,6 +67,7 @@ export function createSocketServer(
     accounts = null,
     xp = null,
     trustedProxies,
+    secretTitle = null,
     requests = null,
     attributes = configuredAttributes,
     now = Date.now,
@@ -122,7 +125,7 @@ export function createSocketServer(
     });
   });
 
-  const viewRoom = (room: Room) => buildState(room, attributes, now(), accounts !== null);
+  const viewRoom = (room: Room) => buildState(room, attributes, now(), accounts !== null, secretTitle);
   const checkState = (room: Room) => checkOutgoing('room_state', roomStateSchema, () => viewRoom(room));
 
   const events: RoomEvents = {

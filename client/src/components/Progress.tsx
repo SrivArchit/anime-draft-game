@@ -32,13 +32,14 @@ export function LevelPart({ level }: { level: Account['level'] }) {
 
 const row = 'm-0 block w-full rounded-none border-0 border-t border-line px-2.5 py-1 text-left leading-tight desktop:py-[3px]';
 
-/** Every title, also those that the player doesn't have yet. A click on one of theirs shows it by their name, and another click takes it away. */
-export function TitlesPart({ title, titles }: Pick<Account, 'title' | 'titles'>) {
+/** Every title, also those that the player doesn't have yet. Only the secret one isn't there before they have it. A click on one of theirs shows it by their name, and another click takes it away. */
+export function TitlesPart({ title, titles, secretTitle }: Pick<Account, 'title' | 'titles' | 'secretTitle'>) {
   const { config } = useRoom();
   const { chooseTitle } = useAccount();
   const { problem, run } = useAccountAction();
-  const all = config?.accounts?.titles ?? [];
-  if (all.length === 0) return null;
+  const known = config?.accounts?.titles ?? [];
+  if (known.length === 0) return null;
+  const all = secretTitle ? [...known, { key: 'secret' as const, name: secretTitle, how: 'Beat the Tower.' }] : known;
   const hint = title ? 'Choose yours again to hide it.' : titles.length > 0 ? 'Choose one to show it by your name.' : 'Earn one to show it by your name.';
   return (
     <section aria-labelledby="titles-title" className="mt-6 desktop:mt-4">

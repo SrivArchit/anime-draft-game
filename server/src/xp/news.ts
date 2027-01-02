@@ -11,7 +11,16 @@ import { describeLevel, rankOf } from './levels.ts';
 export type XpNews = Omit<XpUpdate, 'roomCode' | 'matchNumber'>;
 
 /** A newer version of the game may have saved a title that this one doesn't know. Such a one isn't shown. */
-export const isKnownTitle = (title: TitleKey): boolean => titles.some(({ key }) => key === title);
+export const isKnownTitle = (title: TitleKey): boolean => title === 'secret' || titles.some(({ key }) => key === title);
+
+/**
+ * Titles as they go to a player. The secret one takes its name along, because /api/config
+ * doesn't have it. Without a name in .env it isn't shown. Spread `name` into the message.
+ */
+export function showTitles(keys: TitleKey[], secretTitle: string | null): { titles: TitleKey[]; name: { secretTitle?: string } } {
+  const shown = keys.filter((key) => isKnownTitle(key) && (key !== 'secret' || secretTitle !== null));
+  return { titles: shown, name: secretTitle !== null && shown.includes('secret') ? { secretTitle } : {} };
+}
 
 export const badgeOf = ({ xp = 0, title = null }: Pick<SavedAccount, 'xp' | 'title'>): Badge => ({
   rank: rankOf(xp),

@@ -39,7 +39,8 @@ test('a new day starts at midnight in India, whatever the server’s own clock s
 
 test('every rank and title that can be sent has a name, and nothing else does', () => {
   assert.deepEqual(ranks.map(({ key }) => key), rankKeySchema.options);
-  assert.deepEqual(titles.map(({ key }) => key), titleKeySchema.options);
+  // All but the secret one, whose name is only in .env.
+  assert.deepEqual([...titles.map(({ key }) => key), 'secret'], titleKeySchema.options);
   assert.equal(ranks[0]?.from, 1);
   assert.ok(ranks.every(({ from }, index) => index === 0 || from > (ranks[index - 1]?.from ?? 0)));
 });

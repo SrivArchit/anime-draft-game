@@ -20,8 +20,11 @@ import { deletedName } from '../../src/persistence/savedMatch.ts';
 import { makeFileDatabase, readMatches } from '../restart/fileDatabase.ts';
 import { changeRuns, readAccounts } from '../restart/fileAccounts.ts';
 import type { Reply } from '../sockets/socketTest.ts';
+import { withFloors } from '../tower/towerTest.ts';
 
 export const strongPassword = 'seven purple kites';
+/** Every server in these tests has this one. The real name is only in .env. */
+export const testSecretTitle = 'The Test Crown';
 
 /** A page in a browser, with its address and its cookies. */
 export type Browser = {
@@ -50,7 +53,7 @@ export type AccountWorld = {
   restart: () => Promise<void>;
 };
 
-type Options = { accounts?: boolean; limits?: Partial<AccountLimits>; passwords?: Passwords; google?: CheckGoogle; trustedProxy?: string; /** For a test that plays faster than people do. */ isQuick?: boolean; /** The Tower needs 55. */ characterCount?: number };
+type Options = { accounts?: boolean; limits?: Partial<AccountLimits>; passwords?: Passwords; google?: CheckGoogle; trustedProxy?: string; /** For a test that plays faster than people do. */ isQuick?: boolean; /** The Tower needs 55. */ characterCount?: number; /** Three made-up bosses above floor 10. */ hasBosses?: boolean; /** Only for a server without the secret title. */ secretTitle?: null };
 
 /** The real rules with a weaker setting, so that a test takes milliseconds. passwords.test.ts tests the real one. */
 export const quickPasswords = () => createPasswords({ ...accountSettings, scrypt: { N: 2 ** 10, r: 8, p: 1 }, passwordsWaiting: 200 });
@@ -78,7 +81,14 @@ export function accountTest(name: string, run: (world: AccountWorld) => Promise<
     const start = (port: number) =>
       startServer({
         ...{ host: '127.0.0.1', port, trustedProxies: options.trustedProxy ? readProxyList(options.trustedProxy) : null },
-        database: { ...files, accounts: store, xp: xpStore, isConnected: () => state.isConnected },
+        database: {
+          ...{ ...files, accounts: store, xp: xpStore, isConnected: () => state.isConnected },
+          async loadCatalogue() {
+            const catalogue = await files.loadCatalogue();
+            return options.hasBosses ? { ...catalogue, characters: withFloors(catalogue.characters, { 'naruto-3': null, 'naruto-5': [20, 80], 'naruto-7': [0, 100] }) } : catalogue;
+          },
+        },
+        secretTitle: options.secretTitle === null ? null : testSecretTitle,
         limits: options.isQuick ? { ...limits, eventsPerConnection: { max: 1_000, perMs: 1_000 } } : limits,
         accounts:
           options.accounts === false
@@ -185,17 +195,18 @@ function checkNothingPrivate({ answers, players, logs, secrets, codes, data: { a
   const names = [
     ...['usernameKey', 'googleId', 'recoveryHash', 'accountId', 'pictureId', 'salt', 'hash', 'ratings', 'isHidden', 'endsAt'],
     ...['titleCounts', 'opponentIds', 'xpDue', 'isXpDue', 'xpNews', 'broke', 'day', 'expiresAt', 'badge'],
-    ...['drawn', 'weight', 'paidDay', 'paidFloor'],
+    ...['drawn', 'weight', 'paidDay', 'paidFloor', 'towerFloor', 'lastFloor'],
     ...['answerId', 'kind', 'openedAt', 'closedAt', 'questionStats'],
   ];
   const texts = [...answers, ...players.flatMap(({ messages }) => messages.map((message) => JSON.stringify(message)))];
   for (const text of texts) {
+    if (text.includes(testSecretTitle)) assert.ok(text.includes('"secret"'), 'the name of the secret title comes only with the title');
     for (const name of names) assert.ok(!text.includes(`"${name}":`), `an answer has the private field "${name}"`);
     for (const value of hidden) assert.ok(!text.includes(value), 'an answer has a private value');
     for (const secret of secrets) assert.ok(!text.includes(secret), 'an answer repeats a password, a code or a token');
   }
   for (const line of logs) {
-    for (const value of [...hidden, ...secrets, ...codes]) assert.ok(!line.includes(value), 'the log has something private');
+    for (const value of [...hidden, ...secrets, ...codes, testSecretTitle]) assert.ok(!line.includes(value), 'the log has something private');
   }
 }
 

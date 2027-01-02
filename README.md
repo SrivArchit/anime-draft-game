@@ -189,6 +189,7 @@ One server is enough: it serves the page and runs the game, on one address with 
    | `HANDOVER` | `on`, if the host starts the new server before it stops the old one, as Render does. An update then doesn't end a running match |
    | `TRUSTED_PROXY` | The host's proxies. See below |
    | `ATTRIBUTE_WEIGHTS` | Your final weights. Private |
+   | `SECRET_TITLE` | The name of the title for beating the last floor of the Tower. Private. Set it before the first update with bosses in the sheet: whoever wins without it gets no title |
    | `ACCOUNTS` | `on` for accounts, XP and daily questions |
    | `GOOGLE_CLIENT_ID`, `GOOGLE_ADDRESSES` | For Google's button. The site's address must be in the second one, and at Google under "Authorized JavaScript origins" |
    | `SITE_ADDRESS` | The site's own address, for the picture of a shared link |

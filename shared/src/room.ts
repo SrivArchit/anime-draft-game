@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { rankKeySchema, titleKeySchema } from './xp.ts';
+import { rankKeySchema, secretTitleSchema, titleKeySchema } from './xp.ts';
 
 // The room_state payload: everything players may see.
 //
@@ -96,7 +96,9 @@ const publicPlayerSchema = z
     /** Both null for a guest, and both missing when the server has accounts off. Never XP or a level. */
     rank: rankKeySchema.nullable().optional(),
     title: titleKeySchema.nullable().optional(),
+    secretTitle: secretTitleSchema,
   })
+  .refine(({ title, secretTitle }) => (title === 'secret') === (secretTitle !== undefined), { message: 'the name comes only with the title', path: ['secretTitle'] })
   .refine(({ rank, title }) => (rank === undefined) === (title === undefined) && (rank !== null || title === null), {
     message: 'only a player with a rank can have a title',
     path: ['title'],

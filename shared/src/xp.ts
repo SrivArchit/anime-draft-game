@@ -8,8 +8,17 @@ const wholeNumber = z.number().int().min(0);
 /** A rank comes with the level. Lowest first. */
 export const rankKeySchema = z.enum(['rookie', 'challenger', 'rival', 'ace', 'captain', 'master', 'legend', 'mythic']);
 
-/** For feats in matches, and the last two for the daily questions and the Tower. A player chooses which one shows by their name. */
-export const titleKeySchema = z.enum(['unlucky-genius', 'perfect-fit', 'broke-billionaire', 'no-mercy', 'trash-collector', 'by-a-hair', 'so-close', 'big-brain', 'final-boss']);
+/**
+ * For feats in matches, and the last three for the daily questions and the Tower. A player
+ * chooses which one shows by their name. /api/config has the names of all but `secret`.
+ */
+export const titleKeySchema = z.enum(['unlucky-genius', 'perfect-fit', 'broke-billionaire', 'no-mercy', 'trash-collector', 'by-a-hair', 'so-close', 'big-brain', 'final-boss', 'secret']);
+
+/**
+ * The name of the title `secret`. It comes only together with that title: to a player who has
+ * it, and to a room where someone shows it. Everywhere else the field is missing.
+ */
+export const secretTitleSchema = z.string().min(1).optional();
 
 /** Where a player stands. Only they get this: others see the rank and the title, never XP or a level. */
 export const levelSchema = z

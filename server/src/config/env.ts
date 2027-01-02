@@ -3,7 +3,7 @@ import { isIP } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { readProxyList } from '../sockets/clientAddress.ts';
-import { attributes } from './game.ts';
+import { attributes, titles } from './game.ts';
 
 const envFile = fileURLToPath(new URL('../../../.env', import.meta.url));
 if (existsSync(envFile)) process.loadEnvFile(envFile);
@@ -89,6 +89,15 @@ function isPageAddress(text: string): boolean {
   return /^https?:\/\//.test(text) && URL.canParse(text) && new URL(text).origin === text;
 }
 
+// The name of the title for whoever beats the last floor of the Tower. Private until somebody
+// has it, and messages are printed, so none may repeat it.
+const secretTitle = z
+  .string()
+  .max(30, 'must have at most 30 characters')
+  .refine((text) => titles.every(({ name }) => name.toLowerCase() !== text.toLowerCase()), 'must not be the name of another title')
+  .optional()
+  .transform((text) => text ?? null);
+
 // Each setting is read only by the code that needs it. The server can then run
 // without a Cloudinary account, because only the character import uses it.
 export const readMongoUri = () => read('MONGODB_URI', mongoUri);
@@ -108,6 +117,8 @@ export function readGoogle(): { clientId: string; addresses: string[] } | null {
 }
 /** Returns null if the setting is not there. Private: never log it. */
 export const readAttributeWeights = () => read('ATTRIBUTE_WEIGHTS', attributeWeights);
+/** Returns null if the setting is not there. Then nobody gets the title. Private: never log it. */
+export const readSecretTitle = () => read('SECRET_TITLE', secretTitle);
 /** Returns null if the setting is not there. */
 export const readTrustedProxies = () => read('TRUSTED_PROXY', trustedProxies);
 

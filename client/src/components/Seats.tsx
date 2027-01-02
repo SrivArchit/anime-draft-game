@@ -122,7 +122,7 @@ function TakenSeat({
 }) {
   const { config } = useRoom();
   const isMe = player.playerId === myId;
-  const { rank, title } = player;
+  const { rank, title, secretTitle } = player;
   return (
     <li className={`${box} min-w-0 border-line bg-bg-2`}>
       <div>
@@ -133,7 +133,7 @@ function TakenSeat({
         {/* Only signed-in players have a rank, and those who chose one a title. */}
         {title && (
           <p data-title className="text-[14px] leading-tight">
-            {titleName(config, title)}
+            {titleName(config, title, secretTitle)}
           </p>
         )}
         <div className="mt-1 text-[14px] text-text-2">

@@ -280,6 +280,11 @@ test('a player has a rank and maybe a title, or as a guest neither, and never a 
   rejects(roomStateSchema, withPlayer({ title: null }));
   rejects(roomStateSchema, withPlayer({ rank: 'king', title: null }));
   rejects(roomStateSchema, withPlayer({ rank: 'rookie', title: 'king' }));
+  // The name of the secret title comes with that title, and never alone.
+  accepts(roomStateSchema, withPlayer({ rank: 'rookie', title: 'secret', secretTitle: 'The Test Crown' }));
+  rejects(roomStateSchema, withPlayer({ rank: 'rookie', title: 'secret' }));
+  rejects(roomStateSchema, withPlayer({ rank: 'rookie', title: 'by-a-hair', secretTitle: 'The Test Crown' }));
+  rejects(roomStateSchema, withPlayer({ rank: null, title: null, secretTitle: 'The Test Crown' }));
 });
 
 test('the news about XP has an amount and a level, or a reason, or comes later', () => {

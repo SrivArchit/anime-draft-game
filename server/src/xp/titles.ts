@@ -29,7 +29,8 @@ export function findFeats(match: SavedMatch, playerId: string): TitleKey[] {
     'by-a-hair': hasWon && isClose,
     'so-close': !hasWon && isClose,
     'big-brain': false, // only the daily questions count for it
-    'final-boss': false, // and only the Tower for this one
+    'final-boss': false, // and only the Tower for these two
+    secret: false,
   };
   return (Object.keys(feats) as TitleKey[]).filter((title) => feats[title]);
 }

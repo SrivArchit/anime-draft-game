@@ -688,6 +688,8 @@ Level L starts at 25 × L × (L − 1) XP: level 2 at 50, level 5 at 500, level 
 | Big Brain | Get all 5 daily questions right on 5 days, not necessarily in a row |
 | Final Boss | Clear floor 10 of [the Tower](#the-tower) |
 
+- **A secret title** comes for beating the last floor of [the Tower](#the-bosses-above-floor-10), once, and only to a signed-in player. Its name is only in `SECRET_TITLE` in `.env`, and its key is `secret`. Without that setting nobody gets it, also not later. Then a server whose sheet has bosses warns in its log when it starts.
+- **Who learns the secret title's name:** a player who has it, in the Tower's news and on their profile, and everyone in a room where they show it. `/api/config` doesn't have it, and nobody else's profile says that there is one.
 - A title from a match needs what XP needs: a signed-in opponent, half of the slots filled, and not idle. It also counts after the tenth match of the day.
 - Teammates share a build, so they share its titles.
 - A player chooses on the profile page which one shows, or none. A new one never shows by itself.
@@ -1371,7 +1373,8 @@ The client should treat `TURN_ENDED` as harmless, because a newer `room_state` i
     status,                          // active | forfeited
     connection,                      // connected | reconnecting | offline
     graceRemainingMs,                // up to 120,000 while reconnecting, otherwise null
-    rank, title                      // keys, such as "rival" and "by-a-hair". Null for a guest. Missing while accounts are off
+    rank, title,                     // keys, such as "rival" and "by-a-hair". Null for a guest. Missing while accounts are off
+    secretTitle                      // the name of the title "secret". Only there while this player shows it
   }],
 
   openCards: [                       // a Mega draft's 30 cards, from the start of the match to its results. Otherwise null.
@@ -1591,7 +1594,8 @@ tower: {
     nextBoss: { floor, characters }, // null above floor 10 and after the run
     hasPrize,                        // whether this floor has a prize. Not on the last one
     lastFight: { floor, opponent, isWon, points, decidedBy, rounds, prizeKey, prize },
-    end, xp, newTitles
+    end, xp, newTitles,              // the titles that the last fight brought
+    secretTitle                      // the name of the title "secret". Only there when it is one of them
   },
   floors: [{ isBoss, fighters }],    // always the ten normal ones
   lookMs, resultMs,
@@ -1814,7 +1818,7 @@ Showing:
 - **A shared link** shows a title, one line and a picture of 1200 x 630, `client/public/link-preview.jpg`. Apps need the picture's full address, so the server adds it to the page from `SITE_ADDRESS`. A room's link shows the same and never its code. `npm run pictures:link` makes the picture and the tab's icon again, from the game's own sky, moon and card back.
 - **Security headers** come with the page: scripts only from our own address and Google's button, connections only to those two, pictures from any https address or built into the code, as the logo on Google's button is, and no other site may show the game in a frame. `Cross-Origin-Opener-Policy` is `same-origin-allow-popups`, because Google's window has to answer the page. They are in `server/src/http/page.ts`.
 - Accounts need https, and a host that passes on the `Host` header as the browser sent it. Otherwise the server thinks that every page is a stranger's and refuses sign-ins and connections.
-- The live site's own settings then also need `ATTRIBUTE_WEIGHTS`, `ACCOUNTS`, `GOOGLE_CLIENT_ID` and `GOOGLE_ADDRESSES`. `.env.example` explains each.
+- The live site's own settings then also need `ATTRIBUTE_WEIGHTS`, `SECRET_TITLE`, `ACCOUNTS`, `GOOGLE_CLIENT_ID` and `GOOGLE_ADDRESSES`. `.env.example` explains each.
 - **A host that sleeps:** a free host puts the server to sleep after some minutes without traffic, and every message from an open page counts as traffic. So a page that nobody uses closes its connection. `client/src/room/rest.ts` has the times.
 
 ## Future scope
@@ -1870,6 +1874,7 @@ The `shared` folder is the reason for using one repository. Both apps import the
 | `HOST` | Optional. The address that takes connections. The default, `127.0.0.1`, is only this computer. |
 | `TRUSTED_PROXY` | Optional. The hosting proxies whose forwarded addresses count |
 | `ATTRIBUTE_WEIGHTS` | Optional and private. The final weights. Without it, all attributes count the same |
+| `SECRET_TITLE` | Optional and private. The name of the title for beating the last floor of the Tower, at most 30 characters. Without it, nobody gets that title |
 | `ACCOUNTS` | Optional. `on` turns accounts on |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_ADDRESSES` | Optional. For the "Sign in with Google" button |
 | `HANDOVER` | Optional. `on` is for a host that starts the new server before it stops the old one |

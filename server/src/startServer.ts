@@ -68,6 +68,8 @@ type Options = {
   trustedProxies: BlockList | null;
   /** Null or missing: off, and then nothing in the game shows that there could be any. */
   accounts?: AccountOptions | null;
+  /** The name of the title for beating the last floor of the Tower. PRIVATE. Without one, nobody gets it. */
+  secretTitle?: string | null;
   /** One line a minute about connections, delays, saves and memory. Only npm run dev:phone asks for it. */
   hasStatusLine?: boolean;
   /** The folder with the built page, client/dist. Without a build, players get the page from Vite. */
@@ -81,7 +83,7 @@ type Options = {
   limits?: Limits;
 };
 
-export async function startServer({ host, port, database, attributes, trustedProxies, accounts = null, hasStatusLine = false, pageFolder = null, siteAddress = null, handover: handoverOptions = null, retryMs = startup.retryMs, limits = configuredLimits }: Options) {
+export async function startServer({ host, port, database, attributes, trustedProxies, accounts = null, secretTitle = null, hasStatusLine = false, pageFolder = null, siteAddress = null, handover: handoverOptions = null, retryMs = startup.retryMs, limits = configuredLimits }: Options) {
   // The port stays closed until the matches are loaded. Until then pages can't
   // connect, so they keep trying. If they could, the server would not know their
   // room, and the session_ended it sends would make them delete their session.
@@ -108,7 +110,7 @@ export async function startServer({ host, port, database, attributes, trustedPro
   const service: AccountService | null =
     accounts &&
     createAccountService({
-      ...{ store: database.accounts, catalogue, isDatabaseConnected: isConnected, checkGoogle: accounts.google?.check ?? null, limits: accounts.limits, passwords: accounts.passwords },
+      ...{ store: database.accounts, catalogue, isDatabaseConnected: isConnected, checkGoogle: accounts.google?.check ?? null, limits: accounts.limits, passwords: accounts.passwords, secretTitle },
       rooms: {
         isAccountSeated: (id) => rooms.isAccountSeated(id),
         forgetAccount: (id) => rooms.forgetAccount(id),
@@ -124,7 +126,7 @@ export async function startServer({ host, port, database, attributes, trustedPro
   // Unlike the two above, it goes on while the next server has the rooms: each move is one step
   // in the database, whichever server makes it, and it never touches a match.
   const tower = createTowerService({
-    ...{ store: database.tower, accounts: service, catalogue, attributes: attributes ?? equalAttributes, isDatabaseConnected: database.isConnected, schedule: scheduleWithTimeout },
+    ...{ store: database.tower, accounts: service, catalogue, attributes: attributes ?? equalAttributes, secretTitle, isDatabaseConnected: database.isConnected, schedule: scheduleWithTimeout },
     updateBadge: (id, badge) => void (ending === null && rooms.updateBadge(id, badge)),
     limits: { requestsPerAddress: towerSettings.requestsPerAddress, runsPerAddress: limits.matchesPerAddress },
   });
@@ -132,7 +134,7 @@ export async function startServer({ host, port, database, attributes, trustedPro
   const limiter = createAddressLimiter(limits.requestsPerAddress, Date.now);
   const httpServer = createServer(createApp({ catalogue, isDatabaseConnected: database.isConnected, accounts: onPage, tower: { service: tower, trustedProxies }, pageFolder, siteAddress, requests: { limiter, trustedProxies } }));
   const saver = createMatchSaver({ store: handover ? handover.guard(database.store) : database.store, now: Date.now, schedule: scheduleWithTimeout });
-  const { io, rooms, stopPlaying } = createSocketServer(httpServer, { catalogue, saver, flags: database.flags, accounts: service, xp, attributes, trustedProxies, requests: limiter, limits });
+  const { io, rooms, stopPlaying } = createSocketServer(httpServer, { catalogue, saver, flags: database.flags, accounts: service, xp, attributes, secretTitle, trustedProxies, requests: limiter, limits });
   rooms.restore(savedRooms);
   // A match whose vote or Clash goes on gives its XP when that is over.
   for (const match of dueMatches) if (!rooms.hidesResults(match._id)) xp?.start(match);

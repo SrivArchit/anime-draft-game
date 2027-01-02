@@ -7,7 +7,7 @@
 
 import { z } from 'zod';
 import { clashLabelKeySchema, keySchema, publicAttributeSchema, publicCharacterSchema } from './room.ts';
-import { levelSchema, titleKeySchema } from './xp.ts';
+import { levelSchema, secretTitleSchema, titleKeySchema } from './xp.ts';
 
 /** Every reason why a request about the Tower fails. */
 export const towerErrorCodeSchema = z.enum([
@@ -108,8 +108,11 @@ export const towerRunSchema = z
     end: z.enum(['beaten', 'lost', 'given-up']).nullable(),
     /** What this run gave so far. Always 0 for a guest. */
     xp: wholeNumber,
+    /** From the last fight. */
     newTitles: z.array(titleKeySchema),
+    secretTitle: secretTitleSchema,
   })
+  .refine(({ newTitles, secretTitle }) => newTitles.includes('secret') === (secretTitle !== undefined), { message: 'the name comes only with the title', path: ['secretTitle'] })
   .refine(({ phase, card }) => (phase === 'draft') === (card !== null), { message: 'only the draft has a card', path: ['card'] })
   .refine(({ phase, opponents }) => (phase === 'choose') === opponents.length > 0, { message: 'opponents wait only when there is a fight to choose', path: ['opponents'] })
   .refine(({ phase, end, nextBoss, hasPrize }) => (phase === 'over') === (end !== null) && (end === null || (nextBoss === null && !hasPrize)), { message: 'only a run that is over has an end, and then nothing waits', path: ['end'] });

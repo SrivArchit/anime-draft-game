@@ -32,6 +32,8 @@ export type TowerServiceOptions = {
   catalogue: CharacterCatalogue;
   /** With the weights from .env, which are PRIVATE. */
   attributes: Attribute[];
+  /** The name of the title for beating the last floor, from .env. PRIVATE. Without one, nobody gets it. */
+  secretTitle?: string | null;
   isDatabaseConnected: () => boolean;
   /** The player may sit in a room, in another tab. Its rank can change with the XP. */
   updateBadge: (accountId: string, badge: Badge) => void;
@@ -62,7 +64,7 @@ class Refusal extends Error {
 const cleanEveryMs = 60_000;
 
 export function createTowerService(options: TowerServiceOptions) {
-  const { store, accounts, catalogue, attributes, isDatabaseConnected, updateBadge, schedule, limits, now = Date.now, randomInt = (max) => cryptoRandomInt(max) } = options;
+  const { store, accounts, catalogue, attributes, secretTitle = null, isDatabaseConnected, updateBadge, schedule, limits, now = Date.now, randomInt = (max) => cryptoRandomInt(max) } = options;
   const ask = <Result>(work: Promise<Result>): Promise<Result> => withTimeLimit(work, accountSettings.databaseLimitMs, schedule);
   const requests = createAddressLimiter(limits.requestsPerAddress, now);
   const starts = createAddressLimiter(limits.runsPerAddress, now);
@@ -70,6 +72,7 @@ export function createTowerService(options: TowerServiceOptions) {
   // Built once. Each run gets its own copy when it starts.
   const bosses = buildBosses(catalogue.characters, attributes);
   if (!bosses) console.warn(`The Tower ends on floor ${towerSettings.floors.length}: a character that leads one of its bosses is missing. Run npm run characters:import again, and then restart the server.`);
+  else if (bosses.length > 0 && accounts && secretTitle === null) console.warn(`SECRET_TITLE is not set, but the Tower has bosses above floor ${towerSettings.floors.length}. Whoever beats all of them gets no title, and can't get it later either.`);
 
   function allowRequest(address: string): boolean {
     if (now() - cleanedAt > cleanEveryMs) {
@@ -87,7 +90,7 @@ export function createTowerService(options: TowerServiceOptions) {
     if (!isDatabaseConnected()) return { ok: false, code: 'TRY_AGAIN' };
     try {
       const { run: saved, account } = await work({ ...(await findPlayer(climber)), address: climber.address });
-      return { ok: true, tower: describeTower(keepFresh(saved), account && progressWithTower(account)) };
+      return { ok: true, tower: describeTower(keepFresh(saved), account && progressWithTower(account), secretTitle) };
     } catch (error) {
       if (error instanceof Refusal) return { ok: false, code: error.code };
       console.error('A request about the Tower failed.', errorText(error));
@@ -125,7 +128,7 @@ export function createTowerService(options: TowerServiceOptions) {
       const next = { ...after, expiresAt: expiryOf(player) };
       if (!progress || after.state.floorsCleared === before.state.floorsCleared) return { run: next, progress: null };
       hasXp = true;
-      return payFloor(next, progress);
+      return payFloor(next, progress, secretTitle !== null);
     });
     if (hasXp && changed.account) updateBadge(changed.account._id, badgeOf(changed.account));
     return changed;

@@ -15,7 +15,7 @@ import { createAddressLimiter } from '../sockets/rateLimiter.ts';
 import { modes } from '../domain/modes/index.ts';
 import { progressWithTower } from '../tower/tower.ts';
 import { describeLevel } from '../xp/levels.ts';
-import { badgeOf, isKnownTitle } from '../xp/news.ts';
+import { badgeOf, showTitles } from '../xp/news.ts';
 import { GoogleUnreachableError, type CheckGoogle } from './googleCheck.ts';
 import { BusyError, createPasswords, isWeakPassword, type Passwords, type SavedPassword } from './passwords.ts';
 import { makeRecoveryCode } from './recoveryCode.ts';
@@ -35,6 +35,8 @@ export type AccountServiceOptions = {
     /** Shows another title by the name, wherever the player is. */
     updateBadge: (accountId: string, badge: Badge) => void;
   };
+  /** The name of the title `secret`, from .env. PRIVATE. Only a player who has it gets it. */
+  secretTitle?: string | null;
   now?: () => number;
   // Only tests pass these.
   limits?: AccountLimits;
@@ -63,7 +65,7 @@ class Refusal extends Error {
 class TooSlowError extends Error {}
 
 export function createAccountService(options: AccountServiceOptions) {
-  const { store, catalogue, isDatabaseConnected, checkGoogle, rooms, now = Date.now, limits = accountLimits, passwords = createPasswords() } = options;
+  const { store, catalogue, isDatabaseConnected, checkGoogle, rooms, secretTitle = null, now = Date.now, limits = accountLimits, passwords = createPasswords() } = options;
   const { signInMs, extendAfterMs, signInsPerAccount, databaseLimitMs, enterLimitMs } = accountSettings;
   const requests = createAddressLimiter(limits.requestsPerAddress, now);
   const signUps = createAddressLimiter(limits.signUpsPerAddress, now);
@@ -146,14 +148,16 @@ export function createAccountService(options: AccountServiceOptions) {
   /** Copies the fields that the player may see. Never send the account itself. */
   function view(account: SavedAccount): Account {
     const { username, pictureId, password, googleId } = account;
-    const { xp, titles, record, tower } = progressWithTower(account);
+    const { xp, titles: earned, record, tower } = progressWithTower(account);
+    const { titles, name } = showTitles(earned, secretTitle);
+    const { title } = badgeOf(account);
     const character = catalogue.characters.find(({ slug, isHidden }) => slug === pictureId && !isHidden);
     const picture = character ? { characterId: character.slug, name: character.name, anime: character.anime, imageUrl: character.imageUrl } : null;
     return {
       ...{ username, picture, hasPassword: password !== null, hasGoogle: googleId !== undefined },
       level: describeLevel(xp),
-      title: badgeOf(account).title,
-      titles: titles.filter(isKnownTitle),
+      title: title !== null && titles.includes(title) ? title : null,
+      ...{ titles, ...name },
       record: modes.map(({ key }) => ({ mode: key, matches: record[key]?.matches ?? 0, wins: record[key]?.wins ?? 0 })),
       tower: { bestFloor: tower.bestFloor, runs: tower.runs },
     };
@@ -328,7 +332,9 @@ export function createAccountService(options: AccountServiceOptions) {
   const chooseTitle = (address: string, token: string | null, { title }: { title: TitleKey | null }) =>
     run(address, async () => {
       const { _id } = await mustBeSignedIn(token);
-      if (!(await ask(store.setTitle(_id, title)))) throw new Refusal('TITLE_NOT_EARNED');
+      // Without a name in .env nobody has the secret title, also not someone who won it before.
+      const isMissing = title === 'secret' && secretTitle === null;
+      if (isMissing || !(await ask(store.setTitle(_id, title)))) throw new Refusal('TITLE_NOT_EARNED');
       const account = await ask(store.find(_id));
       if (!account) throw new Refusal('NOT_SIGNED_IN');
       rooms.updateBadge(_id, badgeOf(account));

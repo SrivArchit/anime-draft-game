@@ -6,7 +6,7 @@
 import { z } from 'zod';
 import { modeKeySchema } from './room.ts';
 import { usernameSchema } from './username.ts';
-import { levelSchema, titleKeySchema } from './xp.ts';
+import { levelSchema, secretTitleSchema, titleKeySchema } from './xp.ts';
 
 /** Every reason why a request about an account fails. */
 export const accountErrorCodeSchema = z.enum([
@@ -105,11 +105,12 @@ export const accountSchema = z.strictObject({
   title: titleKeySchema.nullable(),
   /** Every title earned so far. */
   titles: z.array(titleKeySchema),
+  secretTitle: secretTitleSchema,
   /** Every finished match, also against guests, for each mode in the lobby's order. */
   record: z.array(z.strictObject({ mode: modeKeySchema, matches: z.number().int().min(0), wins: z.number().int().min(0) })),
   /** Floors cleared in the best climb of the Tower, and how many climbs there were. */
   tower: z.strictObject({ bestFloor: z.number().int().min(0), runs: z.number().int().min(0) }),
-});
+}).refine(({ titles, secretTitle }) => titles.includes('secret') === (secretTitle !== undefined), { message: 'the name comes only with the title', path: ['secretTitle'] });
 
 const failedAccountReplySchema = z.strictObject({
   ok: z.literal(false),

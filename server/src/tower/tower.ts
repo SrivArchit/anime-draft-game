@@ -10,7 +10,7 @@ import { towerSettings } from '../config/game.ts';
 import type { RandomInt } from '../domain/match.ts';
 import { countFeats, progressOf, type Progress } from '../xp/awards.ts';
 import { describeLevel } from '../xp/levels.ts';
-import { isKnownTitle } from '../xp/news.ts';
+import { showTitles } from '../xp/news.ts';
 import type { DrawnRun, TowerCharacter } from './draw.ts';
 import { comparePrize, fight, fighterFor, type FightResult } from './fight.ts';
 
@@ -123,15 +123,20 @@ export const countRun = (progress: TowerProgress): TowerProgress => ({ ...progre
  * them gives Final Boss too. Only the best run of a day gives XP, so a floor that an earlier
  * run of that day was paid for gives none. One account has one run at a time, so the last
  * paid day is enough to know.
+ *
+ * Whoever beats the last floor gets the secret title, once. Not in a run that ends with the
+ * normal floors, and not without a name for it in .env.
  */
-export function payFloor(run: SavedRun, progress: TowerProgress): { run: SavedRun; progress: TowerProgress } {
-  const { floorsCleared } = run.state;
+export function payFloor(run: SavedRun, progress: TowerProgress, hasSecretTitle = false): { run: SavedRun; progress: TowerProgress } {
+  const { floorsCleared, end } = run.state;
   const isTop = floorsCleared === towerSettings.floors.length;
   const { tower } = progress;
   const paidFloor = tower.paidDay === run.day ? tower.paidFloor : 0;
   const isNew = floorsCleared > paidFloor && floorsCleared <= towerSettings.floors.length;
   const xp = isNew ? towerSettings.xpPerFloor + (isTop ? towerSettings.xpForTop : 0) : 0;
   const { titleCounts, newTitles } = countFeats(progress, isTop ? ['final-boss'] : []);
+  const hasBeatenAll = end === 'beaten' && floorsCleared > towerSettings.floors.length;
+  if (hasBeatenAll && hasSecretTitle && !progress.titles.includes('secret')) newTitles.push('secret');
   return {
     run: { ...run, state: { ...run.state, xp: run.state.xp + xp, newTitles } },
     progress: {
@@ -149,11 +154,11 @@ const charactersOf = ({ drawn }: SavedRun): Map<string, TowerCharacter> =>
 /** Copies the fields by name. The saved character has its ratings. */
 const show = ({ characterId, name, title, anime, imageUrl }: TowerCharacter) => ({ characterId, name, title, anime, imageUrl });
 
-/** `progress` is null for a guest. */
-export function describeTower(run: SavedRun | null, progress: TowerProgress | null): Tower {
+/** `progress` is null for a guest. `secretTitle` is PRIVATE, and goes only into the news of a run that has just won it. */
+export function describeTower(run: SavedRun | null, progress: TowerProgress | null, secretTitle: string | null = null): Tower {
   const { floors, lookMs, resultMs } = towerSettings;
   return {
-    run: run && describeRun(run),
+    run: run && describeRun(run, secretTitle),
     floors: floors.map(({ isBoss, fighters }) => ({ isBoss, fighters })),
     ...{ lookMs, resultMs },
     account: progress && { bestFloor: progress.tower.bestFloor, runs: progress.tower.runs, level: describeLevel(progress.xp) },
@@ -168,9 +173,10 @@ export function describeTower(run: SavedRun | null, progress: TowerProgress | nu
  * Above the normal floors, who is in a boss depends on ratings. So the player sees only the
  * boss of their own floor, and nothing says how many floors there are.
  */
-function describeRun(run: SavedRun): TowerRun {
+function describeRun(run: SavedRun, secretTitle: string | null): TowerRun {
   const { runId, step, drawn, state } = run;
   const { phase, build, floor, floorsCleared, lastFight, end, xp, newTitles } = state;
+  const news = showTitles(newTitles, secretTitle);
   const characters = charactersOf(run);
   const showId = (characterId: string) => show(characters.get(characterId)!);
   const card = phase === 'draft' ? drawn.cards[build.length] : undefined;
@@ -191,6 +197,6 @@ function describeRun(run: SavedRun): TowerRun {
       opponent: drawn.floors[lastFight.floor - 1]![lastFight.opponent]!.map(show),
       rounds: lastFight.rounds.map(({ attributeKey, ownId, otherId, wonBy, label }) => ({ attributeKey, own: showId(ownId), other: showId(otherId), wonBy, label })),
     },
-    newTitles: newTitles.filter(isKnownTitle),
+    ...{ newTitles: news.titles, ...news.name },
   };
 }

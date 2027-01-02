@@ -11,7 +11,8 @@ import { copyLuckOrSkill } from '../domain/luckOrSkill.ts';
 import { buildOf, unfilledAttributes, type DraftCharacter, type Match, type MatchPlayer, type Round, type Turn } from '../domain/match.ts';
 import { modeOf, rematchModes } from '../domain/modes/index.ts';
 import { countVotes, type Vote } from '../domain/vote.ts';
-import type { Rematch, Room } from './room.ts';
+import { showTitles } from '../xp/news.ts';
+import type { Badge, Rematch, Room } from './room.ts';
 
 /**
  * How long is left until endsAt: never less than 0, and never more than the whole time.
@@ -20,8 +21,17 @@ import type { Rematch, Room } from './room.ts';
  */
 const countdown = (endsAt: number, now: number, wholeMs: number): number => Math.min(wholeMs, Math.max(0, endsAt - now));
 
-/** `hasAccounts`: without them, nothing in the state says that there could be ranks. */
-export function buildRoomState(room: Room, lobbyAttributes: Attribute[], now: number, hasAccounts = false): RoomState {
+/** What others see by a name. Both are null for a guest. */
+function viewBadge(badge: Badge | null, secretTitle: string | null) {
+  const { titles, name } = showTitles(badge?.title ? [badge.title] : [], secretTitle);
+  return { rank: badge?.rank ?? null, title: titles[0] ?? null, ...name };
+}
+
+/**
+ * `hasAccounts`: without them, nothing in the state says that there could be ranks.
+ * `secretTitle` is PRIVATE. It goes only into the room of a player who shows that title.
+ */
+export function buildRoomState(room: Room, lobbyAttributes: Attribute[], now: number, hasAccounts = false, secretTitle: string | null = null): RoomState {
   const { match, settings, rematch, vote, clash } = room;
   // Until the vote or the Clash is over, nobody gets a score, a rank, the winner or a best or weakest pick.
   const isVoting = vote !== null && vote.endedAt === null;
@@ -42,7 +52,7 @@ export function buildRoomState(room: Room, lobbyAttributes: Attribute[], now: nu
       ...statusOf(match?.players[seat] ?? lobbyStatus(graceEndsAt), now),
       team,
       wantsToSwitch,
-      ...(hasAccounts ? { rank: badge?.rank ?? null, title: badge?.title ?? null } : {}),
+      ...(hasAccounts ? viewBadge(badge, secretTitle) : {}),
     })),
     turn: match?.turn ? viewTurn(match, match.turn, now) : null,
     openCards: match && modeOf(match.mode).cards.from === 'open' ? viewOpenCards(match) : null,
