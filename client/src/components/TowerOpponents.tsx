@@ -29,17 +29,17 @@ function faceSize(count: number, shape: number): string {
   return `min((100cqw - 1px) / ${columns}, (100cqh - 1px) / ${Math.ceil(count / columns)})`;
 }
 
-/** A large boss: the first one large, and the others as small faces beside it, or below it where the box is tall. */
+/** A large boss: the first one large, and the others as small faces beside it, or below it where the box is so tall that a wide picture doesn't cut the head. */
 function ManyFaces({ fighters: [first, ...others] }: { fighters: Fighters }) {
   const sizes = { '--flat': faceSize(others.length, 3), '--square': faceSize(others.length, 1), '--narrow': faceSize(others.length, 0.55) } as CSSProperties;
   return (
     <span className="block min-h-0 flex-1 [container-type:size]">
-      <span className="flex size-full flex-col gap-1 [@container(min-aspect-ratio:1/1)]:flex-row">
-        <span data-boss-first className="block min-h-0 flex-[3] border border-line-2 [@container(min-aspect-ratio:1/1)]:w-[min(75cqh,55cqw)] [@container(min-aspect-ratio:1/1)]:flex-none">
+      <span className="flex size-full flex-col gap-1 [@container(min-aspect-ratio:4/5)]:flex-row">
+        <span data-boss-first className="block min-h-0 flex-[3] border border-line-2 [@container(min-aspect-ratio:4/5)]:w-[min(75cqh,58cqw)] [@container(min-aspect-ratio:4/5)]:flex-none">
           <CharacterPicture character={first!} shape="card" />
         </span>
         {/* Beside the first one, no face is higher than half of it. */}
-        <span className="block min-h-0 min-w-0 flex-1 [--most:100cqh] [container-type:size] [@container(min-aspect-ratio:1/1)]:[--most:50cqh]">
+        <span className="block min-h-0 min-w-0 flex-1 [--most:100cqh] [container-type:size] [@container(min-aspect-ratio:4/5)]:[--most:50cqh]">
           <span style={sizes} className="flex size-full flex-wrap content-center justify-center [--face:var(--square)] [@container(max-aspect-ratio:3/4)]:[--face:var(--narrow)] [@container(min-aspect-ratio:2/1)]:[--face:var(--flat)]">
             {others.map((character) => (
               <span key={character.characterId} data-boss-face className="block size-[min(var(--face),var(--most))] p-px">

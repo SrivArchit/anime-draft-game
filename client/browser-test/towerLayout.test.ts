@@ -52,6 +52,8 @@ test('a large boss shows one large picture and every other face as a square, and
         return { card: boxOf(document.querySelector('[data-opponent]')!), first: boxOf(document.querySelector('[data-boss-first]')!), faces: [...document.querySelectorAll('[data-boss-face]')].map(boxOf) };
       });
       assert.equal(faces.length, count - 1, at);
+      const shape = first.width / first.height;
+      assert.ok(shape > 0.45 && shape < 1.15, `${at}: the large picture is ${Math.round(first.width)} x ${Math.round(first.height)}, which cuts the face`);
       for (const face of faces) {
         assert.ok(Math.abs(face.width - face.height) < 0.5 && face.width >= 24, `${at}: a face is ${face.width} x ${face.height}`);
         assert.ok(face.left >= card.left && face.right <= card.right && face.top >= card.top && face.bottom <= card.bottom, `${at}: a face is outside the card`);
