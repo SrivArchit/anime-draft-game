@@ -827,6 +827,8 @@ Nine collections: `characters`, `games`, `flags`, `towerRuns`, `accounts`, `sign
   ratingVersion: 1,                  // goes up with each rating edit
   isActive: true,                    // false for a character that is no longer in the sheet
   isHidden: false,                   // true keeps it off the landing page. Matches still use it.
+  towerFloor: null,                  // PRIVATE, select: false. Only for a character that leads a boss of the Tower above floor 10:
+  // { floor, lastFloor, part: { from, to } }   // the partners' part of the list in percent, or null for the boss who stands alone
 
   entryEffect: null,                 // OPTIONAL, future scope. When set:
   // {
@@ -865,6 +867,7 @@ A script reads the sheet as a CSV file, uploads the media to Cloudinary and save
 | One column per attribute | `ratings` | A whole number from 0 to 100, with no blanks |
 | Img Src | `image` | Required. The name of a file in `server/data/images/`, or a link to a picture. Either way the picture is copied to Cloudinary. |
 | Hidden | `isHidden` | Optional, and so is the whole column. "yes" keeps the character off the landing page, but matches still use it. Blank and "no" mean the same. |
+| Tower Floor | `towerFloor` | Optional, and so is the whole column. PRIVATE, like a rating. It makes the character the first one of a [boss above floor 10](#the-bosses-above-floor-10): `11` stands alone, and `12: 20-80` takes partners from that part of the list. The floors must go up from 11 without a gap, and no floor twice. `characters:check` shows every boss, and how many best ratings it has. |
 | Vid Src | `entryEffect.video` | Optional |
 | Sound Src (new column) | `entryEffect.sound` | Optional |
 

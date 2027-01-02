@@ -70,6 +70,39 @@ test('the Hidden column is optional, and takes yes, no or nothing', () => {
   assert.deepEqual(withHidden('true').errors, ['Row 2 (Sung Jinwoo): Hidden is "true", but it must be yes, no or blank.']);
 });
 
+test('the Tower Floor column is optional, and says which floor and which part of the list', () => {
+  assert.equal(readCharacterSheet(sheet(validRow)).characters[0]?.towerFloor, null);
+
+  const names = ['Ash', 'Brock', 'Misty', 'Oak'];
+  const withFloors = (...floors: string[]) =>
+    readCharacterSheet([`${header},Tower Floor`, ...floors.map((floor, index) => `${validRow.replace('solo-leveling-sung-jinwoo', `id-${index}`).replace('Sung Jinwoo', names[index]!)},${floor}`)].join('\n'));
+  const { characters, errors, notices } = withFloors('12: 20-80', '', '11', '13:0 - 100%');
+  assert.deepEqual([errors, notices], [[], []]);
+  assert.deepEqual(characters.map(({ towerFloor }) => towerFloor), [
+    { floor: 12, lastFloor: 13, part: { from: 20, to: 80 } },
+    null,
+    { floor: 11, lastFloor: 13, part: null },
+    { floor: 13, lastFloor: 13, part: { from: 0, to: 100 } },
+  ]);
+  assert.deepEqual(withFloors('', '').errors, [], 'an empty column is the same as none');
+
+  const problems: [string[], RegExp][] = [
+    [['10'], /^Row 2 \(Ash\): Tower Floor is 10, but 11 is the first floor/],
+    [['top'], /^Row 2 \(Ash\): Tower Floor is "top", but it must look like 11, or like 12: 20-80\.$/],
+    [['11', '12: 20-80', '12: 30-90'], /^Row 4 \(Misty\): Tower Floor 12 is already used in row 3\.$/],
+    [['11', '12: 20-80', '14: 20-80'], /^Tower Floor: nobody stands on floor 13, but somebody does on 14\./],
+    [['12: 20-80'], /^Tower Floor: nobody stands on floor 11/],
+    [['11', '12'], /^Row 3 \(Brock\): Tower Floor 12 needs the part of the list for the partners, such as 12: 20-80\.$/],
+    [['11: 20-80'], /^Row 2 \(Ash\): Tower Floor 11 takes no part of the list/],
+    ...['80-20', '20-20', '20-101', '20', '-5-20', '20-80-90', 'a-b', '20.5-80', ''].map((part): [string[], RegExp] => [['11', `12: ${part}`], /^Row 3 \(Brock\): Tower Floor 12 has the part ".*", but it must be two numbers from 0 to 100, the smaller one first, such as 20-80\.$/]),
+  ];
+  for (const [floors, message] of problems) {
+    const { errors: found } = withFloors(...floors);
+    assert.equal(found.length, 1, `${floors}: ${found}`);
+    assert.match(found[0]!, message);
+  }
+});
+
 test('repeated ids and repeated characters are reported', () => {
   const { errors } = readCharacterSheet(sheet(validRow, validRow));
   assert.match(errors.join('\n'), /already used in row 2/);

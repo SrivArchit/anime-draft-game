@@ -1,6 +1,6 @@
 import type { AnimeCategory } from '@anime-draft/shared';
 import { attributes, minCategorySize } from '../config/game.ts';
-import { CharacterModel } from './characterModel.ts';
+import { CharacterModel, type TowerFloor } from './characterModel.ts';
 
 /** A character as the game uses it. It holds private ratings, so never send it to a client. */
 export type CatalogueCharacter = {
@@ -14,6 +14,8 @@ export type CatalogueCharacter = {
   ratingVersion: number;
   /** Never on the landing page. Matches still use the character. */
   isHidden?: boolean;
+  /** PRIVATE. Only for the character that leads a boss of the Tower. */
+  towerFloor?: TowerFloor | null;
 };
 
 export type CharacterCatalogue = {
@@ -27,7 +29,7 @@ const specialMentions = { key: 'special-mentions', name: 'Special Mentions' };
 
 /** Reads every playable character once. The game then never waits for the database to draw one. */
 export async function loadCatalogue(): Promise<CharacterCatalogue> {
-  const records = await CharacterModel.find({ isActive: true }).select('+ratings').sort({ slug: 1 }).lean();
+  const records = await CharacterModel.find({ isActive: true }).select('+ratings +towerFloor').sort({ slug: 1 }).lean();
   const playable: UncategorisedCharacter[] = [];
 
   for (const record of records) {
@@ -46,6 +48,7 @@ export async function loadCatalogue(): Promise<CharacterCatalogue> {
       ratings,
       ratingVersion: record.ratingVersion,
       isHidden: record.isHidden === true,
+      towerFloor: readTowerFloor(record.towerFloor),
     });
   }
 
@@ -75,6 +78,10 @@ export function buildCatalogue(characters: UncategorisedCharacter[]): CharacterC
 
   return { characters: categorised, categories };
 }
+
+/** Copies the fields by name. */
+const readTowerFloor = (saved: { floor: number; lastFloor: number; part?: { from: number; to: number } | null } | null | undefined): TowerFloor | null =>
+  saved ? { floor: saved.floor, lastFloor: saved.lastFloor, part: saved.part ? { from: saved.part.from, to: saved.part.to } : null } : null;
 
 const isRating = (value: unknown) => Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 100;
 

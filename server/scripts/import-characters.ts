@@ -19,11 +19,12 @@ import { connect } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import mongoose from 'mongoose';
-import { readCloudinaryUrl, readPort, SetupError } from '../src/config/env.ts';
-import { minCategorySize } from '../src/config/game.ts';
+import { readAttributeWeights, readCloudinaryUrl, readPort, SetupError } from '../src/config/env.ts';
+import { attributes as configured, minCategorySize, withWeights } from '../src/config/game.ts';
 import { errorText } from '../src/errorText.ts';
 import { CharacterModel, type CharacterRecord } from '../src/persistence/characterModel.ts';
 import { disconnectDatabase } from '../src/persistence/database.ts';
+import { bossSize, buildBosses, countBests, firstBossFloor } from '../src/tower/bosses.ts';
 import { applyIdChange, planIdChange, type IdPlan } from './changeIds.ts';
 import { connectTo } from './chooseDatabase.ts';
 import { readCharacterSheet, type SheetCharacter } from './characterSheet.ts';
@@ -71,6 +72,7 @@ async function run(): Promise<number> {
   for (const notice of notices) console.log(`\n${notice}`);
   const facePositions = values['no-upload'] ? new Map<string, string>() : readFacePositions();
   await printFacePositions(characters, facePositions);
+  if (values.check) printBosses(characters);
   if (values.check && !changeIds && !values.estimate && !live) {
     console.log('\nThe sheet is valid. Nothing was saved, because this was only a check.');
     return 0;
@@ -255,6 +257,28 @@ function printAnimeCounts(characters: SheetCharacter[]): void {
   console.log(`\n${characters.length} characters from ${counts.size} anime:`);
   for (const [anime, count] of [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
     console.log(`  ${String(count).padStart(4)}  ${anime}${count >= minCategorySize ? '' : '  (Special Mentions)'}`);
+  }
+}
+
+/** Who stands in each boss of the Tower that the sheet gives, as the server will build them. Never a rating. */
+function printBosses(characters: SheetCharacter[]): void {
+  const weights = readAttributeWeights();
+  const attributes = withWeights(configured, weights);
+  const bosses = buildBosses(characters, attributes) ?? [];
+  if (bosses.length === 0) {
+    console.log(`\nNobody has a Tower Floor, so the Tower ends on floor ${firstBossFloor - 1}.`);
+    return;
+  }
+  console.log(`\nThe Tower’s bosses from floor ${firstBossFloor} on, by ${weights ? 'the weights in .env' : 'equal weights, because .env has none'}. The server must have the same weights:`);
+  bosses.forEach((boss, index) => {
+    const floor = firstBossFloor + index;
+    const missing = bossSize(floor) - boss.length;
+    const note = missing > 0 ? ` (${missing} fewer than ${bossSize(floor)}, because nobody else in its part adds anything)` : '';
+    console.log(`  Floor ${floor}: ${boss.map(({ name }) => name).join(' × ')}${note}. ${countBests(boss, characters, attributes)} of ${attributes.length} best ratings.`);
+  });
+  const ofLast = countBests(bosses.at(-1)!, characters, attributes);
+  if (ofLast < attributes.length) {
+    console.warn(`\nWarning: the last boss has only ${ofLast} of the ${attributes.length} best ratings, so a player can win rounds against it. Give it a wider part of the list, or another first character.`);
   }
 }
 

@@ -2,6 +2,14 @@ import { model, Schema } from 'mongoose';
 
 export type Media = { url: string; publicId: string };
 
+/**
+ * PRIVATE, like a rating: this character leads the boss of a floor above the normal ones in the
+ * Tower. Its partners come from `part` of the list, in percent. The first of these bosses is
+ * alone, so it has none. Each also says which floor is the last, so that the server notices
+ * when one of them is missing.
+ */
+export type TowerFloor = { floor: number; lastFloor: number; part: { from: number; to: number } | null };
+
 export type CharacterRecord = {
   slug: string;
   name: string;
@@ -19,6 +27,8 @@ export type CharacterRecord = {
   isActive: boolean;
   /** Never on the landing page. Characters saved before this existed don't have it. */
   isHidden?: boolean;
+  /** Most characters have none. Those saved before this existed don't have the field. */
+  towerFloor?: TowerFloor | null;
   entryEffect: { video: Media | null; sound: Media | null; durationMs: number } | null;
 };
 
@@ -37,6 +47,15 @@ const imageSchema = new Schema(
   { _id: false },
 );
 
+const towerFloorSchema = new Schema(
+  {
+    floor: { type: Number, required: true },
+    lastFloor: { type: Number, required: true },
+    part: { type: new Schema({ from: { type: Number, required: true }, to: { type: Number, required: true } }, { _id: false }), default: null },
+  },
+  { _id: false },
+);
+
 const characterSchema = new Schema(
   {
     slug: { type: String, required: true, unique: true },
@@ -48,6 +67,8 @@ const characterSchema = new Schema(
     // PRIVATE. select: false leaves ratings out of every query unless the code
     // asks for them with .select('+ratings').
     ratings: { type: Map, of: { type: Number, min: 0, max: 100 }, required: true, select: false },
+    // PRIVATE too, in the same way.
+    towerFloor: { type: towerFloorSchema, select: false },
     ratingVersion: { type: Number, default: 1 },
     isActive: { type: Boolean, default: true },
     isHidden: { type: Boolean, default: false },

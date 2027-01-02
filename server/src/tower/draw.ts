@@ -22,13 +22,16 @@ export type TowerCharacter = {
 /** One character, or a fusion of several. */
 export type Opponent = TowerCharacter[];
 
+/** From one place in the list of all characters to another, in percent. */
+export type Part = { from: number; to: number };
+
 /** PRIVATE. It never changes during a run. */
 export type DrawnRun = {
   /** With their weights, which are PRIVATE. */
   attributes: Attribute[];
   /** One for each attribute, in the order they come. */
   cards: TowerCharacter[];
-  /** For each floor, those the player can choose from. A boss waits alone. */
+  /** For each floor, those the player can choose from. A boss waits alone. The last one is the end of the Tower. */
   floors: Opponent[][];
 };
 
@@ -46,9 +49,10 @@ export const scoreOf = (attributes: Attribute[], ratingOf: (key: string) => numb
 
 /**
  * Null if there are too few characters. The cards come first and from everyone, so each
- * character is as likely as any other. No character comes twice in a run.
+ * character is as likely as any other. No character comes twice among the cards and on the
+ * normal floors. Above those wait the bosses, the same in every run, and anyone can be in them.
  */
-export function drawRun(characters: CatalogueCharacter[], attributes: Attribute[], randomInt: RandomInt): DrawnRun | null {
+export function drawRun(characters: CatalogueCharacter[], attributes: Attribute[], randomInt: RandomInt, bosses: CatalogueCharacter[][] = []): DrawnRun | null {
   if (attributes.length === 0 || characters.length < countNeeded(attributes.length)) return null;
   const used = new Set<string>();
 
@@ -63,16 +67,30 @@ export function drawRun(characters: CatalogueCharacter[], attributes: Attribute[
   }
 
   const cards = take(characters, attributes.length);
-  const byScore = characters
-    .map((character) => ({ character, score: scoreOf(attributes, (key) => character.ratings[key] ?? 0) }))
-    .sort((a, b) => a.score - b.score || (a.character.slug < b.character.slug ? -1 : 1))
-    .map(({ character }) => character);
+  const byScore = sortByScore(characters, attributes);
   const floors = towerSettings.floors.map((floor) => {
     const fighters = take(findPart(byScore, floor, used), choicesOn(floor) * floor.fighters);
     return Array.from({ length: choicesOn(floor) }, (_, index) => fighters.slice(index * floor.fighters, (index + 1) * floor.fighters));
   });
+  const bossFloors = bosses.map((boss) => [boss.map((character) => copy(character, attributes))]);
 
-  return { attributes: attributes.map(({ key, name, description, weight }) => ({ key, name, description, weight })), cards, floors };
+  return { attributes: attributes.map(({ key, name, description, weight }) => ({ key, name, description, weight })), cards, floors: [...floors, ...bossFloors] };
+}
+
+/** All of them by their weighted score, the weakest first. */
+export const sortByScore = <Item extends { slug: string; ratings: Record<string, number> }>(characters: Item[], attributes: Attribute[]): Item[] =>
+  characters
+    .map((character) => ({ character, score: scoreOf(attributes, (key) => character.ratings[key] ?? 0) }))
+    .sort((a, b) => a.score - b.score || (a.character.slug < b.character.slug ? -1 : 1))
+    .map(({ character }) => character);
+
+/** Where a part begins and ends in a list of this length. */
+const edgesOf = (length: number, { from, to }: Part) => ({ start: Math.floor((length * from) / 100), end: Math.ceil((length * to) / 100) });
+
+/** Everyone in this part of the list, used or not. */
+export function cutPart<Item>(byScore: Item[], part: Part): Item[] {
+  const { start, end } = edgesOf(byScore.length, part);
+  return byScore.slice(start, end);
 }
 
 /**
@@ -80,8 +98,7 @@ export function drawRun(characters: CatalogueCharacter[], attributes: Attribute[
  * few, the part grows by one character at both ends until there are enough.
  */
 export function findPart<Item extends { slug: string }>(byScore: Item[], floor: Floor, used: ReadonlySet<string>): Item[] {
-  let start = Math.floor((byScore.length * floor.from) / 100);
-  let end = Math.ceil((byScore.length * floor.to) / 100);
+  let { start, end } = edgesOf(byScore.length, floor);
   for (;;) {
     const part = byScore.slice(Math.max(0, start), end).filter(({ slug }) => !used.has(slug));
     const isWhole = start <= 0 && end >= byScore.length;

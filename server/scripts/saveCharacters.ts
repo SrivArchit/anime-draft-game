@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { SetupError } from '../src/config/env.ts';
 import { CharacterModel, type CharacterRecord } from '../src/persistence/characterModel.ts';
 import { findIdConflicts } from './changeIds.ts';
@@ -37,7 +38,7 @@ export async function saveCharacters(
   images: ImageService | null,
   facePositions: FacePositions = new Map(),
 ): Promise<SaveReport> {
-  const records = (await CharacterModel.find().select('+ratings').lean()) as unknown as CharacterRecord[];
+  const records = (await CharacterModel.find().select('+ratings +towerFloor').lean()) as unknown as CharacterRecord[];
 
   // Ids are never reused. An Id that now names another character would overwrite it.
   const conflicts = findIdConflicts(records, sheet);
@@ -87,6 +88,7 @@ export async function saveCharacters(
       (current.title ?? '') === character.title &&
       current.anime === character.anime &&
       (current.isHidden ?? false) === character.isHidden &&
+      isDeepStrictEqual(current.towerFloor ?? null, character.towerFloor) &&
       current.image.url === image.url &&
       current.image.sourceUrl === image.sourceUrl &&
       (current.image.faceCoordinates ?? null) === (image.faceCoordinates ?? null);
@@ -105,6 +107,7 @@ export async function saveCharacters(
       ratingVersion: current === undefined ? 1 : current.ratingVersion + (ratingsChanged ? 1 : 0),
       isActive: true,
       isHidden: character.isHidden,
+      towerFloor: character.towerFloor,
       entryEffect: current?.entryEffect ?? null,
     });
     (current === undefined ? report.added : report.updated).push(character.name);
