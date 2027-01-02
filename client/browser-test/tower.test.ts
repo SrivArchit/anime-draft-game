@@ -55,7 +55,7 @@ const build = (page: Page) => page.locator('[data-region=build]');
 const freeSlots = (page: Page) => build(page).getByRole('button');
 const cardName = (page: Page) => page.locator('[data-region=main] article').first().getAttribute('aria-label');
 const isAtCard = (page: Page, number: number) => heading(page, `Card ${number} of ${count}`).waitFor();
-const isOnFloor = (page: Page, floor: number) => heading(page, `Floor ${floor} of ${top}`).waitFor();
+const isOnFloor = (page: Page, floor: number) => heading(page, `Floor ${floor}`).waitFor();
 
 /** Starts a climb and places every card, and returns the climb's ID. */
 async function draft(page: Page): Promise<string> {

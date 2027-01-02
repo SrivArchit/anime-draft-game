@@ -78,15 +78,16 @@ export async function startPhonePage(gamePort: number): Promise<number> {
  * The game server for one test file. Its turns last 10 minutes longer than they show, so
  * that a slow computer never makes the server pick. Tests about the timer ask for real turns.
  * `isPhoneMode` gives it the settings of npm run dev:phone, and `hasAccounts` turns them on.
- * `pageFolder` holds a built page, which it then serves too, as on the host.
+ * `pageFolder` holds a built page, which it then serves too, as on the host. With a
+ * `secretTitle`, the Tower also has three made-up bosses above floor 10.
  */
-export async function startGameServer({ isPhoneMode = false, hasRealTurns = false, hasAccounts = false, pageFolder = '' } = {}) {
+export async function startGameServer({ isPhoneMode = false, hasRealTurns = false, hasAccounts = false, pageFolder = '', secretTitle = '' } = {}) {
   const folder = await mkdtemp(join(tmpdir(), 'anime-draft-browser-'));
   let child: ChildProcess | null = null;
 
   async function start(port = 0): Promise<number> {
     const settings = isPhoneMode ? [`--env-file=${phoneSettings}`] : [];
-    const started = spawn(process.execPath, [...settings, serverFile, folder, String(port), hasRealTurns ? 'real' : 'long', hasAccounts ? 'accounts' : 'off', pageFolder]);
+    const started = spawn(process.execPath, [...settings, serverFile, folder, String(port), hasRealTurns ? 'real' : 'long', hasAccounts ? 'accounts' : 'off', pageFolder, secretTitle]);
     child = started;
     let output = '';
     started.stderr.on('data', (data: Buffer) => void (output += data.toString()));

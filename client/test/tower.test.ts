@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { towerGrowth } from '../src/scene/moon.ts';
 import { askAgainMs, createTowerStore, keepAskingMs, sayWakingAfterMs } from '../src/tower/towerStore.ts';
-import { describeCleared, describeFighters, describePrize } from '../src/tower/words.ts';
+import { describeCleared, describeFighters, describePrize, nameFighters } from '../src/tower/words.ts';
 
 const character = (id: string, name = `Character ${id}`) => ({ characterId: id, name, title: '', anime: 'Test', imageUrl: 'https://example.com/a.png' });
 const attributes = [{ key: 'speed', name: 'Speed', description: '' }, { key: 'brain', name: 'Brain', description: '' }];
@@ -244,6 +244,9 @@ test('a closed page forgets everything, also in a late answer', async (t) => {
 
 test('the words', () => {
   assert.equal(describeFighters([character('a', 'Goku'), character('b', 'Light Yagami')]), 'Goku × Light Yagami');
+  const many = ['Goku', 'Light Yagami', 'Rin', 'Kabir'].map((name) => character(name, name));
+  assert.deepEqual([3, 4].map((count) => describeFighters(many.slice(0, count))), ['Goku × Light Yagami × Rin', 'Goku and 3 more']);
+  assert.equal(nameFighters(many), 'Goku, Light Yagami, Rin, Kabir');
   assert.deepEqual([0, 1, 4].map(describeCleared), ['No floors cleared', '1 floor cleared', '4 floors cleared']);
   const own = fight(1, { prize: 'own-was-better' });
   assert.notEqual(describePrize(own, attributes), describePrize(fight(1, { prize: 'equal' }), attributes));

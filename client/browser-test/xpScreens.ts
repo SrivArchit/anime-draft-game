@@ -3,10 +3,10 @@
 // with ranks added, so everything else on them is the same.
 
 import { roomStateSchema, xpUpdateSchema, type RoomState, type XpUpdate } from '@anime-draft/shared';
-import { signedIn } from './accountScreens.ts';
+import { signedIn, testSecretTitle } from './accountScreens.ts';
 import { makeScreens, roomCode, type Screen } from './madeUpRooms.ts';
 
-type Badge = Pick<RoomState['players'][number], 'rank' | 'title'>;
+type Badge = Pick<RoomState['players'][number], 'rank' | 'title' | 'secretTitle'>;
 
 /** By seat: Archit, Kabir, the longest name with the longest rank and title, and Mei, who is a guest. */
 const badges: Badge[] = [
@@ -15,8 +15,8 @@ const badges: Badge[] = [
   { rank: 'challenger', title: 'broke-billionaire' },
   { rank: null, title: null },
 ];
-/** The most text that a team's two players can have. */
-const longBadges: Badge[] = badges.map(() => ({ rank: 'challenger', title: 'broke-billionaire' }));
+/** The most text that everyone can have. */
+const longBadges: Badge[] = badges.map(() => ({ rank: 'challenger', title: 'secret', secretTitle: testSecretTitle }));
 const guest: Badge = { rank: null, title: null };
 
 /** Archit's level after a match that gave 50 XP, in the middle of level 7. */

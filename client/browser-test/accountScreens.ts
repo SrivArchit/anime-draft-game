@@ -93,6 +93,8 @@ const longName: Account = {
   tower: { bestFloor: 0, runs: 0 },
 };
 const recoveryCode = 'WWMQQ8ABWMXYZ9CD';
+/** Not the real one, and as long as it may be. */
+export const testSecretTitle = 'Crown of Test Towers';
 
 const clientId = 'made-up.apps.googleusercontent.com';
 
@@ -278,6 +280,7 @@ const screens: ({ name: string } & AccountsOnScreen)[] = [
   // --- The profile ---
   { name: 'account-profile', account: signedIn, path: '/profile' },
   { name: 'account-profile-all-titles', account: veteran, path: '/profile' },
+  { name: 'account-profile-secret-title', account: { ...veteran, title: 'secret', titles: [...veteran.titles, 'secret'], secretTitle: testSecretTitle }, path: '/profile' },
   { name: 'account-profile-long-name', account: { ...longName, hasGoogle: true }, hasGoogle: true, path: '/profile' },
   { name: 'account-profile-google', account: signedIn, hasGoogle: true, path: '/profile', steps: async (page) => void (await button(page, 'Connect Google').waitFor()) },
   { name: 'account-profile-google-only', account: { ...signedIn, hasPassword: false, hasGoogle: true }, path: '/profile' },

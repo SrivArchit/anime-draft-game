@@ -21,12 +21,12 @@ import { titleNews } from '../components/xp.ts';
 import { useRoom } from '../room/useRoom.ts';
 import { useIsStill } from '../scene/useMedia.ts';
 import { useFightSounds, useTowerSounds } from '../sound/useSounds.ts';
-import { describeCleared, describeFighters, describePrize, useFightClock, useOpenTower, useTower } from '../tower/useTower.ts';
+import { describeCleared, describeFighters, describePrize, nameFighters, useFightClock, useOpenTower, useTower } from '../tower/useTower.ts';
 
 const toStart = () => closePage('/');
 
 /**
- * The Tower, for one player: a draft, and then ten floors. The server decides everything. What
+ * The Tower, for one player: a draft, and then floor after floor. The server decides everything. What
  * shows depends on the climb it sends, and a fight it has decided is played here round by round.
  */
 export function TowerPage() {
@@ -41,7 +41,7 @@ export function TowerPage() {
     // The cards fly over whatever comes next, so this box stays while the parts in it change.
     <div className="absolute inset-x-0 top-0">
       {run.phase === 'draft' && <Draft run={run} />}
-      {run.phase === 'choose' && hasMovedOn && <Choose key={run.floor} tower={tower} run={run} />}
+      {run.phase === 'choose' && hasMovedOn && <Choose key={run.floor} run={run} />}
       {(run.phase === 'over' || (run.phase === 'choose' && !hasMovedOn)) && <Outcome key={run.step} tower={tower} run={run} />}
       <TowerFlights run={run} />
     </div>
@@ -63,9 +63,7 @@ function Entrance({ tower }: { tower: Tower | null }) {
             <>
               <ol className="mt-3 grid gap-2 leading-snug tablet:mt-4 tablet:gap-3 short:mt-2 short:gap-0.5 short:text-[14px]">
                 <li>Build a fighter from random cards, one attribute from each.</li>
-                <li>
-                  Then climb {tower.floors.length} floors. On each one you fight attribute against attribute, and a boss waits on floors {bossFloors(tower)}.
-                </li>
+                <li>Then climb as high as you can. On each floor you fight attribute against attribute, and a boss waits on floors {bossFloors(tower)}.</li>
                 <li>Choose a prize before each fight. Win, and their character takes that place in your build, if it’s better.</li>
                 <li>Lose once, and the climb is over.</li>
               </ol>
@@ -175,34 +173,31 @@ function Draft({ run }: { run: TowerRun }) {
   );
 }
 
-function Choose({ tower, run }: { tower: Tower; run: TowerRun }) {
+function Choose({ run }: { run: TowerRun }) {
   const { fight, isWaking } = useTower();
   const { problem, run: act } = useAction<string>();
   const { opponents, floor, attributes, nextBoss, hasPrize } = run;
   const isBoss = opponents.length === 1;
-  const isTop = !hasPrize;
   const [chosen, setChosen] = useState<number | null>(isBoss ? 0 : null);
   const [prizeKey, setPrizeKey] = useState<string | null>(null);
   const opponent = chosen === null ? null : opponents[chosen];
   const prize = attributes.find(({ key }) => key === prizeKey)?.name;
   // A round is short, so its pictures must be there before the fight. A boss is chosen from the start.
   useEffect(() => loadCardPictures([...(opponent ?? []), ...run.build.map(({ character }) => character)]), [chosen]);
-  const isReady = opponent && (isTop || prize);
-  const win = isTop ? 'Win, and the Tower is yours.' : `Win, and you get their ${prize} if it’s better than yours.`;
+  const isReady = opponent && (!hasPrize || prize);
+  const win = hasPrize ? `Win, and you get their ${prize} if it’s better than yours.` : 'Win, and you clear this floor.';
   const hint = isReady ? win : opponent ? 'Tap the attribute that you want as your prize.' : prize ? 'Choose an opponent.' : 'Choose an opponent, and tap the prize you want.';
 
   return (
     <Frame
       head={
         <>
-          <PageHeading className={title}>
-            Floor {floor} of {tower.floors.length}
-          </PageHeading>
-          {isBoss ? <p className={line}>{isTop ? 'The last boss. There’s no prize here but the Tower itself.' : 'A boss. There’s no other opponent on this floor.'}</p> : nextBoss && <NextBoss boss={nextBoss} />}
+          <PageHeading className={title}>Floor {floor}</PageHeading>
+          {isBoss ? <p className={line}>A boss. There’s no {hasPrize ? 'other opponent' : 'prize'} on this floor.</p> : nextBoss && <NextBoss boss={nextBoss} />}
         </>
       }
       main={<TowerOpponents opponents={opponents} chosen={chosen} onChoose={setChosen} />}
-      build={<TowerBuild run={run} title={isTop ? 'Your build' : 'Your build: tap the prize you want'} onPrize={isTop ? undefined : setPrizeKey} prizeKey={prizeKey} />}
+      build={<TowerBuild run={run} title={hasPrize ? 'Your build: tap the prize you want' : 'Your build'} onPrize={hasPrize ? setPrizeKey : undefined} prizeKey={prizeKey} />}
       foot={
         <>
           <p data-hint className="m-0 line-clamp-2 min-h-[2.5em] text-[13px] leading-[1.25] text-text-2 tablet:text-[15px] short:text-[13px]">
@@ -210,8 +205,8 @@ function Choose({ tower, run }: { tower: Tower; run: TowerRun }) {
           </p>
           <div className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4">
             <GiveUpButton />
-            <ActionButton type="button" disabled={!isReady} onClick={() => void (chosen !== null && act(() => fight(chosen, isTop ? null : prizeKey)))}>
-              {prize && !isTop ? `Fight for ${prize}` : 'Fight'}
+            <ActionButton type="button" disabled={!isReady} onClick={() => void (chosen !== null && act(() => fight(chosen, hasPrize ? prizeKey : null)))}>
+              {prize ? `Fight for ${prize}` : 'Fight'}
             </ActionButton>
           </div>
         </>
@@ -240,12 +235,12 @@ function Fight({ tower, run, fight }: { tower: Tower; run: TowerRun; fight: Towe
         attribute={run.attributes.find(({ key }) => key === round.attributeKey)}
         tag={round.attributeKey === fight.prizeKey && <span className="ml-2 font-body text-[14px] font-bold whitespace-nowrap text-highlight tablet:text-[18px]">★ Your prize</span>}
         sides={[
-          { key: 'you', name: 'You', members: null, points: pointsOf('you'), character: round.own, outcome: outcomeOf('you'), beside: isFusion && <span className="hidden h-7 short:block" />, under: isFusion && <div className="mt-1 h-9 short:hidden" /> },
+          { key: 'you', name: 'You', members: null, points: pointsOf('you'), character: round.own, outcome: outcomeOf('you'), beside: isFusion && <span className="hidden h-7 short:block" />, under: isFusion && <FacesBelow fight={fight} fighterId={null} /> },
           {
             ...{ key: 'tower', name: 'Tower', members: null, points: pointsOf('tower'), character: round.other, outcome: outcomeOf('tower') },
             // Under the card, or beside the name on a phone held sideways, where the card needs the height.
-            beside: isFusion && <FusionFaces fight={fight} fighterId={round.other.characterId} className="hidden h-7 short:flex" />,
-            under: isFusion && <FusionFaces fight={fight} fighterId={round.other.characterId} className="mt-1 flex h-9 justify-center short:hidden" />,
+            beside: isFusion && <FacesBeside fight={fight} fighterId={round.other.characterId} />,
+            under: isFusion && <FacesBelow fight={fight} fighterId={round.other.characterId} />,
           },
         ]}
         phase={isLook ? 'look' : 'result'}
@@ -256,23 +251,43 @@ function Fight({ tower, run, fight }: { tower: Tower; run: TowerRun; fight: Towe
           <ActionButton type="button" outlined onClick={endFight}>
             Skip
           </ActionButton>
-          <p className="m-0 line-clamp-2 min-w-0 flex-1 text-[13px] leading-snug text-text-2 tablet:text-[15px]">Against {describeFighters(fight.opponent)}</p>
+          <p className="m-0 line-clamp-2 min-w-0 flex-1 text-[13px] leading-snug text-text-2 tablet:text-[15px]">
+            Against <span aria-hidden>{describeFighters(fight.opponent)}</span>
+            <span className="sr-only">{nameFighters(fight.opponent)}</span>
+          </p>
         </div>
       </FightStage>
     </div>
   );
 }
 
+type FacesProps = { fight: TowerFight; fighterId: string | null };
+
 /** Everyone in a fusion, with a bright border around the one who fights this round. */
-const FusionFaces = ({ fight, fighterId, className }: { fight: TowerFight; fighterId: string; className: string }) => (
-  <span aria-hidden className={`gap-1 ${className}`}>
-    {fight.opponent.map((character) => (
-      <span key={character.characterId} className={`aspect-square h-full border-2 ${character.characterId === fighterId ? 'border-highlight' : 'border-line opacity-60'}`}>
-        <CharacterPicture character={character} shape="face" />
-      </span>
-    ))}
+const faces = ({ fight, fighterId }: FacesProps, size: string) =>
+  fight.opponent.map((character) => (
+    <span key={character.characterId} data-fighter={character.characterId === fighterId ? 'now' : 'waits'} className={`aspect-square min-w-0 border-2 ${size} ${character.characterId === fighterId ? 'border-highlight' : 'border-line opacity-60'}`}>
+      <CharacterPicture character={character} shape="face" />
+    </span>
+  ));
+
+/** On a phone held sideways: one row that takes what the name leaves over. */
+const FacesBeside = (props: FacesProps) => (
+  <span aria-hidden className="hidden h-7 min-w-0 flex-1 items-center gap-0.5 short:flex">
+    {faces(props, 'max-w-7 flex-1')}
   </span>
 );
+
+/** Everywhere else: under the card, more than four in two rows. The player's side has the same without a fighter, unseen, so both cards are as large. */
+function FacesBelow(props: FacesProps) {
+  const count = props.fight.opponent.length;
+  const columns = count > 4 ? Math.ceil(count / 2) : count;
+  return (
+    <div aria-hidden className={`mt-1 grid justify-center gap-1 short:hidden ${props.fighterId === null ? 'invisible' : ''}`} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 36px))` }}>
+      {faces(props, '')}
+    </div>
+  );
+}
 
 // --- After a fight --------------------------------------------------------------------------
 
@@ -297,6 +312,7 @@ function Outcome({ tower, run }: { tower: Tower; run: TowerRun }) {
   const prizeRound = lastFight?.rounds.find(({ attributeKey }) => attributeKey === lastFight.prizeKey);
   const hasPrize = !isOver && lastFight?.prize != null && prizeRound !== undefined;
   const isTaken = lastFight?.prize === 'taken';
+  const goesOn = !isOver && floorsCleared === tower.floors.length; // the last of the normal floors
 
   return (
     <Frame
@@ -306,6 +322,7 @@ function Outcome({ tower, run }: { tower: Tower; run: TowerRun }) {
           <p className={line}>
             {end === 'given-up' ? 'You gave up this climb.' : lastFight && describeFight(lastFight)}
             {isOver && ` ${describeCleared(floorsCleared)}. Your best: ${record.bestFloor}.`}
+            {goesOn && ' The Tower goes on.'}
           </p>
           {hasPrize && (
             <div data-prize className="m-0 mt-2 flex items-center gap-2.5 text-[14px] leading-tight font-bold tablet:text-[17px] short:mt-1 short:text-[13px]">
@@ -326,7 +343,7 @@ function Outcome({ tower, run }: { tower: Tower; run: TowerRun }) {
           )}
           {tower.account && run.xp === 0 && floorsCleared > 0 && <p className={line}>Your best climb today already gave the XP for these floors.</p>}
           {!tower.account && isOver && isOn && floorsCleared > 0 && <p className={line}>Signed in, you’d get XP for every cleared floor.</p>}
-          {news && <p className="m-0 mt-1 text-[14px] leading-snug font-bold text-highlight">{news}</p>}
+          {news && <p className="m-0 mt-1 text-[14px] leading-snug font-bold text-highlight short:line-clamp-1">{news}</p>}
         </>
       }
       main={
@@ -335,7 +352,8 @@ function Outcome({ tower, run }: { tower: Tower; run: TowerRun }) {
             <h2 id="last-fight" className="m-0 font-body text-[14px] leading-tight font-bold max-tablet:sr-only short:sr-only desktop:mb-1 desktop:text-[17px]">
               {isOver ? `Your last fight, on floor ${lastFight.floor}` : 'The fight'}
             </h2>
-            <div className="min-h-0 overflow-y-auto">
+            {/* Its hidden texts for screen readers stay inside it, or they would make the page scroll. */}
+            <div className="relative min-h-0 overflow-y-auto">
               <TowerRounds fight={lastFight} attributes={attributes} />
             </div>
           </section>

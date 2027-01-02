@@ -1874,7 +1874,7 @@ The `shared` folder is the reason for using one repository. Both apps import the
 | `HOST` | Optional. The address that takes connections. The default, `127.0.0.1`, is only this computer. |
 | `TRUSTED_PROXY` | Optional. The hosting proxies whose forwarded addresses count |
 | `ATTRIBUTE_WEIGHTS` | Optional and private. The final weights. Without it, all attributes count the same |
-| `SECRET_TITLE` | Optional and private. The name of the title for beating the last floor of the Tower, at most 30 characters. Without it, nobody gets that title |
+| `SECRET_TITLE` | Optional and private. The name of the title for beating the last floor of the Tower, at most 20 characters. Without it, nobody gets that title |
 | `ACCOUNTS` | Optional. `on` turns accounts on |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_ADDRESSES` | Optional. For the "Sign in with Google" button |
 | `HANDOVER` | Optional. `on` is for a host that starts the new server before it stops the old one |

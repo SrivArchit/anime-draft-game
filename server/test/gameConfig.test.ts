@@ -51,7 +51,7 @@ test('the secret title’s name comes from SECRET_TITLE, and no message repeats 
     delete process.env.SECRET_TITLE;
     assert.equal(readSecretTitle(), null);
     assert.deepEqual([readWith(''), readWith('  '), readWith(' The Test Crown ')], [null, null, 'The Test Crown']);
-    for (const wrong of ['x'.repeat(31), 'final boss']) {
+    for (const wrong of ['x'.repeat(21), 'final boss']) {
       assert.throws(() => readWith(wrong), (error) => error instanceof SetupError && error.message.startsWith('SECRET_TITLE must ') && !error.message.includes(wrong));
     }
   } finally {

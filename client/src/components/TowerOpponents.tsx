@@ -1,5 +1,6 @@
 import type { TowerRun } from '@anime-draft/shared';
-import { describeFighters, shortName } from '../tower/useTower.ts';
+import type { CSSProperties } from 'react';
+import { describeFighters, mostShown, shortName } from '../tower/useTower.ts';
 import { CharacterPicture } from './CharacterPicture.tsx';
 
 type Fighters = TowerRun['opponents'][number];
@@ -16,6 +17,39 @@ function Faces({ fighters }: { fighters: Fighters }) {
             <CharacterPicture character={character} shape={count === 1 ? 'card' : 'face'} />
           </span>
         ))}
+      </span>
+    </span>
+  );
+}
+
+/** The side of each small square, so that this many are as large as possible in a box of this shape, its width divided by its height. */
+function faceSize(count: number, shape: number): string {
+  const sizeIn = (columns: number) => Math.min(shape / columns, 1 / Math.ceil(count / columns));
+  const columns = Array.from({ length: count }, (_, index) => index + 1).reduce((best, next) => (sizeIn(next) > sizeIn(best) ? next : best));
+  return `min((100cqw - 1px) / ${columns}, (100cqh - 1px) / ${Math.ceil(count / columns)})`;
+}
+
+/** A large boss: the first one large, and the others as small faces beside it, or below it where the box is tall. */
+function ManyFaces({ fighters: [first, ...others] }: { fighters: Fighters }) {
+  const sizes = { '--flat': faceSize(others.length, 3), '--square': faceSize(others.length, 1), '--narrow': faceSize(others.length, 0.55) } as CSSProperties;
+  return (
+    <span className="block min-h-0 flex-1 [container-type:size]">
+      <span className="flex size-full flex-col gap-1 [@container(min-aspect-ratio:1/1)]:flex-row">
+        <span data-boss-first className="block min-h-0 flex-[3] border border-line-2 [@container(min-aspect-ratio:1/1)]:w-[min(75cqh,55cqw)] [@container(min-aspect-ratio:1/1)]:flex-none">
+          <CharacterPicture character={first!} shape="card" />
+        </span>
+        {/* Beside the first one, no face is higher than half of it. */}
+        <span className="block min-h-0 min-w-0 flex-1 [--most:100cqh] [container-type:size] [@container(min-aspect-ratio:1/1)]:[--most:50cqh]">
+          <span style={sizes} className="flex size-full flex-wrap content-center justify-center [--face:var(--square)] [@container(max-aspect-ratio:3/4)]:[--face:var(--narrow)] [@container(min-aspect-ratio:2/1)]:[--face:var(--flat)]">
+            {others.map((character) => (
+              <span key={character.characterId} data-boss-face className="block size-[min(var(--face),var(--most))] p-px">
+                <span className="block size-full border border-line-2">
+                  <CharacterPicture character={character} shape="face" />
+                </span>
+              </span>
+            ))}
+          </span>
+        </span>
       </span>
     </span>
   );
@@ -51,7 +85,7 @@ const card = 'punched m-0 flex h-full min-w-0 flex-1 flex-col rounded-none borde
 
 type TowerOpponentsProps = { opponents: Fighters[]; chosen: number | null; onChoose: (index: number) => void };
 
-/** Who waits on this floor: three to choose from, or one boss. A fusion shows all its faces. */
+/** Who waits on this floor: three to choose from, or one boss. A fusion shows all its faces, and up to three names. */
 export function TowerOpponents({ opponents, chosen, onChoose }: TowerOpponentsProps) {
   const isBoss = opponents.length === 1;
   const [boss, ...others] = isBoss ? opponents[0]! : [];
@@ -66,7 +100,15 @@ export function TowerOpponents({ opponents, chosen, onChoose }: TowerOpponentsPr
     <section aria-label={isBoss ? 'The boss' : 'Choose an opponent'} className="flex h-full min-h-0 justify-center gap-2 tablet:gap-3 desktop:gap-4">
       {opponents.map((fighters, index) => {
         const isChosen = index === chosen;
-        const inside = (
+        const isLarge = fighters.length > mostShown;
+        const inside = isLarge ? (
+          <>
+            <ManyFaces fighters={fighters} />
+            <strong aria-hidden className="mt-1 line-clamp-2 shrink-0 font-display text-[17px] leading-[1.15] font-normal short:line-clamp-1 short:text-[15px] tablet:text-[20px] desktop:mt-2 desktop:text-[24px]">
+              {describeFighters(fighters.map(({ name }) => ({ name: shortName(name) })))}
+            </strong>
+          </>
+        ) : (
           <>
             <Faces fighters={fighters} />
             <span aria-hidden className="mt-1 block leading-[1.2] desktop:mt-2">

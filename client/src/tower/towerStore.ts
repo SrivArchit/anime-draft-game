@@ -152,7 +152,7 @@ export function createTowerStore({ storage, fetch, now, onXp, onSignedOut }: Tow
     /** A new climb. It takes the place of the one on the page, which must be over. */
     start: () => send('/start', { replaces: view.tower?.run?.runId ?? null }),
     place: (attributeKey: string) => move('/place', { attributeKey }),
-    /** `opponent` counts from 0. The top floor has no prize. */
+    /** `opponent` counts from 0. A floor can have no prize. */
     fight: (opponent: number, prizeKey: string | null) => move('/fight', { opponent, prizeKey }),
     giveUp: () => move('/give-up', {}),
     /** The last round is over, or the player skipped the rest. */

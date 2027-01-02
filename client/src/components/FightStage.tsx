@@ -146,7 +146,7 @@ function Dots({ round, roundCount, shown }: Pick<FightStageProps, 'round' | 'rou
 function SideName({ side }: { side: FightSide }) {
   return (
     <div className="m-0 mb-1 flex min-w-0 items-baseline justify-between gap-x-2 leading-tight">
-      <span className="flex min-w-0 items-center gap-1.5">
+      <span className="flex min-w-0 flex-1 items-center gap-1.5">
         <span className="min-w-0 truncate text-[14px] font-bold tablet:text-[17px]" title={side.members ?? side.name}>
           {side.name}
           {side.members && <span className="font-normal text-text-2 max-tablet:hidden"> · {side.members}</span>}

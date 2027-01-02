@@ -93,7 +93,7 @@ function isPageAddress(text: string): boolean {
 // has it, and messages are printed, so none may repeat it.
 const secretTitle = z
   .string()
-  .max(30, 'must have at most 30 characters')
+  .max(20, 'must have at most 20 characters') // as long as the other titles, so that it fits everywhere
   .refine((text) => titles.every(({ name }) => name.toLowerCase() !== text.toLowerCase()), 'must not be the name of another title')
   .optional()
   .transform((text) => text ?? null);

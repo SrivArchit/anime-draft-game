@@ -10,7 +10,7 @@ import { after, afterEach, test } from 'node:test';
 import type { BrowserContext, Page } from 'playwright-core';
 import { Server } from 'socket.io';
 import type { RoomState, SideState, XpUpdate } from '@anime-draft/shared';
-import { makeAccountsConfig, serveAccounts } from './accountScreens.ts';
+import { makeAccountsConfig, serveAccounts, testSecretTitle } from './accountScreens.ts';
 import { button, resize, startChrome, startPage, until } from './browser.ts';
 import { makeConfig, makeScreens, makeShowcase, roomCode, type Screen } from './madeUpRooms.ts';
 import { xpScreens } from './xpScreens.ts';
@@ -808,7 +808,7 @@ test('every lobby fits a laptop window of 1528 x 732 without scrolling, also wit
       const isTeam = name === 'lobby-ranks-team';
       const players = current!.players.map((player, seat) => ({
         ...player,
-        ...{ username: 'W'.repeat(16), rank: 'challenger' as const, title: 'broke-billionaire' as const, connection: 'reconnecting' as const, graceRemainingMs: 20_000 },
+        ...{ username: 'W'.repeat(16), rank: 'challenger' as const, title: 'secret' as const, secretTitle: testSecretTitle, connection: 'reconnecting' as const, graceRemainingMs: 20_000 },
         wantsToSwitch: isTeam && seat < 2,
       }));
       io.emit('room_state', { ...current, version: current!.version + 1, players });

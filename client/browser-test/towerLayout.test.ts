@@ -35,11 +35,61 @@ test('the picture of a boss is whole on phones, as high as his card, with his na
   }
 });
 
+test('a large boss shows one large picture and every other face as a square, and a screen reader gets every name', limit, async () => {
+  for (const [name, count] of [['tower-choose-high-5', 5], ['tower-choose-high-10', 10], ['tower-choose-high-12', 12]] as const) {
+    const screen = towerScreens.find((one) => one.name === name)!;
+    const names = screen.accounts!.tower!.now!.run!.opponents[0]!.map((character) => character.name);
+    const page = await open(screen);
+    assert.equal(names.length, count);
+    await page.locator('[data-opponent]').getByText(`${names[0]} and ${count - 1} more`, { exact: true }).waitFor();
+    const label = await page.locator('[data-opponent]').getAttribute('aria-label');
+    assert.ok(names.every((one) => label!.includes(one)), label!);
+    for (const [width, height] of sizes.filter(([, height]) => height >= 325)) {
+      await resize(page, width, height);
+      const at = `${name} at ${width} x ${height}`;
+      const { card, first, faces } = await page.evaluate(() => {
+        const boxOf = (element: Element) => (({ left, right, top, bottom, width, height }) => ({ left, right, top, bottom, width, height }))(element.getBoundingClientRect());
+        return { card: boxOf(document.querySelector('[data-opponent]')!), first: boxOf(document.querySelector('[data-boss-first]')!), faces: [...document.querySelectorAll('[data-boss-face]')].map(boxOf) };
+      });
+      assert.equal(faces.length, count - 1, at);
+      for (const face of faces) {
+        assert.ok(Math.abs(face.width - face.height) < 0.5 && face.width >= 24, `${at}: a face is ${face.width} x ${face.height}`);
+        assert.ok(face.left >= card.left && face.right <= card.right && face.top >= card.top && face.bottom <= card.bottom, `${at}: a face is outside the card`);
+        assert.ok(face.left >= first.right || face.top >= first.bottom, `${at}: a face covers the large picture`);
+        assert.ok(face.width * face.height < first.width * first.height, `${at}: the first one is the largest`);
+      }
+    }
+    await page.context().close();
+  }
+});
+
+test('in a fight against a large boss, one face has the bright border, and both cards are as high', limit, async () => {
+  for (const [name, count] of [['tower-fight-high-5', 5], ['tower-fight-high-10', 10], ['tower-fight-high-12', 12]] as const) {
+    const page = await open(towerScreens.find((one) => one.name === name)!);
+    for (const [width, height] of sizes.filter(([width, height]) => (width < 620 || height < 500 ? height >= 325 : height >= 600))) {
+      await resize(page, width, height);
+      const at = `${name} at ${width} x ${height}`;
+      const { faces, cards } = await page.evaluate(() => {
+        const isShown = (element: Element) => element.checkVisibility({ visibilityProperty: true });
+        return {
+          faces: [...document.querySelectorAll('[data-fighter]')].filter(isShown).map((face) => ({ width: face.getBoundingClientRect().width, fights: (face as HTMLElement).dataset.fighter })),
+          cards: [...document.querySelectorAll<HTMLElement>('[data-fight-card]')].map(({ offsetHeight }) => offsetHeight),
+        };
+      });
+      assert.equal(faces.length, count, at);
+      assert.equal(faces.filter(({ fights }) => fights === 'now').length, 1, at);
+      assert.ok(faces.every(({ width }) => width >= 16), `${at}: the faces are ${faces[0]!.width}px wide`);
+      assert.equal(cards[0], cards[1], at);
+    }
+    await page.context().close();
+  }
+});
+
 const allTowerScreens = [...towerScreens, ...[8, 9].flatMap(makeTowerScreens)];
-for (const part of [0, 1]) {
+for (const part of [0, 1, 2, 3]) {
   test(`every screen of the Tower fits without scrolling, also on a phone held sideways, part ${part + 1}`, limit, async () => {
     const found: string[] = [];
-    for (const screen of allTowerScreens.filter((_, index) => index % 2 === part)) {
+    for (const screen of allTowerScreens.filter((_, index) => index % 4 === part)) {
       const page = await open(screen);
       for (const [width, height] of sizes.filter(([width, height]) => (width < 620 || height < 500 ? height >= 325 : height >= 600))) {
         await resize(page, width, height);

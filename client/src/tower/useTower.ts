@@ -6,7 +6,7 @@ import { useAccount } from '../account/useAccount.ts';
 import { accounts } from '../room/useRoom.ts';
 import { createTowerStore } from './towerStore.ts';
 
-export { describeCleared, describeFighters, describePrize, shortName } from './words.ts';
+export { describeCleared, describeFighters, describePrize, mostShown, nameFighters, shortName } from './words.ts';
 
 const store = createTowerStore({
   // Asked for each time, because a browser that blocks storage throws already here.

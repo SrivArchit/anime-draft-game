@@ -3,7 +3,7 @@
 
 import type { Tower, TowerFight, TowerRun } from '@anime-draft/shared';
 import { attributes, towerSettings } from '../../server/src/config/game.ts';
-import { pictures, signedIn, type AccountsOnScreen } from './accountScreens.ts';
+import { pictures, signedIn, testSecretTitle, type AccountsOnScreen } from './accountScreens.ts';
 import { button, heading } from './browser.ts';
 import type { Screen } from './madeUpRooms.ts';
 
@@ -28,15 +28,18 @@ const wonRounds = ['you', 'you', 'tower', 'you', null, 'tower', 'you', 'you', 't
 const lostRounds = ['tower', 'you', 'tower', 'tower', 'you', 'tower', null, 'tower', 'you', 'tower'] as const;
 const labels = ['neg', 'mid', 'extreme', 'low', 'even', 'high', 'extreme', 'mid', 'high', 'low'] as const;
 
-function makeFight(parts: Parts, floor: number, isWon: boolean, prize: TowerFight['prize']): TowerFight {
-  const opponent = fighters(parts, 20, towerSettings.floors[floor - 1]!.fighters);
+/** Above the normal floors, each boss has one character more than the one below. */
+const fightersOn = (floor: number): number => towerSettings.floors[floor - 1]?.fighters ?? floor - towerSettings.floors.length;
+
+/** Without a prize, the floor had none. */
+function makeFight(parts: Parts, floor: number, isWon: boolean, prize: TowerFight['prize'], hasPrize = true): TowerFight {
+  const opponent = fighters(parts, 20, fightersOn(floor));
   const rounds = shownAttributes(parts.count).map(({ key }, index) => {
     const wonBy = (isWon ? wonRounds : lostRounds)[index]!;
     return { attributeKey: key, own: own(parts, index), other: opponent[index % opponent.length]!, wonBy, label: wonBy === null ? ('even' as const) : labels[index] === 'even' ? ('high' as const) : labels[index]! };
   });
-  const isTop = floor === towerSettings.floors.length;
   const pointsOf = (side: 'you' | 'tower') => rounds.filter(({ wonBy }) => wonBy === side).length;
-  return { floor, opponent, isWon, points: { you: pointsOf('you'), tower: pointsOf('tower') }, decidedBy: 'points', rounds, prizeKey: isTop ? null : 'speed', prize: isWon && !isTop ? prize : null };
+  return { floor, opponent, isWon, points: { you: pointsOf('you'), tower: pointsOf('tower') }, decidedBy: 'points', rounds, prizeKey: hasPrize ? 'speed' : null, prize: isWon && hasPrize ? prize : null };
 }
 
 function makeRun(parts: Parts, changes: Partial<TowerRun> = {}): TowerRun {
@@ -45,8 +48,8 @@ function makeRun(parts: Parts, changes: Partial<TowerRun> = {}): TowerRun {
   const isOver = changes.phase === 'over';
   return {
     ...{ runId: 'made-up-climb-01', step: 12, phase: 'choose', attributes: shownAttributes(parts.count), build: buildOf(parts), card: null, floor, floorsCleared: floor - 1, opponents: [], lastFight: null, end: null, xp: 0, newTitles: [] },
-    hasPrize: !isOver && floor < towerSettings.floors.length,
-    nextBoss: isOver ? null : { floor: bossFloor, characters: fighters(parts, 30, towerSettings.floors[bossFloor - 1]!.fighters) },
+    hasPrize: !isOver,
+    nextBoss: isOver || bossFloor === 0 ? null : { floor: bossFloor, characters: fighters(parts, 30, towerSettings.floors[bossFloor - 1]!.fighters) },
     ...changes,
   };
 }
@@ -54,9 +57,8 @@ const normal: Parts = { count: 10, isLong: false };
 const longest: Parts = { count: 10, isLong: true };
 
 const choose = (parts: Parts, floor: number): TowerRun => {
-  const { isBoss, fighters: count } = towerSettings.floors[floor - 1]!;
-  const run = makeRun(parts, { floor });
-  return { ...run, opponents: isBoss ? [run.nextBoss!.characters] : [0, 1, 2].map((index) => fighters(parts, 20 + 3 * index, count)) };
+  const isBoss = towerSettings.floors[floor - 1]?.isBoss ?? true;
+  return makeRun(parts, { floor, opponents: isBoss ? [fighters(parts, 30, fightersOn(floor))] : [0, 1, 2].map((index) => fighters(parts, 20 + 3 * index, fightersOn(floor))) });
 };
 const draft = (parts: Parts, filled: number): TowerRun => makeRun(parts, { step: filled, phase: 'draft', build: buildOf(parts, filled), card: own(parts, 15) });
 const cleared = (parts: Parts, floor: number, prize: TowerFight['prize'] = 'taken', xp = 0): TowerRun => ({ ...choose(parts, floor + 1), lastFight: makeFight(parts, floor, true, prize), xp });
@@ -66,7 +68,7 @@ const floors = towerSettings.floors.map(({ isBoss, fighters: count }) => ({ isBo
 /** A round stays for 10 minutes, so that a picture can be taken of it. */
 const makeTower = (run: TowerRun | null, isSignedIn: boolean, lookMs = 600_000): Tower => ({
   ...{ run, floors, lookMs, resultMs: 600_000 },
-  account: isSignedIn ? { bestFloor: 7, runs: 12, level: signedIn.level } : null,
+  account: isSignedIn ? { bestFloor: Math.max(7, run?.floorsCleared ?? 0), runs: 12, level: signedIn.level } : null,
 });
 
 type TowerScreen = { name: string; run?: TowerRun | null; then?: TowerRun; lookMs?: number; isSignedIn?: boolean; steps?: AccountsOnScreen['steps']; isBroken?: boolean };
@@ -116,7 +118,20 @@ const screens: TowerScreen[] = [
   { name: 'tower-end', run: over(normal, 6) },
   { name: 'tower-end-long-names', run: over(longest, 9, { xp: 40 }), isSignedIn: true },
   { name: 'tower-end-given-up', run: over(normal, 1, { end: 'given-up', lastFight: null, build: buildOf(normal, 4) }) },
-  { name: 'tower-end-beaten', run: over(normal, 10, { end: 'beaten', floorsCleared: 10, lastFight: makeFight(normal, 10, true, null), xp: 70, newTitles: ['final-boss'] }), isSignedIn: true },
+  // Above floor 10, with a boss of 1, 5, 10 and 12 characters. These numbers say nothing about the real bosses.
+  { name: 'tower-cleared-ten', run: { ...cleared(longest, 10, 'taken', 70), newTitles: ['final-boss'] }, isSignedIn: true },
+  { name: 'tower-choose-high-1', run: choose(normal, 11) },
+  { name: 'tower-choose-high-5', run: choose(normal, 15) },
+  { name: 'tower-choose-high-10', run: choose(normal, 20) },
+  { name: 'tower-choose-high-10-long-names', run: choose(longest, 20) },
+  { name: 'tower-choose-high-12', run: choose(normal, 22) },
+  { name: 'tower-choose-no-prize', run: { ...choose(normal, 14), hasPrize: false } },
+  { name: 'tower-fight-high-1', run: choose(normal, 11), then: { ...cleared(normal, 11), step: 13 }, steps: fight },
+  { name: 'tower-fight-high-5', run: choose(normal, 15), then: { ...cleared(normal, 15), step: 13 }, steps: fight },
+  { name: 'tower-fight-high-10', run: choose(normal, 20), then: { ...cleared(normal, 20), step: 13 }, steps: fight },
+  { name: 'tower-fight-high-12', run: choose(normal, 22), then: { ...cleared(normal, 22), step: 13 }, steps: fight },
+  { name: 'tower-fight-high-10-long-names', run: choose(longest, 20), then: { ...cleared(longest, 20), step: 13 }, lookMs: 50, steps: async (page) => (await fight(page), await page.locator('[data-label]').waitFor()) },
+  { name: 'tower-end-beaten', run: over(normal, 13, { end: 'beaten', floorsCleared: 13, lastFight: makeFight(normal, 13, true, null, false), xp: 70, newTitles: ['secret'], secretTitle: testSecretTitle }), isSignedIn: true },
 ];
 
 function toScreens(list: TowerScreen[]): Screen[] {
