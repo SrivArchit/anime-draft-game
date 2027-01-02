@@ -269,7 +269,7 @@ export const titles: { key: TitleKey; name: string; how: string; times: number }
   { key: 'by-a-hair', name: 'By a Hair', how: 'Win by less than 1 point. Not in a Clash.', times: 1 },
   { key: 'so-close', name: 'So Close', how: 'Lose 3 times by less than 1 point. Not in a Clash.', times: 3 },
   { key: 'big-brain', name: 'Big Brain', how: 'Get all 5 daily questions right on 5 days.', times: 5 },
-  { key: 'final-boss', name: 'Final Boss', how: 'Clear all 10 floors of the Tower.', times: 1 },
+  { key: 'final-boss', name: 'Final Boss', how: 'Clear floor 10 of the Tower.', times: 1 },
 ];
 
 /**
@@ -317,7 +317,7 @@ export const towerSettings = {
   ],
   /** How many opponents the player can choose from on a floor without a boss. */
   choices: 3,
-  /** For a cleared floor, and on top of it for the last one. Only the best run of a day counts. */
+  /** For a cleared floor, and on top of it for the last of these. Floors above them give none. Only the best run of a day counts. */
   xpPerFloor: 5,
   xpForTop: 20,
   /** Each round of a fight shows both characters, then the result. Shorter than in a match's Clash. */

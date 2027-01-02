@@ -2,7 +2,8 @@
 // over HTTP like the daily questions. Guests can play too, also with accounts off.
 //
 // Nothing here ever holds a rating, a weight or a total. Before a fight, nothing may depend on
-// a rating either, except which part of the list of characters the opponents come from.
+// a rating either, except which part of the list of characters the opponents come from, and who
+// is in a boss above the normal floors. Nothing says how many floors there are above them.
 
 import { z } from 'zod';
 import { clashLabelKeySchema, keySchema, publicAttributeSchema, publicCharacterSchema } from './room.ts';
@@ -41,7 +42,7 @@ const moveKey = { runId: runIdSchema, step: wholeNumber.max(1_000) };
 /** Null if the page knows of none. A start that names another run than the saved one changes nothing. */
 export const startRunSchema = z.strictObject({ replaces: runIdSchema.nullable() });
 export const placeCardSchema = z.strictObject({ ...moveKey, attributeKey: keySchema });
-/** `opponent` counts from 0, as in the reply. The top floor has no prize. */
+/** `opponent` counts from 0, as in the reply. `prizeKey` is null on a floor without a prize. */
 export const startFightSchema = z.strictObject({ ...moveKey, opponent: wholeNumber.max(20), prizeKey: keySchema.nullable() });
 export const giveUpSchema = z.strictObject(moveKey);
 
@@ -72,9 +73,9 @@ export const towerFightSchema = z
     decidedBy: z.enum(['points', 'score', 'equal']),
     /** In the order they are fought. */
     rounds: z.array(towerRoundSchema).min(1),
-    /** Null on the top floor. */
+    /** Null on a floor without a prize. */
     prizeKey: keySchema.nullable(),
-    /** Null after a lost fight, and on the top floor. equal: both are as good, so the player keeps their own. */
+    /** Null after a lost fight, and on a floor without a prize. equal: both are as good, so the player keeps their own. */
     prize: z.enum(['taken', 'own-was-better', 'equal']).nullable(),
   })
   .refine(({ rounds, points }) => (['you', 'tower'] as const).every((side) => rounds.filter(({ wonBy }) => wonBy === side).length === points[side]), {
@@ -98,8 +99,10 @@ export const towerRunSchema = z
     floorsCleared: wholeNumber,
     /** Who waits on this floor: three to choose from, or one boss. Empty in the draft and after the run. */
     opponents: z.array(fighterSchema),
-    /** The next boss, who can be on this floor. Null after the run. Nothing else is known of later floors. */
+    /** The next boss of the normal floors, who can be on this floor. Null above them and after the run. Nothing else is known of later floors. */
     nextBoss: z.strictObject({ floor: z.number().int().min(1), characters: fighterSchema }).nullable(),
+    /** Whether a win on this floor gives a prize. False after the run. */
+    hasPrize: z.boolean(),
     lastFight: towerFightSchema.nullable(),
     /** Null while the run goes on. */
     end: z.enum(['beaten', 'lost', 'given-up']).nullable(),
@@ -109,14 +112,14 @@ export const towerRunSchema = z
   })
   .refine(({ phase, card }) => (phase === 'draft') === (card !== null), { message: 'only the draft has a card', path: ['card'] })
   .refine(({ phase, opponents }) => (phase === 'choose') === opponents.length > 0, { message: 'opponents wait only when there is a fight to choose', path: ['opponents'] })
-  .refine(({ phase, end, nextBoss }) => (phase === 'over') === (end !== null) && (end === null) === (nextBoss !== null), { message: 'only a run that is over has an end', path: ['end'] });
+  .refine(({ phase, end, nextBoss, hasPrize }) => (phase === 'over') === (end !== null) && (end === null || (nextBoss === null && !hasPrize)), { message: 'only a run that is over has an end, and then nothing waits', path: ['end'] });
 
 /** All that the page knows. Every request gets the whole of it back. */
 export const towerSchema = z
   .strictObject({
     /** Null if there is none. A run that is over stays until the next one, or until it is deleted. */
     run: towerRunSchema.nullable(),
-    /** The floors, from the lowest. */
+    /** The normal floors, from the lowest. The Tower can go on above them, and nothing here says so. */
     floors: z.array(z.strictObject({ isBoss: z.boolean(), fighters: z.number().int().min(1) })).min(1),
     /** How long the page shows a round's characters, and then its result. */
     lookMs: wholeNumber,
@@ -124,6 +127,7 @@ export const towerSchema = z
     /** Null for a guest. Then the browser keeps the record. */
     account: z.strictObject({ bestFloor: wholeNumber, runs: wholeNumber, level: levelSchema }).nullable(),
   })
+  .refine(({ run, floors }) => !run || run.end !== null || (run.nextBoss === null) === run.floor > floors.length, { message: 'every normal floor has a next boss, and no other', path: ['run', 'nextBoss'] })
   .refine(({ run, account }) => account !== null || !run || (run.xp === 0 && run.newTitles.length === 0), { message: 'a guest gets no XP', path: ['run'] });
 
 /** The answer to every request about the Tower. */

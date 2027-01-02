@@ -21,6 +21,7 @@ import { createAddressLimiter } from '../sockets/rateLimiter.ts';
 import { withTimeLimit } from '../timeLimit.ts';
 import { dayOf } from '../xp/levels.ts';
 import { badgeOf } from '../xp/news.ts';
+import { buildBosses } from './bosses.ts';
 import { drawRun } from './draw.ts';
 import { accountKey, countRun, describeTower, fightOpponent, giveUp, guestKey, makeRun, payFloor, placeCard, progressWithTower, type RunOwner, type SavedRun } from './tower.ts';
 
@@ -66,6 +67,9 @@ export function createTowerService(options: TowerServiceOptions) {
   const requests = createAddressLimiter(limits.requestsPerAddress, now);
   const starts = createAddressLimiter(limits.runsPerAddress, now);
   let cleanedAt = now();
+  // Built once. Each run gets its own copy when it starts.
+  const bosses = buildBosses(catalogue.characters, attributes);
+  if (!bosses) console.warn(`The Tower ends on floor ${towerSettings.floors.length}: a character that leads one of its bosses is missing. Run npm run characters:import again, and then restart the server.`);
 
   function allowRequest(address: string): boolean {
     if (now() - cleanedAt > cleanEveryMs) {
@@ -143,7 +147,7 @@ export function createTowerService(options: TowerServiceOptions) {
         const known = keepFresh(await ask(store.find(player.key)));
         if (!mayReplace(known, replaces)) return change(player, () => null);
         if (!starts.allow(player.address)) throw new Refusal('TOO_MANY_RUNS');
-        const drawn = drawRun(catalogue.characters, attributes, randomInt);
+        const drawn = drawRun(catalogue.characters, attributes, randomInt, bosses ?? []);
         if (!drawn) throw new Refusal('TOO_FEW_CHARACTERS');
         const fresh = makeRun({ ownerKey: player.key, runId: randomBytes(12).toString('base64url'), day: dayOf(new Date(now())), drawn }, expiryOf(player));
         return change(player, (saved, progress) => (mayReplace(keepFresh(saved), replaces) ? { run: fresh, progress: progress && countRun(progress) } : null));

@@ -4,7 +4,7 @@ A real-time multiplayer game for 2 to 4 players, who build a character from sing
 
 - **Four modes:** Normal, where each turn deals one random character and the active player takes one attribute from it, Team duel (2 against 2), Mega draft (30 open cards) and Bid war (secret bids for the first pick). The last two are 1 against 1 or 2 against 2.
 - **Three ways to win,** in every mode: the highest weighted score, a Clash (attribute against attribute, most rounds won) or the lowest score.
-- **Alone:** the Tower, ten floors of opponents for one player, for guests too.
+- **Alone:** the Tower, a climb for one player, for guests too. After floor 10 it goes on with the bosses from the character sheet.
 - **With accounts on:** XP, ranks, titles and five daily questions.
 
 Read `docs/game-rules.md` before changing game behaviour. It holds the approved rules, the database schema and the event contract. If the code and the design disagree, ask me which is right.
@@ -86,7 +86,8 @@ Run `npm test` and `npm run typecheck` before saying something is finished.
 - **With accounts on, only our own page may act for a player.** Every change to an account and every connection to the game must pass the check in `server/src/accounts/ownPage.ts`.
 - **XP is only added in three places**, each in one transaction with what it is for, so nothing counts twice: `xpService.ts` for a match, with its `xpEvents` entry, `dailyService.ts` for a daily question, with its answer, and `towerService.ts` for a cleared floor of the Tower, with the won fight. Only the player sees their XP and level: `room_state` has the rank and the title, never the account ID.
 - **The right answer to a daily question never leaves the server before the player has answered**, and nothing they get before that may depend on it. Only `describeDaily` says what they may see.
-- **Before a fight in the Tower, nothing that the page gets may depend on a rating**, except which part of the list an opponent comes from. Only `describeTower` says what the player may see. Every move names its run and its step, so a second tab or a repeated request never counts twice.
+- **Before a fight in the Tower, nothing that the page gets may depend on a rating**, except which part of the list an opponent comes from, and who is in a boss above floor 10. Only `describeTower` says what the player may see.
+- **Nobody may learn who the bosses above floor 10 are, or how many floors there are.** The page gets only the boss of the floor that the player stands on. Never write either in code, tests, docs, pictures or commit messages. Tests use made-up bosses. Every move names its run and its step, so a second tab or a repeated request never counts twice.
 - **The privacy page tells the truth.** Whoever changes what is saved, for how long, or which service is used changes `client/src/pages/PrivacyPage.tsx` in the same commit.
 - **Scores use whole numbers only**, so draws are exact.
 - **The repository is public.** No secret, real rating or real weight may ever be committed, not even in a test or an example.

@@ -686,7 +686,7 @@ Level L starts at 25 × L × (L − 1) XP: level 2 at 50, level 5 at 500, level 
 | By a Hair | Win by less than 1 point. Not in a Clash, where rounds decide, and not in a draw |
 | So Close | Lose 3 matches by less than 1 point each. Not in a Clash |
 | Big Brain | Get all 5 daily questions right on 5 days, not necessarily in a row |
-| Final Boss | Clear all 10 floors of [the Tower](#the-tower) |
+| Final Boss | Clear floor 10 of [the Tower](#the-tower) |
 
 - A title from a match needs what XP needs: a signed-in opponent, half of the slots filled, and not idle. It also counts after the tenth match of the day.
 - Teammates share a build, so they share its titles.
@@ -753,11 +753,11 @@ A climb for one player, for when no friends are online. It is at `/tower`, for g
 
 - **One random card for each attribute,** one at a time, from every character in the game, as in a match with all anime. The player puts each into a free attribute. There is no time limit and no swap.
 - **The next boss is on show all the time,** from the first card on.
-- **No character comes twice in a run,** not as a card, an opponent or a boss.
+- **No character comes twice among the cards and on floors 1 to 10,** not as an opponent and not as a boss. Above floor 10 anyone can come again, because the bosses there are the same in every run.
 
 ### The floors
 
-All characters stand in a list by their weighted score, the weakest first. Each floor draws its opponents from one part of it. The numbers were tried with the real ratings.
+Floors 1 to 10 are the normal ones, and everyone who waits there is drawn for each run. All characters stand in a list by their weighted score, the weakest first. Each floor draws its opponents from one part of it. The numbers were tried with the real ratings.
 
 | Floor | 1 | 2 | 3 | 4 boss | 5 | 6 | 7 boss | 8 | 9 | 10 boss |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -769,13 +769,26 @@ All characters stand in a list by their weighted score, the weakest first. Each 
 - **Too few unused characters in a part:** it grows by one character at both ends until there are enough.
 - **Too few for a whole run:** with 10 attributes a run needs 55 characters. With fewer, the page says so.
 
+### The bosses above floor 10
+
+For players the Tower is endless. In truth it ends on the last floor that the owner's sheet has a boss for, and nothing tells players that there is one.
+
+- **One boss on each floor,** with nobody else to choose, and the same for every player and every run. Floor 11 has 1 character, floor 12 has 2, and so on.
+- **The first character** of a boss comes from the sheet's "Tower Floor" column, such as `12: 20-80`. The numbers say which part of the list its partners come from, as in the table above. Characters that are in other bosses stay in that part.
+- **The partners** come one after the other. Each time it is the character who adds the most: for every attribute where they are better than the boss so far, the difference counts, all added up. Then the boss keeps the better rating of each attribute. If two add the same, the weaker one in the list comes. It ends when the boss is full, or when nobody in the part adds anything.
+- **The last floor** has no prize, and its boss should have the best rating of the whole game in every attribute. Then nobody can win a round there, and only a draw in every round beats it: 0 to 0 and equal totals count for the player. `characters:check` warns if that boss lacks a best rating.
+- **Built once,** when the server starts, and copied into each run at its start, above its ten floors. So an import can't change a run halfway, and a run from before there were bosses still ends on floor 10.
+- **Without bosses in the sheet** the Tower ends on floor 10, which then has no prize. So it does if one of them is missing when the server starts, for example because its picture couldn't be uploaded. Otherwise another floor would be the last one, and too easy. The log then says so, without a name.
+
+The code is in `server/src/tower/bosses.ts`.
+
 ### A fight
 
 1. The player chooses an opponent and a prize: one attribute of that opponent.
 2. One round for each attribute, in an order that keeps the fight open as long as it can, as in a Clash. The higher rating gets the point, and equal ratings give none. The labels are those of a [Clash](#clash).
 3. More points win. With equal points the higher weighted score wins, and if that is equal too, the player.
 4. **Won:** the opponent's character for the prize takes the place of the player's own, if its rating is higher. If not, or if both are equal, the player keeps their own, and the page says which.
-5. **Floor 10** has no prize. Whoever wins there has beaten the Tower.
+5. **The last floor** has no prize. Whoever wins there has beaten the Tower. On every other floor the climb goes on, also after floor 10.
 6. **Lost or given up:** the run is over. The page shows the floors cleared, the last fight round by round, the final build and the record.
 
 The server works out the whole fight at once and sends it in one answer. The page shows each round for 0.8 seconds and its result for 0.8 more, with Skip. Before the first round it waits for that round's two pictures, but at most 1 second. After a reload it shows how the fight ended.
@@ -792,16 +805,17 @@ The server works out the whole fight at once and sends it in one answer. The pag
 
 Only for accounts.
 
-- **5 XP for every cleared floor,** and 20 more for floor 10.
+- **5 XP for every cleared floor up to 10,** and 20 more for floor 10, with the title Final Boss. Floors above it give none.
 - **Only the best run of a day counts:** a later one gives XP only for the floors above it, so a day gives 70 at most. A run belongs to the day in India on which it started.
 - **The XP comes right after a won fight,** in one database transaction with it.
-- **The profile** shows the best floor and how many runs there were. A run counts as soon as it starts.
+- **The profile** shows the best floor and how many runs there were. Every floor counts here, also above 10. A run counts as soon as it starts.
 
 ### How it stays right
 
 - **Every move names its run and its step,** and a start names the run it replaces. If that isn't the newest, nothing changes, and the answer shows how things stand. So a second tab, a repeated request or an update of the site never starts, places, fights or pays twice.
 - **The write checks the step again.** If another request was faster, the rules look at the newest run once more.
-- **Before a fight, nothing that the page gets depends on a rating,** except which part of the list an opponent comes from. Of the later floors, only the next boss leaves the server. A test plays the same run twice, with each character's ratings mixed among the attributes, and compares every message until the first fight.
+- **Before a fight, nothing that the page gets depends on a rating,** except which part of the list an opponent comes from, and who is in a boss above floor 10. Of the later floors, only the next boss up to floor 10 leaves the server. A test plays the same run twice, with each character's ratings mixed among the attributes, and compares every message until the first fight.
+- **Nothing says how many floors there are.** The page gets the ten normal floors, and above them only the boss of the floor that the player stands on. For that floor it also gets whether there is a prize.
 - **After a fight** the page gets who won each round, the label and which character of a fusion fought. Never a rating, a total or how close the totals were.
 - **A server that sleeps:** if a request gets no proper answer, the page repeats it for up to 90 seconds and says that the server is waking up. If our own server answers that the database is away, the page says so and doesn't repeat it.
 
@@ -1206,7 +1220,7 @@ One climb in [the Tower](#the-tower), the newest of each player. All of it is PR
   drawn: {                           // never changes during a run
     attributes: [{ key, name, description, weight }],
     cards: [{ characterId, name, title, anime, imageUrl, ratings }],   // one for each attribute
-    floors: [[[{ …a character }]]]   // for each floor its opponents, and for each of them its characters
+    floors: [[[{ …a character }]]]   // for each floor its opponents, and for each of them its characters. Above floor 10 the bosses
   },
   state: {
     phase: "choose",                 // draft | choose | over
@@ -1562,7 +1576,7 @@ Also over HTTP, for guests too and also while accounts are off. Every one gets t
 | `GET /api/tower` | Nothing | Shows the run as it stands |
 | `POST …/start` | `replaces`: the run on the page, or null | Starts a run, if the saved one is that one and over, or if there is none. Otherwise nothing changes |
 | `POST …/place` | `runId`, `step`, `attributeKey` | Puts the card there |
-| `POST …/fight` | `runId`, `step`, `opponent` from 0, `prizeKey` or null on floor 10 | Fights, and pays for a cleared floor |
+| `POST …/fight` | `runId`, `step`, `opponent` from 0, `prizeKey` or null on a floor without a prize | Fights, and pays for a cleared floor |
 | `POST …/give-up` | `runId`, `step` | Ends the run |
 
 A move with an old `runId` or `step` changes nothing and gets the newest state. Every change must come from our own page. A signed-in player also needs https, because their cookie would cross the network. A guest doesn't, so the Tower works in the same Wi-Fi.
@@ -1574,11 +1588,13 @@ tower: {
     card,                            // the one to place now, or null
     floor, floorsCleared,
     opponents: [[character]],        // those of this floor. Empty in the draft and after the run
-    nextBoss: { floor, characters },
+    nextBoss: { floor, characters }, // null above floor 10 and after the run
+    hasPrize,                        // whether this floor has a prize. Not on the last one
     lastFight: { floor, opponent, isWon, points, decidedBy, rounds, prizeKey, prize },
     end, xp, newTitles
   },
-  floors: [{ isBoss, fighters }], lookMs, resultMs,
+  floors: [{ isBoss, fighters }],    // always the ten normal ones
+  lookMs, resultMs,
   account: { bestFloor, runs, level }   // null for a guest
 }
 ```
@@ -1726,7 +1742,7 @@ Final scores still leak a little, even with hidden weights. With a 15-character 
 
 The daily questions say a little too: "right" or "wrong" tells which of two characters has the higher rating in one attribute, but not by how much. That is 5 pairs a day for each account, and the server chooses them.
 
-The Tower says more. A won or lost round tells which of two characters is better in an attribute and roughly by how much, as a Clash does, and a floor tells roughly where its opponents stand in the list. With 200 new runs an hour from one address, someone patient could put the characters in an order, but would never see a number.
+The Tower says more. A won or lost round tells which of two characters is better in an attribute and roughly by how much, as a Clash does, and a floor tells roughly where its opponents stand in the list. Who is in a boss above floor 10 also says a little about who is strong, but players get that far only with a strong build, and the bosses are always the same. With 200 new runs an hour from one address, someone patient could put the characters in an order, but would never see a number.
 
 Analyze Game in Version 2.0 should be a separate endpoint with its own view function. It should only answer for finished matches, and only to their players.
 

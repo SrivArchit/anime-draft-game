@@ -4,11 +4,12 @@ import { towerSchema } from '@anime-draft/shared';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { attributes, towerSettings } from '../../src/config/game.ts';
+import { buildBosses } from '../../src/tower/bosses.ts';
 import { countNeeded, drawRun, findPart, scoreOf, type TowerCharacter } from '../../src/tower/draw.ts';
 import { comparePrize, fight, fighterFor } from '../../src/tower/fight.ts';
 import { countRun, describeTower, fightOpponent, giveUp, makeRun, noRecord, payFloor, placeCard, type SavedRun, type TowerProgress } from '../../src/tower/tower.ts';
 import { seededRandom } from '../domain/simulateMatch.ts';
-import { cast, day, drawnRun, makeCast, makeCharacter, newRun, placeAll, rate, unevenAttributes } from './towerTest.ts';
+import { bossCast, cast, day, drawnRun, makeCast, makeCharacter, newRun, placeAll, rate, unevenAttributes } from './towerTest.ts';
 
 const first = () => 0;
 const firstKey = attributes[0]!.key;
@@ -128,6 +129,78 @@ test('a whole climb: one fight on every floor, no prize at the top, and then the
   assert.deepEqual([fightOpponent(run, { opponent: 0, prizeKey: null }, first), giveUp(run), placeCard(run, firstKey)], [null, null, null]);
 });
 
+/** A climb with three made-up bosses above floor 10. */
+const bosses = buildBosses(bossCast, attributes)!;
+const drawnWithBosses = (seed: number) => drawRun(bossCast, attributes, seededRandom(seed), bosses)!;
+
+test('above floor 10 the same bosses wait in every run, and the prizes go on until the last floor', () => {
+  const [one, other] = [drawnWithBosses(20), drawnWithBosses(21)];
+  assert.equal(one.floors.length, 13);
+  assert.notDeepEqual(one.floors.slice(0, 10), other.floors.slice(0, 10));
+  assert.deepEqual(one.floors.slice(10), other.floors.slice(10));
+  assert.deepEqual(one.floors.slice(10).map((floor) => floor.map((boss) => boss.map(({ characterId }) => characterId))), bosses.map((boss) => [boss.map(({ slug }) => slug)]));
+  assert.ok(one.floors.flat(2).every((character) => !('towerFloor' in character)), 'copied by name');
+  one.floors[10]![0]![0]!.ratings[firstKey] = -1;
+  assert.notEqual(other.floors[10]![0]![0]!.ratings[firstKey], -1, 'each run has its own copy');
+
+  let run = placeAll(newRun(rate(other, 90, 50)));
+  for (let floor = 1; floor <= 13; floor += 1) {
+    const isLast = floor === 13;
+    const { hasPrize, nextBoss, opponents, floor: shown } = describeTower(run, null).run!;
+    assert.deepEqual([shown, hasPrize, nextBoss === null], [floor, !isLast, floor > 10]);
+    if (floor > 10) assert.equal(opponents.length, 1);
+    assert.equal(fightOpponent(run, { opponent: 0, prizeKey: isLast ? firstKey : null }, first), null);
+    run = fightOpponent(run, { opponent: 0, prizeKey: isLast ? null : firstKey }, first)!;
+    assert.equal(run.state.end, isLast ? 'beaten' : null);
+  }
+  assert.equal(describeTower(run, null).run!.hasPrize, false);
+});
+
+test('the last floor: a draw in every round beats it, and one lower rating loses', () => {
+  const key = attributes[3]!.key;
+  /** On the last floor, with the best rating everywhere but perhaps in one attribute. */
+  const fightLast = (weakest: number) => {
+    const drawn = rate(drawnWithBosses(22), 100, 100);
+    const run = placeAll(newRun(drawn));
+    const weak = run.state.build.find(({ attributeKey }) => attributeKey === key)!.characterId;
+    // That character may stand in a boss too, so only the card's own copy would not be enough.
+    const own = { ...drawn.cards.find(({ characterId }) => characterId === weak)!, characterId: 'the-weak-one' };
+    own.ratings = { ...own.ratings, [key]: weakest };
+    const cards = drawn.cards.map((card) => (card.characterId === weak ? own : card));
+    const build = run.state.build.map((slot) => (slot.attributeKey === key ? { ...slot, characterId: own.characterId } : slot));
+    return fightOpponent({ ...run, drawn: { ...drawn, cards }, state: { ...run.state, build, floor: 13, floorsCleared: 12 } }, { opponent: 0, prizeKey: null }, first)!;
+  };
+  const even = fightLast(100).state;
+  assert.deepEqual([even.end, even.floorsCleared, even.lastFight?.points, even.lastFight?.decidedBy, even.lastFight?.isWon], ['beaten', 13, { you: 0, tower: 0 }, 'equal', true]);
+  const lower = fightLast(99).state;
+  assert.deepEqual([lower.end, lower.floorsCleared, lower.lastFight?.points], ['lost', 12, { you: 0, tower: 1 }]);
+});
+
+test('no message names a later boss, or says how many floors there are', () => {
+  const normal = drawnRun(seededRandom(23), attributes, bossCast);
+  const drawn = drawnWithBosses(23);
+  // With and without bosses, every message up to floor 9 is the same, and on floor 10 only the prize is new.
+  let [run, plain] = [placeAll(newRun(rate(drawn, 90, 50))), placeAll(newRun(rate(normal, 90, 50)))];
+  for (let floor = 1; floor <= 9; floor += 1) {
+    assert.deepEqual(describeTower(run, null), describeTower(plain, null), `floor ${floor}`);
+    [run, plain] = [run, plain].map((one) => fightOpponent(one, { opponent: 0, prizeKey: firstKey }, first)!) as [SavedRun, SavedRun];
+  }
+  const onTen = describeTower(run, null);
+  assert.deepEqual({ ...onTen, run: { ...onTen.run!, hasPrize: false } }, describeTower(plain, null));
+
+  for (let floor = 10; floor <= 13; floor += 1) {
+    const tower = towerSchema.parse(describeTower(run, null));
+    assert.equal(tower.floors.length, 10);
+    const seen = new Set([tower.run!.build, tower.run!.opponents, tower.run!.lastFight].flatMap((part) => [...JSON.stringify(part).matchAll(/"characterId":"([^"]+)"/g)].map(([, id]) => id)));
+    const all = new Set([...JSON.stringify(tower).matchAll(/"characterId":"([^"]+)"/g)].map(([, id]) => id));
+    assert.deepEqual([...all].filter((id) => !seen.has(id)), [], 'only the build, this floor and the last fight');
+    const later = new Set(drawn.floors.slice(floor).flat(2).map(({ characterId }) => characterId).filter((id) => !drawn.floors[floor - 1]!.flat().some(({ characterId }) => characterId === id)));
+    assert.deepEqual(tower.run!.opponents.flat().filter(({ characterId }) => later.has(characterId)), []);
+    assert.doesNotMatch(JSON.stringify({ ...tower, run: { ...tower.run!, attributes: [], build: [], opponents: [], lastFight: null, runId: '' } }), floor < 13 ? /\b13\b|towerFloor|lastFloor|rating/ : /towerFloor|lastFloor|rating/);
+    run = fightOpponent(run, { opponent: 0, prizeKey: floor === 13 ? null : firstKey }, first)!;
+  }
+});
+
 test('a better prize takes the place of the own character, and a lost fight ends the run', () => {
   const drawn = rate(drawnRun(seededRandom(5)), 60, 50);
   const key = attributes[2]!.key;
@@ -147,7 +220,7 @@ test('a better prize takes the place of the own character, and a lost fight ends
 /** As if it had just cleared this floor. */
 const cleared = (floor: number, onDay = day): SavedRun => {
   const run = makeRun({ ownerKey: 'account:rin', runId: 'run-run-run-run1', day: onDay, drawn: drawnRun(first) }, new Date(0));
-  return { ...run, state: { ...run.state, floorsCleared: floor, ...(floor === 10 ? { phase: 'over', end: 'beaten' } : { phase: 'choose', floor: floor + 1 }) } };
+  return { ...run, state: { ...run.state, floorsCleared: floor, ...{ phase: 'choose', floor: floor + 1 } } };
 };
 
 test('XP: 5 for a floor, 20 more for the top, and only the best run of a day counts', () => {
@@ -172,6 +245,11 @@ test('XP: 5 for a floor, 20 more for the top, and only the best run of a day cou
   assert.deepEqual([top, afterTop.xp, afterTop.titles], [45, 70, ['final-boss']]);
   const [again, afterAgain] = climb(afterTop, 10);
   assert.deepEqual([again, afterAgain.xp, afterAgain.titles, afterAgain.titleCounts], [0, 70, ['final-boss'], { 'final-boss': 2 }]);
+  // Floors above 10 count for the record and give nothing else, also on a new day.
+  const [higher, afterHigher] = climb(afterAgain, 12);
+  assert.deepEqual([higher, afterHigher.xp, afterHigher.titles, afterHigher.tower], [0, 70, ['final-boss'], { bestFloor: 12, runs: 6, paidDay: day, paidFloor: 10 }]);
+  const [tomorrow, afterTomorrow] = climb(afterHigher, 12, '2027-01-07');
+  assert.deepEqual([tomorrow, afterTomorrow.tower], [70, { bestFloor: 12, runs: 7, paidDay: '2027-01-07', paidFloor: 10 }]);
   const [next, afterNext] = climb(afterAgain, 1, '2027-01-06');
   assert.deepEqual([next, afterNext.tower], [5, { bestFloor: 10, runs: 6, paidDay: '2027-01-06', paidFloor: 1 }]);
 });

@@ -74,7 +74,8 @@ export function makeRun({ ownerKey, runId, day, drawn }: { ownerKey: string; run
 
 // --- Moves. Null means that the rules don't allow it ---------------------------------------
 
-const move = (run: SavedRun, changes: Partial<RunState>): SavedRun => ({ ...run, step: run.step + 1, state: { ...run.state, ...changes } });
+/** A new title is news only until the next move, because the climb can go on after one. */
+const move = (run: SavedRun, changes: Partial<RunState>): SavedRun => ({ ...run, step: run.step + 1, state: { ...run.state, newTitles: [], ...changes } });
 
 /** Puts the card into a free attribute. After the last one, the climb starts. */
 export function placeCard(run: SavedRun, attributeKey: string): SavedRun | null {
@@ -87,7 +88,7 @@ export function placeCard(run: SavedRun, attributeKey: string): SavedRun | null 
   return move(run, { build: [...build, { attributeKey, characterId: card.characterId }], phase: isLast ? 'choose' : 'draft' });
 }
 
-/** Fights this opponent for this prize. The top floor has no prize. */
+/** Fights this opponent for this prize. The last floor that was drawn has no prize, and whoever wins there has beaten the Tower. */
 export function fightOpponent(run: SavedRun, { opponent: index, prizeKey }: Pick<StartFight, 'opponent' | 'prizeKey'>, randomInt: RandomInt): SavedRun | null {
   const { attributes, floors } = run.drawn;
   const { phase, build, floor, floorsCleared } = run.state;
@@ -118,16 +119,17 @@ export const giveUp = (run: SavedRun): SavedRun | null => (run.state.phase === '
 export const countRun = (progress: TowerProgress): TowerProgress => ({ ...progress, tower: { ...progress.tower, runs: progress.tower.runs + 1 } });
 
 /**
- * For a floor that was cleared just now. Only the best run of a day gives XP, so a floor that
- * an earlier run of that day was paid for gives none. One account has one run at a time, so
- * the last paid day is enough to know.
+ * For a floor that was cleared just now. Only the normal floors give XP, and the highest of
+ * them gives Final Boss too. Only the best run of a day gives XP, so a floor that an earlier
+ * run of that day was paid for gives none. One account has one run at a time, so the last
+ * paid day is enough to know.
  */
 export function payFloor(run: SavedRun, progress: TowerProgress): { run: SavedRun; progress: TowerProgress } {
-  const { floorsCleared, end } = run.state;
-  const isTop = end === 'beaten';
+  const { floorsCleared } = run.state;
+  const isTop = floorsCleared === towerSettings.floors.length;
   const { tower } = progress;
   const paidFloor = tower.paidDay === run.day ? tower.paidFloor : 0;
-  const isNew = floorsCleared > paidFloor;
+  const isNew = floorsCleared > paidFloor && floorsCleared <= towerSettings.floors.length;
   const xp = isNew ? towerSettings.xpPerFloor + (isTop ? towerSettings.xpForTop : 0) : 0;
   const { titleCounts, newTitles } = countFeats(progress, isTop ? ['final-boss'] : []);
   return {
@@ -161,7 +163,10 @@ export function describeTower(run: SavedRun | null, progress: TowerProgress | nu
 /**
  * Before the first fight nothing here depends on a rating, except which part of the list the
  * opponents come from. Of the cards to come there is nothing, and of later floors only the
- * next boss.
+ * next boss of the normal ones.
+ *
+ * Above the normal floors, who is in a boss depends on ratings. So the player sees only the
+ * boss of their own floor, and nothing says how many floors there are.
  */
 function describeRun(run: SavedRun): TowerRun {
   const { runId, step, drawn, state } = run;
@@ -169,6 +174,7 @@ function describeRun(run: SavedRun): TowerRun {
   const characters = charactersOf(run);
   const showId = (characterId: string) => show(characters.get(characterId)!);
   const card = phase === 'draft' ? drawn.cards[build.length] : undefined;
+  // -1 above the normal floors: whoever waits on the floor stands in `opponents`.
   const bossIndex = towerSettings.floors.findIndex(({ isBoss }, index) => isBoss && index >= floor - 1);
   const boss = phase === 'over' ? undefined : drawn.floors[bossIndex]?.[0];
   return {
@@ -178,6 +184,7 @@ function describeRun(run: SavedRun): TowerRun {
     card: card ? show(card) : null,
     opponents: phase === 'choose' ? drawn.floors[floor - 1]!.map((opponent) => opponent.map(show)) : [],
     nextBoss: boss ? { floor: bossIndex + 1, characters: boss.map(show) } : null,
+    hasPrize: phase !== 'over' && floor < drawn.floors.length,
     lastFight: lastFight && {
       ...{ floor: lastFight.floor, isWon: lastFight.isWon, points: { you: lastFight.points.you, tower: lastFight.points.tower }, decidedBy: lastFight.decidedBy },
       ...{ prizeKey: lastFight.prizeKey, prize: lastFight.prize },

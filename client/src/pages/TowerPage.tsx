@@ -178,9 +178,9 @@ function Draft({ run }: { run: TowerRun }) {
 function Choose({ tower, run }: { tower: Tower; run: TowerRun }) {
   const { fight, isWaking } = useTower();
   const { problem, run: act } = useAction<string>();
-  const { opponents, floor, attributes, nextBoss } = run;
+  const { opponents, floor, attributes, nextBoss, hasPrize } = run;
   const isBoss = opponents.length === 1;
-  const isTop = floor === tower.floors.length;
+  const isTop = !hasPrize;
   const [chosen, setChosen] = useState<number | null>(isBoss ? 0 : null);
   const [prizeKey, setPrizeKey] = useState<string | null>(null);
   const opponent = chosen === null ? null : opponents[chosen];

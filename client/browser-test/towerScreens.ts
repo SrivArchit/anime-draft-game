@@ -45,6 +45,7 @@ function makeRun(parts: Parts, changes: Partial<TowerRun> = {}): TowerRun {
   const isOver = changes.phase === 'over';
   return {
     ...{ runId: 'made-up-climb-01', step: 12, phase: 'choose', attributes: shownAttributes(parts.count), build: buildOf(parts), card: null, floor, floorsCleared: floor - 1, opponents: [], lastFight: null, end: null, xp: 0, newTitles: [] },
+    hasPrize: !isOver && floor < towerSettings.floors.length,
     nextBoss: isOver ? null : { floor: bossFloor, characters: fighters(parts, 30, towerSettings.floors[bossFloor - 1]!.fighters) },
     ...changes,
   };

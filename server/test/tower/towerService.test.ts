@@ -13,7 +13,7 @@ import { accountKey, type SavedRun } from '../../src/tower/tower.ts';
 import { createTowerService, type Climber, type TowerResult } from '../../src/tower/towerService.ts';
 import { makeMemoryAccounts } from '../restart/fileAccounts.ts';
 import { makeFakeClock } from '../rooms/fakeClock.ts';
-import { cast, rate } from './towerTest.ts';
+import { bossCast, cast, rate } from './towerTest.ts';
 
 const address = '198.51.100.7';
 const noon = Date.parse('2027-01-05T06:30:00Z'); // 12:00 in India
@@ -24,7 +24,7 @@ class MongoError extends Error {}
 
 async function open(t: TestContext, { characters = cast, hasAccounts = true, runs = 200 } = {}) {
   const logs: string[] = [];
-  t.mock.method(console, 'error', (...parts: unknown[]) => void logs.push(parts.map(String).join(' ')));
+  for (const level of ['error', 'warn'] as const) t.mock.method(console, level, (...parts: unknown[]) => void logs.push(parts.map(String).join(' ')));
   const clock = makeFakeClock();
   clock.now = noon;
   const memory = makeMemoryAccounts();
@@ -63,7 +63,7 @@ async function open(t: TestContext, { characters = cast, hasAccounts = true, run
       },
       fight: async (opponent = 0) => {
         const run = await self.run();
-        return see(await service.fight(climber, { ...keyOf(run), opponent, prizeKey: run.floor === 10 ? null : firstKey }));
+        return see(await service.fight(climber, { ...keyOf(run), opponent, prizeKey: run.hasPrize ? firstKey : null }));
       },
       giveUp: async () => see(await service.giveUp(climber, keyOf(await self.run()))).run!,
       /** So that the player wins or loses every fight from here on. */
@@ -118,6 +118,66 @@ test('a guest climbs too, with accounts on or off, and gets no XP', async (t) =>
     else assert.deepEqual(await service.read(member('rin').climber), { ok: false, code: 'NOT_SIGNED_IN' });
     assert.equal((await player({ address, guestToken: makeToken() }).read()).run, null);
   }
+});
+
+test('with bosses in the sheet, floor 10 gives its XP and Final Boss as before, and then floor 11 follows', async (t) => {
+  const { member, account, clock } = await open(t, { characters: bossCast });
+  const rin = member('rin');
+  await rin.draft();
+  const tenth = (await rin.climb(10)).run!;
+  assert.deepEqual([tenth.phase, tenth.end, tenth.floor, tenth.floorsCleared, tenth.xp, tenth.newTitles], ['choose', null, 11, 10, 70, ['final-boss']]);
+  assert.deepEqual([tenth.lastFight?.prizeKey, tenth.lastFight?.prize, tenth.hasPrize, tenth.nextBoss], [firstKey, 'own-was-better', true, null]);
+  assert.deepEqual(tenth.opponents.map((boss) => boss.map(({ characterId }) => characterId)), [['c-120']]);
+
+  const eleventh = (await rin.fight()).run!;
+  assert.deepEqual([eleventh.floor, eleventh.xp, eleventh.newTitles, eleventh.opponents.length, eleventh.hasPrize], [12, 70, [], 1, true], 'the title was news only once');
+  assert.deepEqual([account().xp, account().tower?.bestFloor, account().tower?.paidFloor], [70, 11, 10]);
+  assert.equal((await rin.giveUp()).hasPrize, false);
+
+  // Another climb on that day gives nothing more, and one on the next day 70 again.
+  for (const [day, xp] of [[0, 0], [1, 70]] as const) {
+    clock.now = noon + day * 24 * hour;
+    await rin.draft((await rin.run()).runId);
+    assert.equal((await rin.climb(12)).run?.xp, xp);
+    await rin.giveUp();
+  }
+  assert.deepEqual([account().xp, account().tower?.bestFloor, account().titles], [140, 12, ['final-boss']]);
+});
+
+test('a climb that started before there were bosses ends on floor 10, and one that has them keeps them', async (t) => {
+  const before = await open(t);
+  await before.member('rin').draft();
+  const saved = before.memory.read().towerRuns[0]!;
+  assert.equal(saved.drawn.floors.length, 10);
+
+  // The same saved climb, on a server that has bosses.
+  const after = await open(t, { characters: bossCast });
+  after.memory.read().towerRuns.push(structuredClone(saved));
+  const rin = after.member('rin');
+  const ninth = (await rin.climb(9)).run!;
+  assert.deepEqual([ninth.floor, ninth.hasPrize, ninth.nextBoss?.floor], [10, false, 10]);
+  const { run } = await rin.fight();
+  assert.deepEqual([run?.end, run?.floorsCleared, run?.xp, run?.newTitles], ['beaten', 10, 70, ['final-boss']]);
+
+  // And the other way round: an import without bosses takes none from a climb.
+  await after.member('kai').draft();
+  const withBosses = structuredClone(after.memory.read().towerRuns.find(({ _id }) => _id === accountKey('id-of-kai'))!);
+  assert.equal(withBosses.drawn.floors.length, 13);
+  before.memory.read().towerRuns.push(withBosses);
+  const kai = (await before.member('kai').climb(10)).run!;
+  assert.deepEqual([kai.end, kai.floor], [null, 11]);
+});
+
+test('if one of the bosses is missing when the server starts, the Tower ends on floor 10, and the log says so without a name', async (t) => {
+  for (const slug of ['c-120', 'c-180', 'c-250']) {
+    const { member, memory, logs } = await open(t, { characters: bossCast.filter((character) => character.slug !== slug) });
+    await member('rin').draft();
+    assert.equal(memory.read().towerRuns[0]!.drawn.floors.length, 10);
+    assert.equal(logs.length, 1);
+    assert.match(logs[0]!, /^The Tower ends on floor 10: /);
+    assert.doesNotMatch(logs[0]!, /c-\d|Character|1[1-9]/);
+  }
+  assert.deepEqual((await open(t)).logs, [], 'without any boss in the sheet, nothing is wrong');
 });
 
 test('a request that comes twice, an old step or another run changes nothing', async (t) => {

@@ -21,11 +21,11 @@ const fight = (floor: number, changes: Partial<TowerFight> = {}): TowerFight => 
 const climb = (floorsCleared: number, changes: Partial<TowerRun> = {}): TowerRun => ({
   ...{ runId: firstRun, step: 2 + floorsCleared, phase: 'choose', attributes, card: null, floor: floorsCleared + 1, floorsCleared },
   build: attributes.map(({ key }) => ({ attributeKey: key, character: character(`own-${key}`) })),
-  ...{ opponents: [[character('x')]], nextBoss: { floor: 4, characters: [character('b')] }, end: null, xp: 0, newTitles: [] },
+  ...{ opponents: [[character('x')]], nextBoss: { floor: 4, characters: [character('b')] }, hasPrize: true, end: null, xp: 0, newTitles: [] },
   lastFight: floorsCleared > 0 ? fight(floorsCleared) : null,
   ...changes,
 });
-const makeTower = (run: TowerRun | null, account: Tower['account'] = null): Tower => ({ run, floors: [{ isBoss: false, fighters: 1 }], lookMs: 800, resultMs: 800, account });
+const makeTower = (run: TowerRun | null, account: Tower['account'] = null): Tower => ({ run, floors: Array.from({ length: 10 }, (_, index) => ({ isBoss: [3, 6, 9].includes(index), fighters: 1 })), lookMs: 800, resultMs: 800, account });
 
 const nextMoment = () => new Promise<void>((resolve) => setImmediate(resolve));
 const answerWith = (run: TowerRun | null, account: Tower['account'] = null) => ({ ok: true, data: { tower: makeTower(run, account) } });
@@ -82,7 +82,7 @@ test('opening the page only looks, and every move names its climb and its step',
   void store.actions.giveUp();
   await nextMoment();
   assert.deepEqual([sent[4]!.path, sent[4]!.body], ['/api/tower/give-up', { runId: firstRun, step: 3 }]);
-  await sent[4]!.answer(answerWith(climb(1, { step: 4, phase: 'over', end: 'given-up', opponents: [], nextBoss: null })));
+  await sent[4]!.answer(answerWith(climb(1, { step: 4, phase: 'over', end: 'given-up', opponents: [], nextBoss: null, hasPrize: false })));
   void store.actions.start();
   await nextMoment();
   assert.deepEqual(sent[5]!.body, { replaces: firstRun }, 'a new climb names the one it replaces');
