@@ -343,7 +343,7 @@ function Outcome({ tower, run }: { tower: Tower; run: TowerRun }) {
           )}
           {tower.account && run.xp === 0 && floorsCleared > 0 && <p className={line}>Your best climb today already gave the XP for these floors.</p>}
           {!tower.account && isOver && isOn && floorsCleared > 0 && <p className={line}>Signed in, you’d get XP for every cleared floor.</p>}
-          {news && <p className="m-0 mt-1 text-[14px] leading-snug font-bold text-highlight short:line-clamp-1">{news}</p>}
+          {news && <p className="m-0 mt-1 text-[14px] leading-snug font-bold text-highlight short:mt-0 short:line-clamp-1 short:text-[13px]">{news}</p>}
         </>
       }
       main={
